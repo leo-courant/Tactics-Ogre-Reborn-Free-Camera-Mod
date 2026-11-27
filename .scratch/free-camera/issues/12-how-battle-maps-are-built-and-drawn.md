@@ -7,20 +7,32 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** needs-info (research done; the recommendation awaits the user's agreement before ADR 0003)
 
-- [ ] Map files: what one battle map is on disk, and how terrain, structures (walls, houses) and props (trees, crates) are split. Leads: `Data/bg/` holds about 396 files named like `bg000_01_c1_t00.dat`, `Data/bg/back` looks like the backdrops, and `Data/object/` holds 831 files.
-- [ ] Terrain: is it a tile grid with heights, from which side faces could be generated, or a free mesh?
-- [ ] Rendering: how map geometry reaches Direct3D 11, which vertex/index buffers and textures it uses, and in which draw calls.
-- [ ] Culling: draw a turned view (180°, Almorica) with back-face culling switched off. Do missing faces come back, and if so, how do they look?
-- [ ] Gaps: for each kind of gap seen in 05, decide whether it's absent geometry, a culled face or an untextured face:
+- [x] Map files: what one battle map is on disk, and how terrain, structures (walls, houses) and props (trees, crates) are split. Leads: `Data/bg/` holds about 396 files named like `bg000_01_c1_t00.dat`, `Data/bg/back` looks like the backdrops, and `Data/object/` holds 831 files.
+- [x] Terrain: is it a tile grid with heights, from which side faces could be generated, or a free mesh?
+- [x] Rendering: how map geometry reaches Direct3D 11, which vertex/index buffers and textures it uses, and in which draw calls.
+- [x] Culling: draw a turned view (180°, Almorica) with back-face culling switched off. Do missing faces come back, and if so, how do they look?
+- [x] Gaps: for each kind of gap seen in 05, decide whether it's absent geometry, a culled face or an untextured face:
   - step risers and cliffs;
   - map outer edges;
   - castle walls;
   - house backs.
-- [ ] Hook points: where the mod could add geometry and pick textures at load time or draw time, with byte patterns as in ticket 04.
+- [x] Hook points: where the mod could add geometry and pick textures at load time or draw time, with byte patterns as in ticket 04.
 - [ ] Recommendation for 13 and 14 on how to build Hidden Sides. Recorded as ADR 0003 once the user agrees.
 
 ## Constraint
 
 The mod ships no game code or data (ADR 0001, ticket 11). New faces and their textures must be made at runtime from what the game has loaded, for example by reusing a neighbouring face's texture. Shipping edited map or texture files is out, unless the user decides otherwise in an ADR.
+
+## Answer (2026-11-27)
+
+Full write-up: `docs/battle-maps.md`. In short:
+
+- **Map files.** One encrypted zip per map holds a `pakd` pack: the map (cell records, one mesh, texture atlases) plus texture sets for the numbered map objects. Golyat is `bg000_01_c1_t00`, the Almorica gates `bg003_01_c0_t00`. `tools/mapfile/` decrypts and reads them.
+- **Terrain.** A grid of cells, each a flat or 3-step sloped top. Castle walls and houses are tall cells of the same grid, not separate models.
+- **Gaps.** The maps contain only faces pointing up, +x and +z. Every −x/−z riser and outer edge is absent: 0.9% of that area exists across all 394 files. Castle walls are one-sided, so they are culled from behind, and their backs are absent too. House back walls are absent. The flat olive risers are textured faces with plain paint.
+- **Culling.** Off (three immediate tables): the Default View is unchanged, the castle reappears mirrored, and Golyat barely changes.
+- **Rendering.** Each frame the map render function (`0x37cf30`) records a vertex pointer into the CPU copy of the mesh plus a draw per group. The renderer copies the vertices into a shared vertex ring and calls `Draw`. Edits to the CPU copy show up on the next frame.
+- **Hook points.** The group draw at `0x37d6aa`, the render function `0x37cf30`, the cull tables; patterns in the doc.
+- **Recommendation.** One runtime generator for 13 and 14. It builds the missing −x/−z faces from the loaded mesh's height grid, textures them with mirrored UVs of existing risers, and records them as an extra draw after each group's draw. The Default View stays unchanged through back-face culling. Waiting on the user to agree, then ADR 0003.
