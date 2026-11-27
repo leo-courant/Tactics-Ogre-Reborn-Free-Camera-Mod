@@ -124,6 +124,19 @@ Found in ticket 06 (2026-11-27), statically and by writing memory in the running
 - **In the Default View**, idle: direction 0 = front, facing down-right; 1 = front mirrored, down-left; 2 = back, up-left; 3 = back mirrored, up-right.
 - **No camera input.** No sprite code (`0x2e0000`–`0x2e7000`) reads the view index or the camera. The Bird's-eye Views show the same frames as the Default View. Writing the camera object turned 180° (with `turn.py`) left every frame unchanged too.
 
+## Unit placement
+
+Found in ticket 15 (2026-11-27), statically and in the running game (breakpoints, a watchpoint, memory reads). The mod's use of it: `mod/src/placement.c`.
+
+- **Where a unit's sprite is drawn.** The unit draw (`UNIT` vtable slot 9, `0x33e6c0`) places the sprite at the unit's position `+0x20` plus a vector its caller passes (`r8`) plus two vectors on the unit (`+0xe0`, `+0x110`). The sprite draw (`0x2e18f0`) adds the sprite's own `+0x30`. In the test Battle, at rest, every unit's position is its cell's centre and all of these offsets are 0, except the vector from the caller.
+- **The quad itself is camera-relative.** The quad builders (`0x2e29b0`, `0x2e3340`, `0x33f480`) lay the vertices along the billboard axes. Those are rebuilt each frame by the frame camera (`0x28b9f1`) from the view matrix View build returned, so they turn with the mod's view: right `0xce25f0`, world up × 1/cos 30° `0xce25e0`, toward the eye on the ground `0xce2600`.
+- **The caller's vector comes from the view's angle.** Each frame, `0x35fcc0` works out one vector and queues every unit with it (`0x3a2610`, a depth-sorted draw list played by `0x293f40`). Sprite props such as bushes and rocks are in the same list. The vector has two halves:
+  - an angle: the inverse view (`0xce2610`) applied to (0, −1, 0), laid flat, against the reference direction (1, 0, −1) loaded from `0x688db0`. Its quadrant (angle ÷ 90°) picks a cell corner from the table at `0xc9bfd0` ((0.5, 0, −0.5), (0.5, 0, 0.5), (−0.5, 0, 0.5), (−0.5, 0, −0.5)), blended toward the next corner by the remainder;
+  - a correction from the active camera object (`0x28a6f0`): where a ray from its up vector, scaled by a constant, along its target − eye meets the ground plane (`0x475840`).
+- **The two halves cancel in the stock views.** The result is (0, 0, 0) in the Default View and (0.145, 0, 0) in the left Bird's-eye View.
+- **They stop cancelling when only the view turns.** The mod turns the view, not the camera object (ADR 0002), so the angle half turns and the correction doesn't. Measured: (0, 0, 0) at 0° and 180°, (0, 0, −1) at 90°, (−1, 0, 0) at 270°, blended in between (45°: (0, 0, −0.5)). Units and props are drawn up to a whole cell away from their shadows and cursor box. Writing the camera object instead (`turn.py`) turns both halves, and the vector is then wrong at 180° as well.
+- **Turning the reference by the Yaw Offset restores the stock vector exactly.** The angle between two directions turned the same way is unchanged. Checked at every 45°, in the Default View and the Bird's-eye View: the vector matched its stock value bit for bit.
+
 ## Byte patterns
 
 Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relative displacements), checked for one match in the analysis copy's `.text`, and checked in the running game with `memscan scanexe`. Each matched once, at the same RVA as in the analysis copy.
@@ -139,6 +152,10 @@ Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relativ
 - Set a unit's sprite bank `0x3423b0` (its `lea rcx` at +0x10 gives the sprite bank, RVA `0xd69dd0`):
   ```
   48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 63 C2 48 8D 0D ?? ?? ?? ?? 45 33 C0 33 D2 48 8D 04 C1 66 C7 87 A4 00 00 00 00 00
+  ```
+- Unit sprite offset `0x35fcc0` (`movaps xmm0, [reference]` at +0x1f, its displacement at +0x22):
+  ```
+  48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 55 41 56 41 57 48 8D 68 A1 48 81 EC F0 00 00 00 0F 28 05 ?? ?? ?? ?? 4C 8B F2 0F 29 70 D8 48 8B F1
   ```
 - Sprite bank loader `0x2d9ca0` (`cmp rax, 0x19` at +0x13: the bank has 25 slots):
   ```

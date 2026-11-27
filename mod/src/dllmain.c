@@ -30,10 +30,11 @@
 #include "facing.h"
 #include "hidden_sides_hook.h"
 #include "log.h"
+#include "placement.h"
 #include "scan.h"
 #include "yaw.h"
 
-#define MOD_VERSION "0.0.3 (ticket 06: Yaw Offset v0, keyboard)"
+#define MOD_VERSION "0.0.4 (ticket 15: units stand on their cells when turned)"
 
 /* The game's XInput pad poll: reads pads 0-3 with XInputGetState into a table.
  * RVA 0x10a420 in the analysis copy. Wildcards cover the RIP-relative operands
@@ -122,6 +123,7 @@ static void on_game_code_running(void *caller)
     find_pad_poll("after decryption");
     hidden_sides_install(exe_base, exe_text);
     facing_install(exe_base, exe_text);
+    placement_install(exe_base, exe_text);
     yaw_install(exe_base, exe_text);
 }
 

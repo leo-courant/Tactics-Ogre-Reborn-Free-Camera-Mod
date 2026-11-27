@@ -23,6 +23,9 @@
  *
  * Unit sprites pick their facing frame without looking at the camera, so the
  * hook also has facing.c turn them by the nearest quarter turn (ADR 0004).
+ * Units are drawn with an offset the game derives partly from the frame's
+ * view, so on the frame camera's own call the hook tells placement.c how far
+ * that view is turned (ticket 15).
  *
  * v0 controls are debug keys, read with GetAsyncKeyState each time View build
  * runs for the battle camera (several times a frame): ] adds 15 degrees,
@@ -36,6 +39,7 @@
 #include "facing.h"
 #include "hook.h"
 #include "log.h"
+#include "placement.h"
 #include "yaw.h"
 
 /* View build's entry. Its first 15 bytes (mov rax,rsp; three stores of
@@ -53,6 +57,9 @@ static const char FRAME_CAMERA_PATTERN[] =
     "48 8B C4 48 89 70 18 55 48 8D 68 A1 48 81 EC E0 00 00 00 48 89 58 08 33 F6 48 89 78 10 "
     "48 8D 1D ?? ?? ?? ?? 8B FE C7 05 ?? ?? ?? ?? FF FF FF FF";
 #define FRAME_CAMERA_LEA 0x1d
+/* Its call to View build for the frame's view (call rel32 at +0x9b). The
+ * inverse view the sprites use is built from that call's result. */
+#define FRAME_CAMERA_VIEW_CALL 0x9b
 
 #define CAMERA_SIZE 0x1f0
 #define CAMERA_SLOTS 5
@@ -66,6 +73,7 @@ static const char FRAME_CAMERA_PATTERN[] =
 typedef void *(*view_build_fn)(float *out, const uint8_t *camera);
 static view_build_fn view_build;
 static const uint8_t *battle_camera;
+static const void *frame_view_return; /* return address of the frame camera's call */
 
 /* The Yaw Offset in degrees, [0, 360). Analysis tools can find the marker with
  * memscan and set the angle directly for captures. */
@@ -156,11 +164,17 @@ static void note_camera(const uint8_t *cam)
 static void *view_build_hook(float *out, const uint8_t *cam)
 {
     note_camera(cam);
-    if (cam != battle_camera)
+    int frame_view = __builtin_return_address(0) == frame_view_return;
+    if (cam != battle_camera) {
+        if (frame_view)
+            placement_view_turned(0.0f);
         return view_build(out, cam);
+    }
     poll_keys();
     float degrees = yaw.degrees;
     facing_update(degrees);
+    if (frame_view)
+        placement_view_turned(degrees);
     if (degrees == 0.0f)
         return view_build(out, cam);
     _Alignas(16) uint8_t copy[CAMERA_SIZE];
@@ -183,6 +197,12 @@ void yaw_install(uint8_t *exe_base, code_range text)
         return;
     }
     battle_camera = hook_rip_target(frame + FRAME_CAMERA_LEA, 3, 7);
+    uint8_t *view_call = frame + FRAME_CAMERA_VIEW_CALL;
+    if (view_call[0] == 0xE8 && hook_rel32_target(view_call) == entry)
+        frame_view_return = view_call + 5;
+    else
+        log_line("yaw: the frame camera's View build call isn't at +%#x; units drawn as stock when turned",
+                 FRAME_CAMERA_VIEW_CALL);
 
     /* Page near the exe: [0] jump to the hook; [16] the gateway, which runs
      * the stolen bytes and jumps back into View build after them. */
