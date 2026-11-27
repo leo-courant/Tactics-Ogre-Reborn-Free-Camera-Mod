@@ -10,7 +10,19 @@ The game's camera is an orthographic look-at camera. Each Preset View is one ent
 
 ### The camera object: a global at RVA `0xce1c30`
 
-The first of five camera objects in the exe's `.data`, `0x1f0` bytes apart (ticket 06). Each frame, the frame camera function `0x28b700` uses the last one whose byte `+0x18f` is set. This first one is the battle camera: every caller of View build in the battle camera code passes it by address. In ticket 06's run, slot 2 was used from the title screen, slot 1 from the save list onwards, and slots 4 and then 0 from the moment the Battle began. Float vectors take 16 bytes (x, y, z, w). Y is up. Values are from the test Battle with the cursor on Denam.
+The first of five camera objects in the exe's `.data`, `0x1f0` bytes apart (ticket 06). Each frame, the frame camera function `0x28b700` uses the last one whose byte `+0x18f` is set. This first one is the battle camera: every caller of View build in the battle camera code passes it by address.
+
+What each slot is for, logged in ticket 07 (2026-11-28) on Almorica:
+
+| Slot | Used for |
+|---|---|
+| 0 | The battle camera: the map while the player plays, AI moves, the battle menu. Its `+0x18f` is set when the Battle starts (during the pre-battle scene) and stays set through every story line; at the stronghold it is 0. |
+| 1 | Story scenes and dialogue, inside a Battle and outside (save list, pre-battle scene). |
+| 2 | The title screen and the stronghold screen. |
+| 3 | Actions and skills: Warren's Meditate played on it for 2.9 s. |
+| 4 | The game's 0.3 s move from one camera to the next (battle → dialogue → battle, battle → action → battle). `0x290ce0`, called from the frame camera, clears its `+0x18f` once it has arrived. |
+
+A story line inside a Battle runs: slot 4 (0.3 s), slot 1, slot 4 (0.3 s), slot 0. Float vectors take 16 bytes (x, y, z, w). Y is up. Values are from the test Battle with the cursor on Denam.
 
 | Offset | What | Default View | Left Bird's-eye |
 |---|---|---|---|

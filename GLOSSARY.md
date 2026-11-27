@@ -15,7 +15,7 @@ One of the game's three fixed camera views on a battle map, which the game's "Ca
 _Avoid_: Camera angle, camera preset
 
 **Bird's-eye View**:
-One of the two Preset Views looking straight down on the battle map, each turned 45° from the Default View so the grid lines up with the screen; height cannot be seen. With Auto-Center Selection on, the game also switches to the right one by itself while the player picks a destination or target.
+One of the two Preset Views looking straight down on the battle map, each turned 45° from the Default View so the grid lines up with the screen; height cannot be seen. With Auto-Center Selection on, the game also switches to the right one by itself while the player picks a destination or target. With a Yaw Offset, a Bird's-eye View turns by the Quarter Angle nearest the Yaw Offset, so the map keeps the player's orientation and the grid still lines up with the screen (decided 2026-11-27).
 _Avoid_: Top-down mode, overhead view, 2D map
 
 **Snap-back**:

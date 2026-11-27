@@ -45,7 +45,7 @@ yaw: View build at RVA 0x28b200 (analysis copy: 0x28b200) hooked; battle camera 
 proxy: real dinput8.dll loaded ...
 ```
 
-Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), and each change of the Yaw Offset adds `yaw offset: N degrees`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, and each change of the Yaw Offset adds `yaw offset: N degrees`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
 
 ## Debug keys (ticket 06)
 
@@ -57,7 +57,7 @@ Until Camera Mode (tickets 08 and 10) replaces them, the Yaw Offset has keyboard
 | `[` | takes 15° away |
 | `\` | Reset Camera (Yaw Offset 0) |
 
-They act on the battle camera only, and work at any time it's in use. The keys are read with `GetAsyncKeyState`, so with the harness: `tor.sh key bracketright`, `bracketleft`, `backslash`. The offset is a float right after the marker `TORFC-YAW-OFFST` in the DLL's data (its address is in the log), so an analysis tool can also set any angle directly.
+They work at any time the battle camera is in use. The offset turns the battle camera and the action camera; story scenes stay in the Default View, Bird's-eye View turns by the nearest Quarter Angle, and each Battle starts at 0 (ticket 07, comment at the top of `mod/src/yaw.c`). The keys are read with `GetAsyncKeyState`, so with the harness: `tor.sh key bracketright`, `bracketleft`, `backslash`. The offset is a float right after the marker `TORFC-YAW-OFFST` in the DLL's data (its address is in the log), so an analysis tool can also set any angle directly.
 
 ## How the mod finds the game's code
 

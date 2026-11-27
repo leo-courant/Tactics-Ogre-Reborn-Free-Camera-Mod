@@ -19,7 +19,17 @@
  * The game keeps five camera objects in an array (stride 0x1f0); the frame
  * uses the last active one. The battle camera is the first, and every View
  * build caller in the battle camera code passes it by address. We find the
- * array through the frame camera function's lea, and turn only that camera.
+ * array through the frame camera function's lea. In a Battle (ticket 07):
+ *   - slot 0, the battle camera, and slot 3, the camera that follows actions
+ *     and attacks, are turned;
+ *   - slots 1 and 2 (story scenes and dialogue, the menus and title) are not,
+ *     so story scenes play in the Default View;
+ *   - slot 4 runs the game's 0.3 s move from one camera to the next, and
+ *     keeps whatever was in effect.
+ * Moving between turned and unturned cameras eases the turn in or out over
+ * 0.3 s rather than jumping. The battle camera's active flag (+0x18f) is set
+ * for the whole Battle, dialogue included, so its rise and fall mark the
+ * Battle's start and end: each is a Reset Camera.
  *
  * Unit sprites pick their facing frame without looking at the camera, so the
  * hook also has facing.c turn them by the nearest quarter turn (ADR 0004).
@@ -161,25 +171,174 @@ static void note_camera(const uint8_t *cam)
         log_line("yaw: View build used a camera outside the array at %p (not turned)", (const void *)cam);
 }
 
+/* Tilt of the camera below the horizontal, as the sine: 0.5 in the Default
+ * View (30 degrees), 0.995 in a Bird's-eye View (about 84 degrees). View build
+ * uses the stored forward when the distance is set, else target - eye. */
+#define CAM_DISTANCE 0x1b0
+#define TILT_DEFAULT 0.5f
+#define TILT_BIRDS_EYE 0.995f
+
+static float tilt_sine(const uint8_t *cam)
+{
+    float f[3], dist;
+    memcpy(&dist, cam + CAM_DISTANCE, 4);
+    if (dist != 0.0f) {
+        memcpy(f, cam + CAM_FORWARD, sizeof f);
+    } else {
+        const float *e = (const float *)(cam + CAM_EYE), *t = (const float *)(cam + CAM_TARGET);
+        for (int i = 0; i < 3; i++)
+            f[i] = t[i] - e[i];
+    }
+    float len = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    return len > 0.0f ? -f[1] / len : TILT_DEFAULT;
+}
+
+/* The Quarter Angle nearest the Yaw Offset, keeping the current one until the
+ * offset is 5 degrees past the halfway point, so 45 degrees doesn't flicker. */
+static float nearest_quarter(float degrees)
+{
+    static int q;
+    float d = degrees - (float)q * 90.0f;
+    while (d > 180.0f)
+        d -= 360.0f;
+    while (d < -180.0f)
+        d += 360.0f;
+    if (d < -50.0f || d > 50.0f)
+        q = (int)((degrees + 45.0f) / 90.0f) & 3;
+    return (float)q * 90.0f;
+}
+
+/* How far to turn the battle camera's view this frame. In the Default View,
+ * the Yaw Offset. In a Bird's-eye View, the nearest Quarter Angle, so the grid
+ * stays square with the screen (GLOSSARY, Bird's-eye View). In between, while
+ * the game animates a view step, it blends by the camera's tilt. */
+static float view_turn(const uint8_t *cam, float offset)
+{
+    if (offset == 0.0f)
+        return 0.0f;
+    float t = (tilt_sine(cam) - TILT_DEFAULT) / (TILT_BIRDS_EYE - TILT_DEFAULT);
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    float d = nearest_quarter(offset) - offset;
+    while (d > 180.0f)
+        d -= 360.0f;
+    while (d < -180.0f)
+        d += 360.0f;
+    float turn = fmodf(offset + t * d + 360.0f, 360.0f);
+    return turn > 359.99f || turn < 0.01f ? 0.0f : turn;
+}
+
+#define CAM_ACTIVE 0x18f
+#define ACTION_SLOT 3
+#define TRANSITION_SLOT 4
+#define EASE_SECONDS 0.3f
+
+static float last_view_turn;
+static float context = 0.0f; /* 0 = unturned camera in use, 1 = turned; eased */
+static float context_target = 0.0f;
+
+float yaw_offset_degrees(void)
+{
+    return yaw.degrees;
+}
+
+float yaw_view_degrees(void)
+{
+    return last_view_turn;
+}
+
+static int slot_of(const uint8_t *cam)
+{
+    ptrdiff_t d = cam - battle_camera;
+    return d >= 0 && d < CAMERA_SIZE * CAMERA_SLOTS && d % CAMERA_SIZE == 0 ? (int)(d / CAMERA_SIZE) : -1;
+}
+
+/* The turn for this camera now: its view turn, scaled by how far the turned
+ * context has eased in, the short way round. */
+static float turn_for(const uint8_t *cam)
+{
+    if (context <= 0.0f || slot_of(cam) < 0)
+        return 0.0f;
+    float t = view_turn(cam, yaw.degrees);
+    if (t > 180.0f)
+        t -= 360.0f;
+    t *= context;
+    if (t < 0.0f)
+        t += 360.0f;
+    return t > 359.99f || t < 0.01f ? 0.0f : t;
+}
+
+/* Logs each change of the camera the frame's view comes from. */
+static void note_frame_camera(const uint8_t *cam)
+{
+    static const uint8_t *last;
+    static DWORD since;
+    if (cam == last)
+        return;
+    DWORD now = GetTickCount();
+    int slot = slot_of(cam);
+    log_line("yaw: frame view from camera slot %d%s, after %.1f s on the last one", slot,
+             slot == 0 ? " (battle camera)" : "", last ? (double)(now - since) / 1000.0 : 0.0);
+    last = cam, since = now;
+}
+
+/* Battle start and end: the battle camera's active flag rising or falling. */
+static void watch_battle(void)
+{
+    static int was_active = -1;
+    int active = battle_camera[CAM_ACTIVE] != 0;
+    if (was_active >= 0 && active != was_active) {
+        log_line("yaw: battle camera %s: Reset Camera", active ? "activated (Battle start)" : "released (Battle end)");
+        set_yaw(0.0f);
+        context = context_target = 0.0f;
+    }
+    was_active = active;
+}
+
+/* Once a frame, on the frame's own view: update the context and tell unit
+ * facing and placement how far this view turns. */
+static void frame_view_started(const uint8_t *cam)
+{
+    static LARGE_INTEGER freq, last;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (!freq.QuadPart)
+        QueryPerformanceFrequency(&freq);
+    float dt = last.QuadPart ? (float)(now.QuadPart - last.QuadPart) / (float)freq.QuadPart : 0.0f;
+    last = now;
+    if (dt > 0.1f)
+        dt = 0.1f;
+
+    note_frame_camera(cam);
+    watch_battle();
+    int slot = slot_of(cam);
+    if (slot == 0 || slot == ACTION_SLOT)
+        context_target = 1.0f;
+    else if (slot != TRANSITION_SLOT)
+        context_target = 0.0f;
+    float step = dt / EASE_SECONDS;
+    if (context < context_target)
+        context = context + step > context_target ? context_target : context + step;
+    else if (context > context_target)
+        context = context - step < context_target ? context_target : context - step;
+
+    last_view_turn = turn_for(cam);
+    facing_update(last_view_turn);
+    placement_view_turned(last_view_turn);
+}
+
 static void *view_build_hook(float *out, const uint8_t *cam)
 {
     note_camera(cam);
-    int frame_view = __builtin_return_address(0) == frame_view_return;
-    if (cam != battle_camera) {
-        if (frame_view)
-            placement_view_turned(0.0f);
-        return view_build(out, cam);
-    }
-    poll_keys();
-    float degrees = yaw.degrees;
-    facing_update(degrees);
-    if (frame_view)
-        placement_view_turned(degrees);
-    if (degrees == 0.0f)
+    if (frame_view_return ? __builtin_return_address(0) == frame_view_return : cam == battle_camera)
+        frame_view_started(cam);
+    if (cam == battle_camera)
+        poll_keys();
+    float turn = turn_for(cam);
+    if (turn == 0.0f)
         return view_build(out, cam);
     _Alignas(16) uint8_t copy[CAMERA_SIZE];
     memcpy(copy, cam, CAMERA_SIZE);
-    turn_camera(copy, degrees);
+    turn_camera(copy, turn);
     return view_build(out, copy);
 }
 
