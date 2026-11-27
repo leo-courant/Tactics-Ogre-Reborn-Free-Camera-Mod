@@ -44,12 +44,10 @@ Yaw Offset is measured as in `turn.py`. Positive turns the eye from the stock (+
 - **Story scenes use another camera.** In the dialogue scenes (the Golyat interior and outdoor scenes, and the guests' tutorial lines at Almorica), writing the battle camera object changed nothing. The global view matrix (RVA `0xce1af0`) still showed the stock direction with the eye 50 units out. Their view is built somewhere else (perhaps `0x411520`, the look-at not yet examined). That matters for ticket 07.
 - **The game reacts to the turned view as ADR 0002 expects.** With the cursor off-screen in the turned view, the game's keep-cursor-on-screen code recentred the camera on it.
 
-## What this means
+## Decision (2026-11-27)
 
-The hook (ticket 06) is the same work whatever the answer, so 06 can go ahead. Which Yaw Offsets the player may reach is open. The options:
+The user decided that **every Yaw Offset must look solid**: the maps' Hidden Sides get the faces and textures they lack. Limiting the turning range, or calling the back views a cutaway, is rejected. Filling the Hidden Sides is central to the project, not a side issue. Tickets 12 (how maps are built and drawn), 13 (terrain) and 14 (structures) carry it.
 
-- Test the culling first. If the missing faces come back with culling off, 180° and 270° may be usable.
-- Limit the range to where every map looked right, −45° to +90°. Quarter Turns would then reach only 0° and 90°.
-- Allow all 360° and treat the back views as a cutaway.
+The mod ships no game data (ADR 0001), so the new faces have to be built at runtime from what the game has loaded.
 
-The user decides.
+Until 13 and 14 land, views past about 135° will look as described above. That is expected, not a sign that the camera hook is wrong.

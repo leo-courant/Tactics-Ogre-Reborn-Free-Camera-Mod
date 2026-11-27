@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** done (2026-11-27), pending the user's call on the verdict
+**Status:** done (2026-11-27)
 
 - [~] Screenshots of 3 to 4 maps at about 45°, 90° and 180° Yaw: 2 Battle maps at 8 angles each, plus one story-scene map, which the battle camera doesn't drive. A third Battle map needs Almorica won first.
 - [x] A verdict on whether the hidden sides of terrain and buildings are modelled and textured
@@ -29,11 +29,6 @@ Full write-up: `docs/hidden-sides.md`. Review page: `analysis/t05-preview/index.
 
 ## For later tickets
 
-- **The user:** pick one of three options:
-  - test back-face culling (a Direct3D 11 experiment);
-  - limit the Yaw Offset to −45° to +90°;
-  - accept a cutaway from behind.
-
-  The choice affects Quarter Turns (08) and the glossary's Quarter Angle.
-- **06:** "all the way around" will look broken past 135° on maps like Almorica. That's expected, not a hook bug. Check unit facing frames and the occlusion outline there.
+- **Decided by the user:** the flawed and broken views are fixed by giving the Hidden Sides faces and textures. The turning range isn't limited. Tickets 12, 13 and 14.
+- **06:** "all the way around" will look broken past 135° on maps like Almorica until 13 and 14 land. That's expected, not a hook bug. Check unit facing frames and the occlusion outline there.
 - **07:** story scenes build their view elsewhere. `0x411520` is the unexamined look-at to check first.
