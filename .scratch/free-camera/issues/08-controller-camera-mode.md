@@ -13,7 +13,7 @@ A quick tap of L2 with nothing else pressed still reaches the game as an ordinar
 
 **Blocked by:** 07
 
-**Status:** done (2026-11-28), awaiting review
+**Status:** done (2026-11-28), accepted by the user on review
 
 - [x] Holding L2 while Awaiting Input and flicking the right stick left or right turns the camera one Quarter Turn per flick, all the way round
 - [x] Holding the right stick turns the camera smoothly to any angle; letting go near a Quarter Angle settles onto it, and letting go elsewhere stays put
@@ -52,3 +52,4 @@ The everyday move is a Quarter Turn, because:
 - the mapping for Camera-relative Input is exact at Quarter Angles.
 
 The Free Turn stays for the odd angle that no Quarter Angle gives. The decision only shapes this ticket and 10; 03–07 are the same either way. If 05 shows that in-between angles look bad, Free Turn can be dropped or limited without touching the rest.
+- 2026-11-28 (user, on the review page): accepted as shown, including the L2 tap timing and the turn speeds.
