@@ -10,7 +10,8 @@
       "env": {
         "GHIDRA_INSTALL_DIR": "/home/lcourant/.local/opt/ghidra_12.2_PUBLIC",
         "JAVA_HOME": "/home/lcourant/.local/opt/jdk-25.0.5.1+2",
-        "PATH": "/home/lcourant/.local/opt/node24/bin:/home/lcourant/.local/opt/jdk-25.0.5.1+2/bin:/usr/bin:/bin"
+        "PATH": "/home/lcourant/.local/opt/node24/bin:/home/lcourant/.local/opt/jdk-25.0.5.1+2/bin:/usr/bin:/bin",
+        "REA_GHIDRA_CHECKPOINT_DIR": "/var/home/lcourant/Documents/Personal/projects/tactics-ogre-reborn-free-camera/analysis/ghidra-checkpoints"
       }
     }
   }
