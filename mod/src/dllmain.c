@@ -27,6 +27,7 @@
 #include <string.h>
 #include <windows.h>
 
+#include "cursor.h"
 #include "facing.h"
 #include "hidden_sides_hook.h"
 #include "log.h"
@@ -34,7 +35,7 @@
 #include "scan.h"
 #include "yaw.h"
 
-#define MOD_VERSION "0.0.4 (ticket 15: units stand on their cells when turned)"
+#define MOD_VERSION "0.0.5 (ticket 09: Camera-relative Input)"
 
 /* The game's XInput pad poll: reads pads 0-3 with XInputGetState into a table.
  * RVA 0x10a420 in the analysis copy. Wildcards cover the RIP-relative operands
@@ -125,6 +126,7 @@ static void on_game_code_running(void *caller)
     facing_install(exe_base, exe_text);
     placement_install(exe_base, exe_text);
     yaw_install(exe_base, exe_text);
+    cursor_install(exe_base, exe_text);
 }
 
 static int __cdecl hook_initterm_e(void *first, void *last)

@@ -149,6 +149,23 @@ Found in ticket 15 (2026-11-27), statically and in the running game (breakpoints
 - **They stop cancelling when only the view turns.** The mod turns the view, not the camera object (ADR 0002), so the angle half turns and the correction doesn't. Measured: (0, 0, 0) at 0° and 180°, (0, 0, −1) at 90°, (−1, 0, 0) at 270°, blended in between (45°: (0, 0, −0.5)). Units and props are drawn up to a whole cell away from their shadows and cursor box. Writing the camera object instead (`turn.py`) turns both halves, and the vector is then wrong at 180° as well.
 - **Turning the reference by the Yaw Offset restores the stock vector exactly.** The angle between two directions turned the same way is unchanged. Checked at every 45°, in the Default View and the Bird's-eye View: the vector matched its stock value bit for bit.
 
+## Cursor directions
+
+Found in ticket 09 (2026-11-28), statically, and checked in the game.
+
+- **The direction word** (RVA `0xce1a2c`): bits 2, 3, 4 and 5 are up, down, left and right, from the D-pad and from W/S/A/D alike. Only two functions read it.
+- **The cursor move** `0x35f110` (once a frame, on the free cursor and while picking a square): it turns the bits into a one-square step in x or z, keeps it on the map, moves the cursor (`+0x1cc0`/`+0x1cc2`) and places the camera for it.
+- **The facing choice** `0x36bf50` (choosing a facing at the end of a turn): it turns the bits into a unit direction (0 = +x, 1 = +z, 2 = −x, 3 = −z, as in [Unit facing](#unit-facing)). With the mouse (`0xce2dc0` = 2) it picks with the pointer instead, through `0x36b050`.
+- **Both map them the same way**, by the view index and the Cursor Movement Style (the byte at `+0x2d` of the settings object, whose pointer is at RVA `0xce4e30`):
+
+  | View | Up | Right | Down | Left |
+  |---|---|---|---|---|
+  | Default View with Style A (the default), right Bird's-eye View | −z | +x | +z | −x |
+  | Default View with Style B, left Bird's-eye View | −x | −z | +x | +z |
+
+  Each row is the previous direction turned a quarter: the mapping is a rotation, and Style B is Style A turned a quarter back. In the Default View with Style A, up is −z, which is up-right on screen, so the game's choice sits 45° clockwise of the pressed direction (−45° with Style B, 0° in a Bird's-eye View).
+- **The mod** turns the pressed direction by whole quarter turns while either function runs (`mod/src/cursor.c`). Nothing else reads the word, so menus and the command ring keep the plain directions.
+
 ## Byte patterns
 
 Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relative displacements), checked for one match in the analysis copy's `.text`, and checked in the running game with `memscan scanexe`. Each matched once, at the same RVA as in the analysis copy.
@@ -172,6 +189,14 @@ Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relativ
 - Sprite bank loader `0x2d9ca0` (`cmp rax, 0x19` at +0x13: the bank has 25 slots):
   ```
   45 33 C0 4C 8B D1 44 39 42 04 7E 27 41 8B C0 4C 8D 4A 08 48 83 F8 19 7D 1A 41 8B 09 41 FF C0 48 03 CA 49 83 C1 04 49 89 0C C2
+  ```
+- Cursor move `0x35f110` (its first 7 bytes move to the mod's gateway):
+  ```
+  48 8B C4 44 88 48 20 88 50 10 55 53 57 48 8D 68 B1 48 81 EC 00 01 00 00 0F 29 70 B8 48 8B D9 F3 0F 10 35 ?? ?? ?? ?? 48 89 70 18
+  ```
+- Facing choice `0x36bf50` (first 6 bytes to the gateway; `lea rcx,[view controller]` at +0x35, `mov rax,[settings]` at +0x56, `mov ecx,[directions]` at +0x63):
+  ```
+  40 53 48 83 EC 20 66 83 3D ?? ?? ?? ?? 02 48 8B 41 48 0F B6 50 30 0F B6 DA 75 1A E8 ?? ?? ?? ?? 66 83 F8 FF 0F 8E ?? ?? ?? ?? 0F BF D8 8B C3 48 83 C4 20 5B C3 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 F8 02 74 5D 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 75 0D 48 8B 05 ?? ?? ?? ?? 80 78 2D 00 75 40 8B 0D ?? ?? ?? ?? 8B C1
   ```
 - Camera update `0x2914a0`:
   ```
