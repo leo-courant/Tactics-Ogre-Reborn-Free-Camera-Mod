@@ -32,7 +32,7 @@ mod/build.sh        # -> build/dinput8.dll
 Each start overwrites `tor-free-camera.log` in the game folder. A healthy start looks like this:
 
 ```
-tor-free-camera 0.0.5 (ticket 09: Camera-relative Input) loaded as dinput8.dll into ...\Tactics Ogre Reborn.exe
+tor-free-camera 0.0.6 (ticket 08: Controller Camera Mode) loaded as dinput8.dll into ...\Tactics Ogre Reborn.exe
 exe base ..., .text RVA 0x1000 size 0x6591ee
 in DllMain: pad poll pattern: 0 matches                       <- code still encrypted
 waiting for decryption: redirected the exe's _initterm_e import (slot RVA 0x65bbc0)
@@ -43,14 +43,19 @@ facing: sprite bank at RVA 0xd69dd0 (analysis copy: 0xd69dd0), 25 slots
 placement: unit sprite offset at RVA 0x35fcc0 (analysis copy: 0x35fcc0); reference (1, 0, -1) at RVA 0x688db0 (0x688db0) now read from ...
 yaw: View build at RVA 0x28b200 (analysis copy: 0x28b200) hooked; battle camera at RVA 0xce1c30 (0xce1c30); offset at ...; keys ] +15, [ -15, \ Reset Camera
 cursor: cursor move at RVA 0x35f110 (analysis copy: 0x35f110) and facing choice at RVA 0x36bf50 (0x36bf50) hooked; directions at RVA 0xce1a2c (0xce1a2c), view controller RVA 0xd6abb0 (0xd6abb0)
+camera mode: camera input at RVA 0x3a7cc0 (analysis copy: 0x3a7cc0) hooked; XInputGetState import at RVA 0x65b9a0 (0x65b9a0) redirected; hold L2 while Awaiting Input
 proxy: real dinput8.dll loaded ...
 ```
 
-Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, and each change of the Yaw Offset adds `yaw offset: N degrees`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, each time the Yaw Offset comes to rest at a new value adds `yaw offset: N degrees`, each Camera Mode event adds a `camera mode:` line (on, off and why, Quarter Turn, Free Turn let go, zoom, Reset Camera, L2 tap passed on), each new caller of the camera input adds `camera mode: camera input called from RVA ...: Awaiting Input`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+
+## Camera Mode on the controller (ticket 08)
+
+Hold L2 while the game is Awaiting Input. Right stick left/right: a flick is a Quarter Turn, a hold is a Free Turn (settles onto a Quarter Angle within 10°). Right stick up/down: the game's zoom. L3: Reset Camera. Nothing else reaches the game. A quick L2 tap (under 0.25 s, nothing else touched) reaches the game as an L2 press when it's let go. How it works: the comment at the top of `mod/src/camera_mode.c`.
 
 ## Debug keys (ticket 06)
 
-Until Camera Mode (tickets 08 and 10) replaces them, the Yaw Offset has keyboard keys, which the survey found free in a Battle ([camera-survey.md](camera-survey.md)):
+Until ticket 10 gives the keyboard its own Camera Mode, the Yaw Offset has keyboard keys, which the survey found free in a Battle ([camera-survey.md](camera-survey.md)):
 
 | Key | Does |
 |---|---|
@@ -75,4 +80,6 @@ They work at any time the battle camera is in use. The offset turns the battle c
 | Cursor move, facing choice | `CURSOR_MOVE_PATTERN`, `FACING_CHOICE_PATTERN` in `cursor.c` | `0x35f110`, `0x36bf50` (entries; 7 and 6 bytes move to gateways) | The only readers of the cursor direction bits. While each runs, the mod turns the pressed direction by the quarter turns the view is turned, then puts the game's bits back (ticket 09, [camera-code.md](camera-code.md#cursor-directions)). |
 | Unit sprite offset | `SPRITE_OFFSET_PATTERN` in `placement.c` | `0x35fcc0` (the `movaps` at `+0x1f`, operand at `+0x22`) | Works out the world offset every unit and sprite prop is drawn with. The mod points its load of a reference direction at its own copy, turned by the Yaw Offset, so units and props stand on their cells (ticket 15, [camera-code.md](camera-code.md#unit-placement)). |
 | Sprite bank | `BANK_USER_PATTERN`, `BANK_LOADER_PATTERN` in `facing.c` | `0x3423b0` (`lea` at `+0x10`), `0x2d9ca0` (slot count at `+0x16`) | Only read: where the sprite data lives, so unit facing can turn with the camera ([ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md)). |
+| Pad read | `XInputGetState` import, found through the pad poll's `call` at `+0x44` | slot `0x65b9a0` | The only way the game reads the pad. The mod redirects the slot and filters the state for Camera Mode (ticket 08). |
+| Camera input | `CAMERA_INPUT_PATTERN` in `camera_mode.c` | `0x3a7cc0` (entry; 10 bytes move to a gateway) | The game's per-frame right-stick view step and zoom, run only while the player can move the camera. The mod counts its calls: that's Awaiting Input ([camera-code.md](camera-code.md#pad-input-and-awaiting-input)). |
 | Map group draw | `GROUP_DRAW_PATTERN` in `hidden_sides_hook.c` | `0x37d6aa` (the patched call at `+0x2c`) | Records the vertex pointer and draw for each group of the map mesh. The mod draws the Hidden Sides after it ([hidden-sides-build.md](hidden-sides-build.md)). |

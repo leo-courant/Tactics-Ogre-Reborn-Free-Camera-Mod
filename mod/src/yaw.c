@@ -39,7 +39,9 @@
  *
  * v0 controls are debug keys, read with GetAsyncKeyState each time View build
  * runs for the battle camera (several times a frame): ] adds 15 degrees,
- * [ takes 15 away, \ is Reset Camera. Ticket 08 replaces them.
+ * [ takes 15 away, \ is Reset Camera. The controller's Camera Mode
+ * (camera_mode.c, ticket 08) turns the offset through yaw_turn_by and the
+ * eased yaw_animate_by/_to below; ticket 10 replaces the keys.
  */
 
 #include <math.h>
@@ -94,15 +96,117 @@ static volatile struct {
 
 #define STEP_DEGREES 15.0f
 
-static void set_yaw(float degrees)
+static float wrap360(float degrees)
 {
     degrees = fmodf(degrees, 360.0f);
     if (degrees < 0.0f)
         degrees += 360.0f;
-    if (degrees > 359.99f || degrees < 0.01f)
-        degrees = 0.0f;
-    yaw.degrees = degrees;
-    log_line("yaw offset: %.0f degrees", (double)degrees);
+    return degrees > 359.99f || degrees < 0.01f ? 0.0f : degrees;
+}
+
+/* The shortest signed turn from a to b, in (-180, 180]. */
+static float shortest(float a, float b)
+{
+    float d = fmodf(b - a, 360.0f);
+    if (d > 180.0f)
+        d -= 360.0f;
+    else if (d <= -180.0f)
+        d += 360.0f;
+    return d;
+}
+
+/* An eased turn in progress (ticket 08): from `from`, by `by` degrees, over
+ * `seconds`. The offset is logged once it stops changing (frame_view_started). */
+static struct {
+    int on, from_rest;
+    float from, by, t, seconds;
+    float now; /* where it is, not wrapped to [0, 360), so the turn left is exact */
+} anim;
+static int offset_moved;
+/* The pad may be read on another thread than the one building the view. */
+static CRITICAL_SECTION lock;
+static int lock_ready;
+#define LOCK() (lock_ready ? EnterCriticalSection(&lock) : (void)0)
+#define UNLOCK() (lock_ready ? LeaveCriticalSection(&lock) : (void)0)
+
+static void set_yaw_quiet(float degrees)
+{
+    float d = wrap360(degrees);
+    if (d != yaw.degrees)
+        offset_moved = 1;
+    yaw.degrees = d;
+}
+
+static void set_yaw(float degrees)
+{
+    LOCK();
+    anim.on = 0;
+    set_yaw_quiet(degrees);
+    UNLOCK();
+}
+
+float yaw_target_degrees(void)
+{
+    LOCK();
+    float t = anim.on ? wrap360(anim.from + anim.by) : yaw.degrees;
+    UNLOCK();
+    return t;
+}
+
+void yaw_turn_by(float degrees)
+{
+    LOCK();
+    set_yaw(yaw.degrees + degrees);
+    UNLOCK();
+}
+
+/* 0.3 s for a quarter turn, as the game's own view step; shorter turns
+ * (settling) are quicker, longer ones (Reset Camera from 180) slower. */
+#define QUARTER_TURN_SECONDS 0.3f
+
+void yaw_animate_by(float degrees)
+{
+    LOCK();
+    float left = anim.on ? anim.from + anim.by - anim.now : 0.0f;
+    anim.from_rest = !anim.on;
+    anim.from = anim.on ? anim.now : yaw.degrees;
+    anim.now = anim.from;
+    anim.by = left + degrees;
+    anim.t = 0.0f;
+    float s = QUARTER_TURN_SECONDS * sqrtf(fabsf(anim.by) / 90.0f);
+    anim.seconds = s < 0.12f ? 0.12f : s > 0.5f ? 0.5f : s;
+    anim.on = fabsf(anim.by) > 0.01f;
+    UNLOCK();
+}
+
+void yaw_animate_to(float degrees)
+{
+    LOCK();
+    yaw_animate_by(shortest(yaw_target_degrees(), degrees));
+    UNLOCK();
+}
+
+int yaw_animating(void)
+{
+    return anim.on;
+}
+
+static void step_animation(float dt)
+{
+    LOCK();
+    if (!anim.on) {
+        UNLOCK();
+        return;
+    }
+    anim.t += dt;
+    float u = anim.t >= anim.seconds ? 1.0f : anim.t / anim.seconds;
+    /* From rest, ease in and out; from a turn already moving, ease out only. */
+    float e = anim.from_rest ? u * u * (3.0f - 2.0f * u) : 1.0f - (1.0f - u) * (1.0f - u);
+    anim.now = anim.from + anim.by * e;
+    set_yaw_quiet(anim.now);
+    if (u >= 1.0f)
+        anim.on = 0;
+    UNLOCK();
 }
 
 static int pressed(int vk, int *was_down)
@@ -308,8 +412,16 @@ static void frame_view_started(const uint8_t *cam)
     if (dt > 0.1f)
         dt = 0.1f;
 
+    step_animation(dt);
     note_frame_camera(cam);
     watch_battle();
+    static float logged = 0.0f;
+    if (offset_moved) {
+        offset_moved = 0;
+    } else if (yaw.degrees != logged) {
+        logged = yaw.degrees;
+        log_line("yaw offset: %.0f degrees", (double)logged);
+    }
     int slot = slot_of(cam);
     if (slot == 0 || slot == ACTION_SLOT)
         context_target = 1.0f;
@@ -344,6 +456,8 @@ static void *view_build_hook(float *out, const uint8_t *cam)
 
 void yaw_install(uint8_t *exe_base, code_range text)
 {
+    InitializeCriticalSection(&lock);
+    lock_ready = 1;
     uint8_t *frame, *entry;
     int n = scan(text, FRAME_CAMERA_PATTERN, &frame);
     if (n != 1) {

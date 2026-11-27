@@ -135,36 +135,6 @@ static int facing_choice_hook(void *self)
     return r;
 }
 
-/* Entry hook: jmp rel32 at entry to a page near the exe that jumps on to
- * hook; the page also holds the gateway (stolen bytes, then a jump back). */
-static void *hook_entry(uint8_t *entry, int stolen, const void *hook, const char *what)
-{
-    uint8_t *page = hook_alloc_near(entry);
-    if (!page) {
-        log_line("cursor: no memory near the exe for %s; Camera-relative Input off", what);
-        return NULL;
-    }
-    int64_t rel = (int64_t)(page - (entry + 5));
-    if (rel != (int32_t)rel) {
-        log_line("cursor: %s out of reach; Camera-relative Input off", what);
-        return NULL;
-    }
-    hook_write_jmp_abs(page, hook);
-    uint8_t *gateway = page + 16;
-    memcpy(gateway, entry, (size_t)stolen);
-    hook_write_jmp_abs(gateway + stolen, entry + stolen);
-    uint8_t patch[16];
-    memset(patch, 0x90, sizeof patch);
-    patch[0] = 0xE9;
-    int32_t rel32 = (int32_t)rel;
-    memcpy(patch + 1, &rel32, 4);
-    if (!hook_patch(entry, patch, stolen)) {
-        log_line("cursor: could not unprotect %s (error %lu); Camera-relative Input off", what, GetLastError());
-        return NULL;
-    }
-    return gateway;
-}
-
 void cursor_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *move, *facing;
@@ -178,13 +148,18 @@ void cursor_install(uint8_t *exe_base, code_range text)
     settings = (uint8_t *const *)hook_rip_target(facing + FACING_SETTINGS_MOV, 3, 7);
     dirs = (volatile uint32_t *)hook_rip_target(facing + FACING_DIRS_MOV, 2, 6);
 
-    void *g1 = hook_entry(facing, FACING_CHOICE_STOLEN, (const void *)facing_choice_hook, "the facing choice");
-    if (!g1)
+    const char *why;
+    void *g1 = hook_entry(facing, FACING_CHOICE_STOLEN, (const void *)facing_choice_hook, &why);
+    if (!g1) {
+        log_line("cursor: facing choice: %s; Camera-relative Input off", why);
         return;
+    }
     facing_choice = (facing_choice_fn)g1;
-    void *g2 = hook_entry(move, CURSOR_MOVE_STOLEN, (const void *)cursor_move_hook, "the cursor move");
-    if (!g2)
+    void *g2 = hook_entry(move, CURSOR_MOVE_STOLEN, (const void *)cursor_move_hook, &why);
+    if (!g2) {
+        log_line("cursor: cursor move: %s; Camera-relative Input off for the cursor", why);
         return; /* the facing choice alone still works */
+    }
     cursor_move = (cursor_move_fn)g2;
     log_line("cursor: cursor move at RVA %#llx (analysis copy: 0x35f110) and facing choice at RVA %#llx "
              "(0x36bf50) hooked; directions at RVA %#llx (0xce1a2c), view controller RVA %#llx (0xd6abb0)",

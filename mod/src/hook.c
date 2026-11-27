@@ -53,3 +53,31 @@ int hook_patch(uint8_t *at, const void *bytes, int n)
     FlushInstructionCache(GetCurrentProcess(), at, (SIZE_T)n);
     return 1;
 }
+
+void *hook_entry(uint8_t *entry, int stolen, const void *hook, const char **why)
+{
+    uint8_t *page = hook_alloc_near(entry);
+    if (!page) {
+        *why = "no memory near the exe";
+        return NULL;
+    }
+    int64_t rel = (int64_t)(page - (entry + 5));
+    if (rel != (int32_t)rel || stolen < 5 || stolen > 16) {
+        *why = "jump out of reach";
+        return NULL;
+    }
+    hook_write_jmp_abs(page, hook);
+    uint8_t *gateway = page + 16;
+    memcpy(gateway, entry, (size_t)stolen);
+    hook_write_jmp_abs(gateway + stolen, entry + stolen);
+    uint8_t patch[16];
+    memset(patch, 0x90, sizeof patch); /* nop out the rest of the stolen bytes */
+    patch[0] = 0xE9;
+    int32_t rel32 = (int32_t)rel;
+    memcpy(patch + 1, &rel32, 4);
+    if (!hook_patch(entry, patch, stolen)) {
+        *why = "could not unprotect the code";
+        return NULL;
+    }
+    return gateway;
+}

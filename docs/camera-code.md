@@ -166,6 +166,15 @@ Found in ticket 09 (2026-11-28), statically, and checked in the game.
   Each row is the previous direction turned a quarter: the mapping is a rotation, and Style B is Style A turned a quarter back. In the Default View with Style A, up is −z, which is up-right on screen, so the game's choice sits 45° clockwise of the pressed direction (−45° with Style B, 0° in a Bird's-eye View).
 - **The mod** turns the pressed direction by whole quarter turns while either function runs (`mod/src/cursor.c`). Nothing else reads the word, so menus and the command ring keep the plain directions.
 
+## Pad input and Awaiting Input
+
+Found in ticket 08 (2026-11-28), statically, and checked in the game. The mod's use of it: `mod/src/camera_mode.c`.
+
+- **One way in for the pad.** The exe imports `XInputGetState` from `XINPUT9_1_0.dll` (import slot RVA `0x65b9a0`) and calls it in two places: the pad poll `0x10a420`, which reads pads 0–3 into the pad table, and `0x0b76d1`. Steam Input and DirectInput aren't used for the pad. So whatever the slot returns is all the game knows of the pad.
+- **The pad table** (RVA `0xfc5900`, `0x14` bytes a pad): `+0x00` status (0 connected, 2 not), then the `XINPUT_GAMEPAD`: `+0x04` buttons, `+0x06` left trigger, `+0x07` right trigger, `+0x08` left stick X/Y, `+0x0c` right stick X/Y. It keeps its value between frames, so it can be sampled from outside to see what the game was given. The input words at `0xce1a20`… are built from it each frame and are cleared before a sampler can read them.
+- **The camera input `0x3a7cc0`** (the right stick's view step and zoom, J/L and I/K) runs once a frame, only in the states where the player can move the camera. Its callers seen in game: `0x368d90` (command ring), `0x36887a` (unit browsing with LB/RB), `0x3698b8` (picking a destination), `0x3b6fa9` (the facing choice). It never ran during AI turns, actions, story lines or the tutorial dialogue. So "it ran in the last 0.1 s" is the mod's test for Awaiting Input. Callers not yet seen: `0x368875`, `0x369c10`, `0x36a1cd`, `0x45d87c`.
+- **The game's zoom step** is read from the right stick's Y alone, so passing only that axis to the game steps its zoom.
+
 ## Byte patterns
 
 Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relative displacements), checked for one match in the analysis copy's `.text`, and checked in the running game with `memscan scanexe`. Each matched once, at the same RVA as in the analysis copy.
@@ -197,6 +206,10 @@ Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relativ
 - Facing choice `0x36bf50` (first 6 bytes to the gateway; `lea rcx,[view controller]` at +0x35, `mov rax,[settings]` at +0x56, `mov ecx,[directions]` at +0x63):
   ```
   40 53 48 83 EC 20 66 83 3D ?? ?? ?? ?? 02 48 8B 41 48 0F B6 50 30 0F B6 DA 75 1A E8 ?? ?? ?? ?? 66 83 F8 FF 0F 8E ?? ?? ?? ?? 0F BF D8 8B C3 48 83 C4 20 5B C3 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 F8 02 74 5D 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 75 0D 48 8B 05 ?? ?? ?? ?? 80 78 2D 00 75 40 8B 0D ?? ?? ?? ?? 8B C1
+  ```
+- Camera input `0x3a7cc0` (its first 10 bytes move to the mod's gateway):
+  ```
+  48 89 5C 24 10 48 89 74 24 20 4C 89 44 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 60 44 8B 35 ?? ?? ?? ?? 49 8B F8 45 8B FE
   ```
 - Camera update `0x2914a0`:
   ```

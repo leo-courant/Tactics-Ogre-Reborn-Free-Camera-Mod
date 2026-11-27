@@ -24,3 +24,10 @@ uint8_t *hook_rip_target(uint8_t *insn, int disp_at, int len);
 /* Writes bytes into the exe's code, unprotecting it for the write. Returns 0
  * on failure (GetLastError tells why). */
 int hook_patch(uint8_t *at, const void *bytes, int n);
+
+/* Hooks a function's entry: a jmp rel32 at entry to a page near the exe,
+ * which jumps on to hook. The page also holds the gateway: the first stolen
+ * bytes of the function (whole instructions, with no RIP-relative operand),
+ * then a jump back after them. Returns the gateway, which calls the original
+ * function, or NULL with *why set. */
+void *hook_entry(uint8_t *entry, int stolen, const void *hook, const char **why);

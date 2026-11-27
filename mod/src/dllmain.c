@@ -27,6 +27,7 @@
 #include <string.h>
 #include <windows.h>
 
+#include "camera_mode.h"
 #include "cursor.h"
 #include "facing.h"
 #include "hidden_sides_hook.h"
@@ -35,7 +36,7 @@
 #include "scan.h"
 #include "yaw.h"
 
-#define MOD_VERSION "0.0.5 (ticket 09: Camera-relative Input)"
+#define MOD_VERSION "0.0.6 (ticket 08: Controller Camera Mode)"
 
 /* The game's XInput pad poll: reads pads 0-3 with XInputGetState into a table.
  * RVA 0x10a420 in the analysis copy. Wildcards cover the RIP-relative operands
@@ -97,13 +98,13 @@ static int write_slot(void **slot, void *value)
     return 1;
 }
 
-static void find_pad_poll(const char *when)
+static uint8_t *find_pad_poll(const char *when)
 {
     uint8_t *hit;
     int n = scan(exe_text, PAD_POLL_PATTERN, &hit);
     if (n != 1) {
         log_line("%s: pad poll pattern: %d matches", when, n);
-        return;
+        return NULL;
     }
     int32_t disp;
     memcpy(&disp, hit + PAD_POLL_LEA_OFFSET + 3, sizeof disp);
@@ -112,6 +113,7 @@ static void find_pad_poll(const char *when)
              "pad table at RVA %#llx (analysis copy: 0xfc5910)",
              when, (void *)hit, (unsigned long long)(hit - exe_base),
              (unsigned long long)(table - exe_base));
+    return hit;
 }
 
 /* Runs once, on the game's main thread, at the first instruction-level moment
@@ -121,12 +123,16 @@ static void on_game_code_running(void *caller)
     log_line("game code running: first " WAIT_FUNC " call from .text, return RVA %#llx "
              "(analysis copy: 0x550b7b), after %ld calls from outside .text",
              (unsigned long long)((uint8_t *)caller - exe_base), calls_before);
-    find_pad_poll("after decryption");
+    uint8_t *pad_poll = find_pad_poll("after decryption");
     hidden_sides_install(exe_base, exe_text);
     facing_install(exe_base, exe_text);
     placement_install(exe_base, exe_text);
     yaw_install(exe_base, exe_text);
     cursor_install(exe_base, exe_text);
+    if (pad_poll)
+        camera_mode_install(exe_base, exe_text, pad_poll);
+    else
+        log_line("camera mode: no pad poll; Camera Mode off");
 }
 
 static int __cdecl hook_initterm_e(void *first, void *last)
