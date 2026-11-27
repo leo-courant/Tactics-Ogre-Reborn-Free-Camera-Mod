@@ -65,7 +65,7 @@ On both test maps every +x/+z riser is present, and every −x/−z riser is abs
 The cull mode comes from a byte in each material (`+0x1d`: 0 none, 1 back, 2 front). Three draw paths map it through a small table they build from immediates (`{NONE, BACK, FRONT}` = `{1, 3, 2}`), at `0x46009`, `0x4674c` and `0x5948e`. Writing 1 over the 3 and the 2 in all three sites (memscan, in the running game) turned culling off everywhere.
 
 - **Default View: no change.** A pixel diff of 0° before and after shows only animated sprites, scrolling text and the cursor.
-- **Almorica, 180° and beyond:** the castle comes back as a solid-looking castle, its front textures seen mirrored from behind. It now hides much of the battlefield. Some far-side risers show through the blocks, but most steps still float.
+- **Almorica, 180° and beyond:** the castle walls come back, but only as the reverse of their front faces. From behind you look into each wall from the inside, so a thick wall reads as a hollow, empty box: the face that would close it on the near side was never modelled. The walls now hide much of the battlefield. Some far-side risers show through the blocks the same way, and most steps still float.
 - **Golyat:** almost unchanged, because the missing house walls and risers don't exist to un-cull.
 
 Captures (in `analysis/harness/`, gitignored):
@@ -116,6 +116,7 @@ Patterns from `tools/memscan/mkpattern.py`. Each matched once in the analysis co
 
 1. **One generator for both tickets.** Structures are cells of the same grid, so the castle backs and house backs come out of the same code as the step risers and map edges.
    - For every cell edge whose neighbour (or the ground off the map) is lower on the −x or −z side, build the missing face, from the neighbour's height up to the cell's top edge.
+   - The new face closes the solid on the side facing the camera: the far face of a cube, or the back of a thick wall. It hides the reverse of the existing face behind it, so blocks and walls keep their thickness. The goal is never to show the back of a one-sided face.
    - Follow the top edge's actual corner heights, so the faces under sloped tops come out as trapezoids and gable ends.
    - 14 shrinks to the maps the grid doesn't cover (slopes in odd places, off-axis walls), plus any props.
 2. **Built at runtime from the loaded mesh.**
@@ -125,9 +126,14 @@ Patterns from `tools/memscan/mkpattern.py`. Each matched once in the analysis co
 3. **Drawn by the game, at the group-draw hook.** After each group's draw, record one more vertex pointer and draw for that group's new faces. They then get the game's own shader, textures, lighting and depth.
    - Winding is chosen so that the new faces point −x/−z. Back-face culling then removes them in the Default View, which stays exactly as unmodded.
    - Nothing is written into the game's data.
-4. **Textures borrowed from existing faces.** Give a new face the UVs of a +x/+z riser of the same block at the same height band, mirrored so the pattern lines up (the culling experiment shows mirrored walls read well). Prefer faces the Default View shows, so the plain-painted hidden ones aren't copied. The mod ships no texture.
+4. **Textures from the opposite side of the same solid.** A new −x face takes the texture of the +x face that closes the same object on the other side. To find it, walk in +x through the cells that are at least as tall as the face's height band, up to the first +x riser covering that band.
+   - For a single step, that's the cell's own opposite side.
+   - For a thick castle wall, it's the wall's front, several cells away.
+   - Its UVs are mirrored so the pattern runs the same way along the object.
+   - If the walk finds no visible face, fall back to the nearest riser the Default View shows, so the plain-painted hidden ones aren't copied.
+   - The mod ships no texture.
 5. **Not chosen:**
-   - *Culling off as the fix.* It shows mirrored fronts at the wrong place, and it doesn't create the risers, edges or house walls.
+   - *Culling off as the fix.* It shows the inside of the far face, so walls and blocks look like empty cardboard boxes, and it doesn't create the risers, edges or house walls.
    - *Relocating the vertex block.* The colour animation keeps its own pointer to the original block, so the new block's colours wouldn't animate.
    - *A Direct3D-level hook.* The map has no buffer of its own to recognise.
 

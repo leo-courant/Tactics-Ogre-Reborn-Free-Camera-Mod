@@ -49,7 +49,7 @@ _Avoid_: Recenter, default camera
 ### Maps
 
 **Hidden Side**:
-A face of a battle map's terrain or structures that the Default View never shows, such as the back of a castle wall, the far side of a step, or a map's outer edge. The game often leaves these faces out or untextured. The mod gives them faces and textures so that every Yaw Offset looks solid.
+A face of a battle map's terrain or structures that the Default View never shows, such as the back of a castle wall, the far side of a step, or a map's outer edge. The game often leaves these faces out or untextured. The mod gives them faces and textures so that every Yaw Offset looks solid. A Hidden Side is the far face of a solid (a cell of the map, or a thick wall), which keeps the solid's thickness. It is never the reverse of an existing face: that looks like the inside of an empty box.
 _Avoid_: Back face, backside, blind side
 
 ### Input

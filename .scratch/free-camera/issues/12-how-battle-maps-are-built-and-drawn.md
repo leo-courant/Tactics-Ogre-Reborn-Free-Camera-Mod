@@ -32,7 +32,11 @@ Full write-up: `docs/battle-maps.md`. In short:
 - **Map files.** One encrypted zip per map holds a `pakd` pack: the map (cell records, one mesh, texture atlases) plus texture sets for the numbered map objects. Golyat is `bg000_01_c1_t00`, the Almorica gates `bg003_01_c0_t00`. `tools/mapfile/` decrypts and reads them.
 - **Terrain.** A grid of cells, each a flat or 3-step sloped top. Castle walls and houses are tall cells of the same grid, not separate models.
 - **Gaps.** The maps contain only faces pointing up, +x and +z. Every −x/−z riser and outer edge is absent: 0.9% of that area exists across all 394 files. Castle walls are one-sided, so they are culled from behind, and their backs are absent too. House back walls are absent. The flat olive risers are textured faces with plain paint.
-- **Culling.** Off (three immediate tables): the Default View is unchanged, the castle reappears mirrored, and Golyat barely changes.
+- **Culling.** Off (three immediate tables): the Default View is unchanged, the castle walls reappear only as the reverse of their front faces (hollow, like empty boxes), and Golyat barely changes.
 - **Rendering.** Each frame the map render function (`0x37cf30`) records a vertex pointer into the CPU copy of the mesh plus a draw per group. The renderer copies the vertices into a shared vertex ring and calls `Draw`. Edits to the CPU copy show up on the next frame.
 - **Hook points.** The group draw at `0x37d6aa`, the render function `0x37cf30`, the cull tables; patterns in the doc.
-- **Recommendation.** One runtime generator for 13 and 14. It builds the missing −x/−z faces from the loaded mesh's height grid, textures them with mirrored UVs of existing risers, and records them as an extra draw after each group's draw. The Default View stays unchanged through back-face culling. Waiting on the user to agree, then ADR 0003.
+- **Recommendation.** One runtime generator for 13 and 14. It builds the missing −x/−z faces from the loaded mesh's height grid, closes each solid on its far side (keeping cells and thick walls solid, never showing a face's reverse), textures each new face from the face on the opposite side of the same solid, mirrored, and records them as an extra draw after each group's draw. The Default View stays unchanged through back-face culling. Waiting on the user to agree, then ADR 0003.
+
+## Comments
+
+- 2026-11-27, user: culling off shows the other side of a face that belongs to a larger object, so a thick castle wall loses its thickness and looks like an empty cardboard box. Hidden Sides must be the opposite face of the cube, or of the thick object the face belongs to. This is now in the recommendation (`docs/battle-maps.md`) and the glossary.
