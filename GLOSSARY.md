@@ -7,20 +7,24 @@ A mod for Tactics Ogre: Reborn (Steam, PC) that lets the player rotate the battl
 ### Camera
 
 **Default View**:
-The game's own fixed angle on a battle map, from which the player cannot rotate.
+The game's own angled view of a battle map, with the grid running diagonally on screen and height shown: the middle Preset View.
 _Avoid_: Original angle, iso view, vanilla camera
 
 **Preset View**:
-One of the game's own fixed camera views on a battle map, which the game's "Camera: Rotate Left/Right" controls step between. The Default View is one; the others are Bird's-eye Views.
+One of the game's three fixed camera views on a battle map, which the game's "Camera: Rotate Left/Right" controls step between: the Default View in the middle and a Bird's-eye View on each side. Zoom is separate: each Preset View can be seen at any of the game's three zoom steps.
 _Avoid_: Camera angle, camera preset
 
 **Bird's-eye View**:
-A Preset View looking straight down on the battle map, with height flattened. The game also switches to it by itself, for example while the player picks a target square.
+One of the two Preset Views looking straight down on the battle map, each turned 45° from the Default View so the grid lines up with the screen; height cannot be seen. With Auto-Center Selection on, the game also switches to the right one by itself while the player picks a destination or target.
 _Avoid_: Top-down mode, overhead view, 2D map
+
+**Snap-back**:
+The game showing the Default View by itself while a Battle plays something out (an action, a skill, story dialogue), then putting the player's Preset View back when a player unit's turn starts.
+_Avoid_: Camera reset, recenter
 
 **Yaw**:
 The camera's rotation around the vertical axis of the battle map.
-_Avoid_: Rotation, spin, heading. "Rotate" in the game's own control names means stepping between Preset Views, not Yaw.
+_Avoid_: Rotation, spin, heading. "Rotate" in the game's own control names means stepping between Preset Views, which changes Yaw and tilt together in 45° steps, not free Yaw.
 
 **Yaw Offset**:
 How far the player has turned the camera away from the Default View's yaw. The mod's only addition to the camera; zero means unmodded.

@@ -7,6 +7,8 @@
 #                never shows on the desktop), through Proton with Steam running
 #   shot OUT.png [WIDTH]  screenshot of the game, optionally scaled down to WIDTH px
 #   key KEY...   keyboard input via xdotool (xdotool key names, e.g. Return Escape w)
+#   xdo ARGS...  any xdotool command in the game's session (mouse: mousemove X Y, click 2)
+#   rec OUT.mp4 [SECS]  record the game's screen for SECS seconds (default 10), 960 px wide
 #   status       is it running?
 #   stop         quit the game and remove the pad: stops both systemd user units,
 #                which kills every process they started (gamescope, Proton,
@@ -96,6 +98,24 @@ key)
   session; shift
   for k in "$@"; do xdotool keydown "$k"; sleep 0.08; xdotool keyup "$k"; sleep 0.1; done
   ;;
+xdo)
+  session; shift
+  exec xdotool "$@"
+  ;;
+rec)
+  # gamescope publishes its output as a PipeWire video node named "gamescope";
+  # x11grab only sees black, because the game presents through Vulkan
+  session
+  OUT="$2"; SECS="${3:-10}"; rm -f "$OUT"
+  NODE=$(pw-cli ls Node | grep -B4 'node.name = "gamescope"' | sed -n 's/^\s*id \([0-9]*\),.*/\1/p' | head -1)
+  [ -n "$NODE" ] || { echo "no gamescope PipeWire node" >&2; exit 1; }
+  timeout -s INT "$SECS" gst-launch-1.0 -q -e pipewiresrc path="$NODE" do-timestamp=true \
+    ! videorate ! video/x-raw,framerate=30/1 ! videoconvert ! video/x-raw,format=I420 \
+    ! y4menc ! fdsink fd=1 2>/dev/null \
+    | ffmpeg -y -loglevel error -i - -vf scale=960:-2 -c:v libx264 -pix_fmt yuv420p -crf 24 -movflags +faststart "$OUT"
+  [ -s "$OUT" ] || { echo "recording failed" >&2; exit 1; }
+  echo "$OUT"
+  ;;
 status)
   echo "game unit: $(systemctl --user is-active "$UNIT" || true)  pad unit: $(systemctl --user is-active "$PAD_UNIT" || true)"
   if [ -n "$(game_pids)" ]; then echo "running: $(game_pids | tr '\n' ' ')"; else echo "not running"; fi
@@ -110,5 +130,5 @@ stop)
   [ -z "$left" ] && echo "stopped, nothing left" || { echo "still running:"; echo "$left"; }
   ;;
 *)
-  sed -n '2,19p' "$0"; exit 1 ;;
+  sed -n '2,21p' "$0"; exit 1 ;;
 esac

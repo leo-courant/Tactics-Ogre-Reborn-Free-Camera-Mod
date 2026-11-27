@@ -17,8 +17,11 @@ The game runs on the host, but VS Code (and so the agent's shell) runs in a Flat
 | Press buttons, then screenshot | `tools/harness/pad "tap a" "wait 1500" --shot NAME` |
 | Is it running? | `flatpak-spawn --host tools/harness/tor.sh status` |
 | Keyboard input | `flatpak-spawn --host tools/harness/tor.sh key Return Escape` |
+| Mouse (any xdotool command) | `flatpak-spawn --host tools/harness/tor.sh xdo mousemove 960 540 click 2` |
+| Record a clip | `flatpak-spawn --host tools/harness/tor.sh rec "$PWD/analysis/harness/NAME.mp4" 15` |
 | Quit and clean up | `flatpak-spawn --host tools/harness/tor.sh stop` |
 
+- `rec` records the screen for the given number of seconds (default 10) as a 960 px wide MP4. It returns when the clip is done, so run it in the background and drive the pad meanwhile. Give it an absolute path: it runs on the host.
 - `--shot NAME` saves `analysis/harness/NAME.png` scaled to 960 px wide, which is enough to read menus. `--full NAME` keeps it at 1920×1080. Logs, including Proton's `steam-1451090.log`, also go to `analysis/harness/`, which is gitignored.
 - `pad` returns only once every command has been played, so a screenshot taken after it never races the input.
 - Pad commands, listed in full in `tools/harness/vpad.py`:
@@ -54,24 +57,24 @@ The game runs on the host, but VS Code (and so the agent's shell) runs in a Flat
   3. Choose "I would", then go to Almorica Castle on the world map.
   4. On the stronghold screen, press `start`, then Data › Save, and overwrite 001.
 
-## Controls seen in a Battle (default bindings)
+## Controls in a Battle
 
-Seen while checking the pad. Ticket 02 owns the full survey.
+The full survey, with keyboard and mouse, is in [camera-survey.md](camera-survey.md). In short:
 
 | Input | In a Battle |
 |---|---|
 | Left stick | Pans the camera. The cursor stays where it is. |
-| Right stick up/down | Zooms in/out. |
-| Right stick left/right | Switches between the Default View and the Bird's-eye View, which is flat and grid-aligned. |
-| D-pad | Moves the cursor. In the Default View, up goes up-right on screen and left goes up-left. |
+| Right stick left/right | Steps between the three Preset Views: Bird's-eye (left), Default, Bird's-eye (right). |
+| Right stick up/down | Steps between the three zoom levels. |
+| D-pad | Moves the cursor. In the Default View, up goes up-right on screen; in a Bird's-eye View, up goes straight up. |
 | L3 | Toggles fast-forward (the ▶▶ icon at top right). |
 | R3 | Cycles the HP bar display. |
 | LB / RB | Previous / next unit in the turn order. |
-| LT | No visible effect. |
+| LT | Chariot Tarot. It isn't unlocked yet at the test save, so it does nothing there. |
 | RT | Opens "Examine all units". |
 | Y | Opens the active unit's command ring. |
 | Back | Help mode. |
-| Start | With the free cursor: the battle menu (HP Bars, Camera, Speed, System Menu, Focus Active). In story scenes: Skip. |
+| Start | With the free cursor: the battle menu (Unit List, Friendly Unit List, Terms of Victory, HP Bars, Camera, Speed, System Menu, Focus Active). In story scenes: Skip. |
 
 ## Gotchas
 
@@ -82,3 +85,8 @@ Seen while checking the pad. Ticket 02 owns the full survey.
 - **The pad must exist before the game starts.** `start` creates it first, so Wine registers it at boot.
 - **Saving is limited.** A Battle can't be saved: its System Menu has only Options and Exit Game. Saving works on the world map and on stronghold screens.
 - **Don't quit during the save icon.** The game warns against shutting down while the save icon shows. Don't run `stop` straight after saving; wait a few seconds.
+- **Screenshots can't go in a subfolder.** `--shot NAME` must be a plain name: `tor.sh shot` fails if `analysis/harness/NAME` points into a folder that doesn't exist.
+- **The title screen times out.** Left idle on the title for a while, the game replays the intro movie. Press `a` to skip back to the title.
+- **Options tabs use the triggers.** In Options, LT/RT switch tabs; LB/RB do nothing.
+- **Menus remember their cursor.** The battle menu reopens on the last entry used, so count moves from there, or screenshot before pressing `a`.
+- **x11grab records black.** The game presents through Vulkan straight to gamescope, so `rec` reads gamescope's PipeWire video node instead.
