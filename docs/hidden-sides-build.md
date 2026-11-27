@@ -56,3 +56,5 @@ Story-scene maps go through the same path and get Hidden Sides too.
 - **Off-axis walls** (e.g. `bg006_01`) get no new faces. Their planes aren't along x or z.
 - **House backs** (Golyat): the back roof slopes run down to the map edge in the mesh itself, so a house seen from behind is still a long roof over the closed edge. Ticket 14.
 - **Structure backs copy the front:** gate, banner and torch glow included. ADR 0003 asks for plain stretches: ticket 14.
+- **Far-side painting carries over:** a face whose far side stands in water gets a water strip at its foot, and one whose far side is in shadow comes out dark. Ticket 16.
+- **Walls in front of the battlefield are accepted:** from behind, a solid castle hides the fight (user's decision, ticket 13).

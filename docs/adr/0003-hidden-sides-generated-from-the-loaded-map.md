@@ -22,5 +22,5 @@ Accepted 2026-11-27 to be tried in ticket 13. The user agreed to try it. Tried t
   - Where that fails, a small per-map table in the mod names the source faces. It holds coordinates only, which is the mod's own data, not the game's.
   - Expect to check every map, not just the test maps.
 - **Not settled here:**
-  - Once solid, tall structures hide the battlefield from behind (Almorica at 180°). Whether to accept, fade or cut them away is decided in ticket 13.
+  - Once solid, tall structures hide the battlefield from behind (Almorica at 180°). Decided in ticket 13 (user, 2026-11-27): **accept**. Walls block the view as solid walls do; the player turns or uses a Bird's-eye View. Revisit after ticket 14.
   - Maps with walls off the grid's axes (a few, e.g. `bg006_01`) need their own rule.
