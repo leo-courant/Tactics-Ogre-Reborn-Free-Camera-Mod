@@ -8,12 +8,12 @@ The camera has 3 Preset Views × 3 zoom steps, so 9 states in all. The battle me
 
 | Preset View | Yaw from the Default View | Tilt | Height |
 |---|---|---|---|
-| Bird's-eye View (left) | 45° one way: the map turns 45° clockwise on screen | straight down | looks flat (vertical faces can't be seen from straight down) |
-| Default View | — (the grid runs diagonally on screen) | about 30° below horizontal, judging by the 2:1 diamond tiles | shown: walls, steps and cliffs |
-| Bird's-eye View (right) | 45° the other way: the map turns 45° counter-clockwise | straight down | looks flat |
+| Bird's-eye View (left) | 45° one way: the map turns 45° clockwise on screen | about 84° (nearly straight down) | looks flat (vertical faces can't be seen from straight down) |
+| Default View | — (the grid runs diagonally on screen) | 30° below horizontal (confirmed from the view matrix in ticket 04) | shown: walls, steps and cliffs |
+| Bird's-eye View (right) | 45° the other way: the map turns 45° counter-clockwise | about 84° (nearly straight down) | looks flat |
 
 - The two Bird's-eye Views are 90° apart. Each lines the grid up with the screen edges.
-- We can't tell yet whether the game really flattens height in Bird's-eye View or only looks straight down. During the transition, walls rise at full height while the camera is only part-way tilted (see below). Ticket 04 can settle it.
+- The game doesn't flatten height in Bird's-eye View. It tilts the camera to about 84° below horizontal, nearly straight down, which hides vertical faces (ticket 04, [camera-code.md](camera-code.md)).
 - The camera stays centred on the cursor in every view.
 
 **Stepping between views.** Each control below moves one column in the picker. The steps don't wrap: "left" from the left Bird's-eye View does nothing, and likewise on the right.
