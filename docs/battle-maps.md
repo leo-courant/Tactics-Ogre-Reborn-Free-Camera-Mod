@@ -112,7 +112,7 @@ Patterns from `tools/memscan/mkpattern.py`. Each matched once in the analysis co
   ```
 - **Recorders** (no pattern made yet): set vertex pointer `0x1a05d0` (command 9), draw `0x1a0ce0` (command 0x24, `rcx` context, `edx` topology, `r8d` count).
 
-## Recommendation for 13 and 14 (awaiting the user's agreement, then ADR 0003)
+## Recommendation for 13 and 14 (accepted as [ADR 0003](adr/0003-hidden-sides-generated-from-the-loaded-map.md))
 
 1. **One generator for both tickets.** Structures are cells of the same grid, so the castle backs and house backs come out of the same code as the step risers and map edges.
    - For every cell edge whose neighbour (or the ground off the map) is lower on the −x or −z side, build the missing face, from the neighbour's height up to the cell's top edge.

@@ -7,7 +7,7 @@
 
 **Blocked by:** 05
 
-**Status:** needs-info (research done; the recommendation awaits the user's agreement before ADR 0003)
+**Status:** done (2026-11-27); recommendation recorded as ADR 0003
 
 - [x] Map files: what one battle map is on disk, and how terrain, structures (walls, houses) and props (trees, crates) are split. Leads: `Data/bg/` holds about 396 files named like `bg000_01_c1_t00.dat`, `Data/bg/back` looks like the backdrops, and `Data/object/` holds 831 files.
 - [x] Terrain: is it a tile grid with heights, from which side faces could be generated, or a free mesh?
@@ -19,7 +19,7 @@
   - castle walls;
   - house backs.
 - [x] Hook points: where the mod could add geometry and pick textures at load time or draw time, with byte patterns as in ticket 04.
-- [ ] Recommendation for 13 and 14 on how to build Hidden Sides. Recorded as ADR 0003 once the user agrees.
+- [x] Recommendation for 13 and 14 on how to build Hidden Sides. Recorded as ADR 0003 once the user agrees.
 
 ## Constraint
 
@@ -40,3 +40,4 @@ Full write-up: `docs/battle-maps.md`. In short:
 ## Comments
 
 - 2026-11-27, user: culling off shows the other side of a face that belongs to a larger object, so a thick castle wall loses its thickness and looks like an empty cardboard box. Hidden Sides must be the opposite face of the cube, or of the thick object the face belongs to. This is now in the recommendation (`docs/battle-maps.md`) and the glossary.
+- 2026-11-27, user: castle backs use a plainer stretch of the front wall, and this may need doing for every map. Agreed to try the recommendation: `docs/adr/0003-hidden-sides-generated-from-the-loaded-map.md`. Whether solid walls may hide the battlefield from behind is still open, for ticket 13.
