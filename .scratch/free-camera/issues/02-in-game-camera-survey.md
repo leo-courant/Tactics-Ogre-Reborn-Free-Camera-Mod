@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** done (2026-11-27), pending the user's call on the Camera Mode button (see Result)
+**Status:** done (2026-11-27); the Camera Mode controls were then decided with the user (see ticket 08)
 
 - [x] Every Preset View is captured and described: angle, tilt, whether height is flattened (it looks flat; whether the geometry is really flattened is left to 04)
 - [x] Automatic view switches are confirmed or ruled out, with Auto-Center Selection On and Off (a unit hidden behind a tall wall couldn't be set up on this map)

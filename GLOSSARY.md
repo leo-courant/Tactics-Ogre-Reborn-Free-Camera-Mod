@@ -30,6 +30,18 @@ _Avoid_: Rotation, spin, heading. "Rotate" in the game's own control names means
 How far the player has turned the camera away from the Default View's yaw. The mod's only addition to the camera; zero means unmodded.
 _Avoid_: Camera angle, rotation amount
 
+**Quarter Angle**:
+A Yaw Offset that is a whole number of quarter turns (0°, 90°, 180°, 270°), so the grid runs diagonally on screen just as in the Default View. The angles the mod is built around.
+_Avoid_: Corner, preset angle, snap point
+
+**Quarter Turn**:
+The player action that turns the camera from one Quarter Angle to the next, in one step.
+_Avoid_: Rotate, snap, 90° step
+
+**Free Turn**:
+The player action that turns the camera continuously to any Yaw Offset, settling onto a Quarter Angle when let go close to one.
+_Avoid_: Free camera, free roam, analog rotation
+
 **Reset Camera**:
 The player action that returns the Yaw Offset to zero, leaving everything else about the camera (including Bird's-eye View) as the game has it.
 _Avoid_: Recenter, default camera
