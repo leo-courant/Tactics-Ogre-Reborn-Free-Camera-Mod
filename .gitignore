@@ -1,2 +1,4 @@
 # Local-only analysis artefacts (unwrapped exe, Ghidra projects, dumps). Never commit.
 /analysis/
+# Build output
+/build/

@@ -12,3 +12,7 @@
 - [ ] Uninstalling by the instructions returns the game to stock
 - [ ] The readme lists the controls and the settings
 - [ ] No absolute paths to the developer's machine remain in anything shipped
+
+## Comments
+
+- 2026-11-27 (ticket 03): under Proton Experimental the `WINEDLLOVERRIDES` launch option isn't needed. Wine loads `dinput8.dll` from the game folder first anyway, and uninstalling means deleting the file. The instructions can keep the option as harmless insurance for other Wine/Proton versions, but must not present removing it as the uninstall. See `docs/mod.md`.

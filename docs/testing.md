@@ -31,7 +31,8 @@ The game runs on the host, but VS Code (and so the agent's shell) runs in a Flat
 - Button names use the Xbox layout, because the game shows Xbox prompts. The design's PlayStation names map like this:
   - Cross = `a`, Circle = `b`, Square = `x`, Triangle = `y`
   - L1/R1 = `lb`/`rb`, L2/R2 = `lt`/`rt`, L3/R3 = `l3`/`r3`, Select = `back`
-- To give the game extra environment variables on start (for example the mod's DLL override in ticket 03), use `flatpak-spawn --host env TOR_ENV="WINEDLLOVERRIDES=dinput8=n,b" tools/harness/tor.sh start`.
+- To give the game extra environment variables on start, use `flatpak-spawn --host env TOR_ENV="NAME=value" tools/harness/tor.sh start`.
+- To test the mod, copy `build/dinput8.dll` into the game folder; no override is needed. Delete it afterwards to leave the game stock. Details are in [mod.md](mod.md).
 
 ## From launch to a Battle (about 2 minutes)
 
