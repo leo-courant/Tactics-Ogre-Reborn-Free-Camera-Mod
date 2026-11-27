@@ -114,6 +114,8 @@ Patterns from `tools/memscan/mkpattern.py`. Each matched once in the analysis co
 
 ## Recommendation for 13 and 14 (accepted as [ADR 0003](adr/0003-hidden-sides-generated-from-the-loaded-map.md))
 
+Built in ticket 13: [hidden-sides-build.md](hidden-sides-build.md). The texture rule in point 4 turned out to need one more step there: each triangle of the atlas is painted on its own.
+
 1. **One generator for both tickets.** Structures are cells of the same grid, so the castle backs and house backs come out of the same code as the step risers and map edges.
    - For every cell edge whose neighbour (or the ground off the map) is lower on the −x or −z side, build the missing face, from the neighbour's height up to the cell's top edge.
    - The new face closes the solid on the side facing the camera: the far face of a cube, or the back of a thick wall. It hides the reverse of the existing face behind it, so blocks and walls keep their thickness. The goal is never to show the back of a one-sided face.

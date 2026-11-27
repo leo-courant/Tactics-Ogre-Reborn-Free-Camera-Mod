@@ -50,4 +50,4 @@ The user decided that **every Yaw Offset must look solid**: the maps' Hidden Sid
 
 The mod ships no game data (ADR 0001), so the new faces have to be built at runtime from what the game has loaded.
 
-Until 13 and 14 land, views past about 135° will look as described above. That is expected, not a sign that the camera hook is wrong.
+Until 13 and 14 land, views past about 135° will look as described above. That is expected, not a sign that the camera hook is wrong. Ticket 13 now fills the terrain's Hidden Sides ([hidden-sides-build.md](hidden-sides-build.md)).

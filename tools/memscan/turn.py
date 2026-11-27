@@ -10,6 +10,8 @@ Analysis tool only; nothing here ships in the mod. Runs on the HOST (it opens
                 look-at target, starting from the current Preset View's stock
                 direction (so "yaw 0" puts the stock view back), keeping the distance
     spin A B S  turn smoothly from A to B degrees over S seconds (for recording clips)
+    look X Z    move the look-at target to (X, Z) in map cells, keeping its height and
+                the current eye direction (to frame a map for captures; ticket 13)
 
 It writes the eye in all three slots (+0x00, +0x10, +0x20) so the chase modes have
 nothing to chase (docs/camera-code.md: "Writing an eye the game didn't choose can
@@ -120,13 +122,27 @@ def spin(m, a, b, secs):
     print(f"spun {a:g} -> {b:g} in {secs:g} s")
 
 
+def look(m, x, z):
+    target = m.vec(CAM + 0x90)
+    eye = m.vec(CAM)
+    new_target = (x, target[1], z)
+    new_eye = tuple(e - t + n for e, t, n in zip(eye, target, new_target))
+    for off in (0x90, 0xB0):
+        m.setvec(CAM + off, new_target)
+    for off in (0x00, 0x10, 0x20):
+        m.setvec(CAM + off, new_eye)
+    print(f"target {fmt(new_target)}  eye {fmt(new_eye)}")
+
+
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("show", "yaw", "spin"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("show", "yaw", "spin", "look"):
         sys.exit(__doc__)
     pid, base = find_game()
     m = Mem(pid, base)
     if sys.argv[1] == "show":
         show(m)
+    elif sys.argv[1] == "look":
+        look(m, float(sys.argv[2]), float(sys.argv[3]))
     elif sys.argv[1] == "yaw":
         yaw(m, float(sys.argv[2]))
     else:

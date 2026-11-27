@@ -27,10 +27,11 @@
 #include <string.h>
 #include <windows.h>
 
+#include "hidden_sides_hook.h"
 #include "log.h"
 #include "scan.h"
 
-#define MOD_VERSION "0.0.1 (ticket 03 tracer bullet)"
+#define MOD_VERSION "0.0.2 (ticket 13: Hidden Sides for terrain)"
 
 /* The game's XInput pad poll: reads pads 0-3 with XInputGetState into a table.
  * RVA 0x10a420 in the analysis copy. Wildcards cover the RIP-relative operands
@@ -117,6 +118,7 @@ static void on_game_code_running(void *caller)
              "(analysis copy: 0x550b7b), after %ld calls from outside .text",
              (unsigned long long)((uint8_t *)caller - exe_base), calls_before);
     find_pad_poll("after decryption");
+    hidden_sides_install(exe_base, exe_text);
 }
 
 static int __cdecl hook_initterm_e(void *first, void *last)

@@ -38,8 +38,11 @@ in DllMain: pad poll pattern: 0 matches                       <- code still encr
 waiting for decryption: redirected the exe's _initterm_e import (slot RVA 0x65bbc0)
 game code running: first _initterm_e call from .text, return RVA 0x550b7b (analysis copy: 0x550b7b), ...
 after decryption: pad poll found at 000000014010A420 (RVA 0x10a420, analysis copy: 0x10a420), 1 match; pad table at RVA 0xfc5910 ...
+hidden sides: group draw at RVA 0x37d6aa (analysis copy: 0x37d6aa) hooked; ... switch at ...
 proxy: real dinput8.dll loaded ...
 ```
+
+Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
 
 ## How the mod finds the game's code
 
@@ -51,3 +54,4 @@ proxy: real dinput8.dll loaded ...
 | Hook point | Pattern in | RVA in the analysis copy | What it is |
 |---|---|---|---|
 | Pad poll | `PAD_POLL_PATTERN` in `dllmain.c` | `0x10a420` | Reads pads 0–3 with `XInputGetState` into a table at RVA `0xfc5910` (stride `0x14`) |
+| Map group draw | `GROUP_DRAW_PATTERN` in `hidden_sides_hook.c` | `0x37d6aa` (the patched call at `+0x2c`) | Records the vertex pointer and draw for each group of the map mesh. The mod draws the Hidden Sides after it ([hidden-sides-build.md](hidden-sides-build.md)). |

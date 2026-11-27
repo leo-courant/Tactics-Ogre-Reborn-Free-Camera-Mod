@@ -8,6 +8,9 @@ into the repo. The format notes are in docs/battle-maps.md.
   bgmap.py census DIR|FILE...     one line per map: faces by direction, and how much
                                   riser area each side direction needs and has
   bgmap.py heights FILE.dat       the height grid, one row per z
+  bgmap.py dump FILE.dat OUT      the raw vertex block (count x 36 bytes) to OUT, for
+                                  tools/hstest (ticket 13); OUT must be outside the repo
+                                  or under analysis/ (decrypted game data stays out of git)
 
 A map file is encrypted (decrypt.py), then a zip holding one file, "pack":
   pack   "pakd", count, offsets[count+1], ids[count]; entry 0 is the map, the others
@@ -69,6 +72,7 @@ class BgMap:
             size, count, stride, start = struct.unpack_from('<4I', b, o)
             if stride == 36 and start == 32 and count and count % 3 == 0 and size >= count * 36:
                 v = o + start
+                self.raw_vertices = b[v:v + 36 * count]
                 return [struct.unpack_from('<3f3fI2f', b, v + 36 * i) for i in range(count)]
         raise ValueError('vertex block not found')
 
@@ -190,6 +194,10 @@ def main():
         print('vertices', len(m.verts), 'triangles', len(m.tris), 'faces', dict(m.faces()))
         need, have = m.risers()
         print('risers needed', dict(need), 'present', dict(have))
+    elif cmd == 'dump':
+        with open(sys.argv[3], 'wb') as f:
+            f.write(m.raw_vertices)
+        print(sys.argv[3], len(m.verts), 'vertices')
     elif cmd == 'heights':
         h, flat = m.heights()
         print('flat tops' if flat else 'some tops are not flat')

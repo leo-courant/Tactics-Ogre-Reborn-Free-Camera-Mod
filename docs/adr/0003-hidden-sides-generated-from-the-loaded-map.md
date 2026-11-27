@@ -4,7 +4,7 @@ Battle maps contain only the faces the Default View sees: cell tops and the side
 
 Each new face closes its solid on the far side: the far face of a cell, or the back of a thick wall. It is never the reverse of an existing face. It takes its texture from the face on the opposite side of the same solid. The game draws the new faces itself: an extra draw recorded right after each group of the map (hook at RVA `0x37d6aa` in the current build).
 
-Accepted 2026-11-27 to be tried in ticket 13. The user agreed to try it.
+Accepted 2026-11-27 to be tried in ticket 13. The user agreed to try it. Tried the same day: it works on both test maps, and Yaw 0 stays unchanged ([hidden-sides-build.md](../hidden-sides-build.md)). One detail changed. The atlas paints every triangle on its own, so a new face is cut along its source face's triangles and borrows each one's UVs.
 
 ## Considered options
 
