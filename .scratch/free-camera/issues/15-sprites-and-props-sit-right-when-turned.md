@@ -15,3 +15,8 @@
 
 - Review page: https://claude.ai/artifact/1vHdDxSdxY4kKeuJCkSGvz, Almorica at 135°, in both the stock and the Hidden Sides image.
 - Captures: `analysis/harness/t13b-135-*.png` (Almorica), `t13g-*` (Golyat), and the ticket 05 stills `m3f-*`, `m2-*` (gitignored).
+
+## Comments
+
+- 2026-11-27 (from 06): with the real hook (View build turned, game camera untouched), Denam sits on his cell at 180° but is pushed sideways at 90° and 270° (`analysis/harness/t06b-y090.png`, `t06b-y270.png`). Under `turn.py` (camera object written) he was off his cell at 180° too, so test with the mod, not `turn.py`. Leads from 06's facing research (ADR 0004, `docs/camera-code.md` Unit facing): three sprite draw paths mirror an extra offset `sprite+0x54` for odd directions (`0x2e2a51`, `0x2e236e`, `0x2e33e0`), and `0x2e2770` checks a front/back anchor table with the unturned direction. Facing is done in 06; this ticket is placement only.
+

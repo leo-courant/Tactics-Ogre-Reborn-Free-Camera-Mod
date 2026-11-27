@@ -27,11 +27,13 @@
 #include <string.h>
 #include <windows.h>
 
+#include "facing.h"
 #include "hidden_sides_hook.h"
 #include "log.h"
 #include "scan.h"
+#include "yaw.h"
 
-#define MOD_VERSION "0.0.2 (ticket 13: Hidden Sides for terrain)"
+#define MOD_VERSION "0.0.3 (ticket 06: Yaw Offset v0, keyboard)"
 
 /* The game's XInput pad poll: reads pads 0-3 with XInputGetState into a table.
  * RVA 0x10a420 in the analysis copy. Wildcards cover the RIP-relative operands
@@ -119,6 +121,8 @@ static void on_game_code_running(void *caller)
              (unsigned long long)((uint8_t *)caller - exe_base), calls_before);
     find_pad_poll("after decryption");
     hidden_sides_install(exe_base, exe_text);
+    facing_install(exe_base, exe_text);
+    yaw_install(exe_base, exe_text);
 }
 
 static int __cdecl hook_initterm_e(void *first, void *last)

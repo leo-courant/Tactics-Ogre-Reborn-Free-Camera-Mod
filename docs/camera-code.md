@@ -10,7 +10,7 @@ The game's camera is an orthographic look-at camera. Each Preset View is one ent
 
 ### The camera object: a global at RVA `0xce1c30`
 
-One instance, in the exe's `.data`. Float vectors take 16 bytes (x, y, z, w). Y is up. Values are from the test Battle with the cursor on Denam.
+The first of five camera objects in the exe's `.data`, `0x1f0` bytes apart (ticket 06). Each frame, the frame camera function `0x28b700` uses the last one whose byte `+0x18f` is set. This first one is the battle camera: every caller of View build in the battle camera code passes it by address. In ticket 06's run, slot 2 was used from the title screen, slot 1 from the save list onwards, and slots 4 and then 0 from the moment the Battle began. Float vectors take 16 bytes (x, y, z, w). Y is up. Values are from the test Battle with the cursor on Denam.
 
 | Offset | What | Default View | Left Bird's-eye |
 |---|---|---|---|
@@ -98,6 +98,8 @@ Zoom is one float, a scale where bigger is closer. Checked in game: Far 0.7, Def
 - the sprite billboard axes (`0xce25e0`…`0xce2600`);
 - the keep-cursor-on-screen code (`0x3988e0`, `0x398e60`, `0x3993a0`, `0x3997e0`, `0x399ad0`).
 
+What it reads from the camera (decompiled in ticket 06): eye `+0x00` plus an offset `+0x30`, target `+0x90` plus an offset `+0xc0`, the forward `+0x1a0` when the distance `+0x1b0` isn't 0 (otherwise target minus eye), up `+0x60`, a roll about the view axis by `+0xf0` + `+0xfc`, and a flag `+0x193` that shifts the matrix along the view axis by the global `0xce1ae0`. It reads nothing else from the camera, and doesn't touch the camera globals directly, so handing it a turned copy turns the whole view. Its callers: the frame camera function `0x28b700`, `0x28ba70`, `0x2ddc20` and the five keep-cursor-on-screen functions.
+
 Only three look-at calls bypass it: the view transition's internal maths (`0x398450`), a fixed light/shadow view (`0x2db000`, which must not turn), and `0x411520` (not examined).
 
 ## Turning the view: confirmed
@@ -112,6 +114,16 @@ What went wrong, and what it teaches:
 - **Writing an eye the game didn't choose can trap the camera in a chase mode.** After experiment 1, moving the cursor put the mode byte at 3 for good: the game chases the eye toward `+0x10`, constrained to a plane, and the destination wasn't on that plane, so the chase never ended and the map drifted off screen. Copying the current eye into `+0x10` let the mode end. The mod must change the direction the game places its eye from, not the eye after the fact.
 - **The eye isn't at a fixed distance.** "Eye from view" puts the eye on a plane 50 units from the world origin along the view direction, so how far it sits from the target depends on where the target is on the map. With the table turned 180°, the eye ended up about twice as far as stock. The picture then blurred (the depth-of-field focus is set for the stock distance) and the cursor-visibility code lost the map. 90° (about 42 units against 32) still looked right. A hook should turn the eye about the target and keep the stock distance, rather than turn the table.
 
+## Unit facing
+
+Found in ticket 06 (2026-11-27), statically and by writing memory in the running game. The mod's use of it: [ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md).
+
+- **The unit** (vtable RVA `0x687e58`, objects `0x7d0` apart) keeps its tile at `+0x14`/`+0x16` (x, z as shorts) and its direction at `+0x30`, in world terms: 0 = +x, 1 = +z, 2 = −x, 3 = −z. FaceTowards (`0x342bf0`) proves the encoding: it picks the direction from dx and dz. SetDir (`0x343400` → `0x3a2c50`) writes `+0x30` and passes the direction to the sprite.
+- **The sprite** is at unit `+0x40`. `+0x00` points to a slot of the sprite bank (RVA `0xd69dd0`, 25 slots, filled by `0x2d9ca0`). Then `+0x08` frame, `+0x09` animation, `+0x0c` direction shown, `+0x18` time, `+0x1a` keyframe, `+0x1e` flip, `+0x20` x offset.
+- **Sprite data ("SAS3")**: magic, 4, frame table offset, entry count (animations × 4), then the direction table at `+0x10`. Entry `anim*4 + dir` holds the keyframe sequence's offset × 2, with bit 0 meaning "mirror". SetAnimation (`0x2e2820`) stores the animation and direction and applies the first keyframes; the keyframe op at `0x2e3cb0` negates the x offset and toggles the flip when the mirror bit is set.
+- **In the Default View**, idle: direction 0 = front, facing down-right; 1 = front mirrored, down-left; 2 = back, up-left; 3 = back mirrored, up-right.
+- **No camera input.** No sprite code (`0x2e0000`–`0x2e7000`) reads the view index or the camera. The Bird's-eye Views show the same frames as the Default View. Writing the camera object turned 180° (with `turn.py`) left every frame unchanged too.
+
 ## Byte patterns
 
 Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relative displacements), checked for one match in the analysis copy's `.text`, and checked in the running game with `memscan scanexe`. Each matched once, at the same RVA as in the analysis copy.
@@ -119,6 +131,18 @@ Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relativ
 - View build `0x28b200` (the yaw hook, ADR 0002):
   ```
   48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 55 41 56 41 57 48 8D 68 A1 48 81 EC D0 00 00 00 48 8B F9 0F 29 70 D8 48 8D 4D C7
+  ```
+- Frame camera `0x28b700` (its `lea rbx` at +0x1d gives the camera array, whose first entry is the battle camera):
+  ```
+  48 8B C4 48 89 70 18 55 48 8D 68 A1 48 81 EC E0 00 00 00 48 89 58 08 33 F6 48 89 78 10 48 8D 1D ?? ?? ?? ?? 8B FE C7 05 ?? ?? ?? ?? FF FF FF FF
+  ```
+- Set a unit's sprite bank `0x3423b0` (its `lea rcx` at +0x10 gives the sprite bank, RVA `0xd69dd0`):
+  ```
+  48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 63 C2 48 8D 0D ?? ?? ?? ?? 45 33 C0 33 D2 48 8D 04 C1 66 C7 87 A4 00 00 00 00 00
+  ```
+- Sprite bank loader `0x2d9ca0` (`cmp rax, 0x19` at +0x13: the bank has 25 slots):
+  ```
+  45 33 C0 4C 8B D1 44 39 42 04 7E 27 41 8B C0 4C 8D 4A 08 48 83 F8 19 7D 1A 41 8B 09 41 FF C0 48 03 CA 49 83 C1 04 49 89 0C C2
   ```
 - Camera update `0x2914a0`:
   ```

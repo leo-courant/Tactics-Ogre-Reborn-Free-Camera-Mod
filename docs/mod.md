@@ -32,17 +32,31 @@ mod/build.sh        # -> build/dinput8.dll
 Each start overwrites `tor-free-camera.log` in the game folder. A healthy start looks like this:
 
 ```
-tor-free-camera 0.0.1 (ticket 03 tracer bullet) loaded as dinput8.dll into ...\Tactics Ogre Reborn.exe
+tor-free-camera 0.0.3 (ticket 06: Yaw Offset v0, keyboard) loaded as dinput8.dll into ...\Tactics Ogre Reborn.exe
 exe base ..., .text RVA 0x1000 size 0x6591ee
 in DllMain: pad poll pattern: 0 matches                       <- code still encrypted
 waiting for decryption: redirected the exe's _initterm_e import (slot RVA 0x65bbc0)
 game code running: first _initterm_e call from .text, return RVA 0x550b7b (analysis copy: 0x550b7b), ...
 after decryption: pad poll found at 000000014010A420 (RVA 0x10a420, analysis copy: 0x10a420), 1 match; pad table at RVA 0xfc5910 ...
 hidden sides: group draw at RVA 0x37d6aa (analysis copy: 0x37d6aa) hooked; ... switch at ...
+facing: sprite bank at RVA 0xd69dd0 (analysis copy: 0xd69dd0), 25 slots
+yaw: View build at RVA 0x28b200 (analysis copy: 0x28b200) hooked; battle camera at RVA 0xce1c30 (0xce1c30); offset at ...; keys ] +15, [ -15, \ Reset Camera
 proxy: real dinput8.dll loaded ...
 ```
 
-Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), and each change of the Yaw Offset adds `yaw offset: N degrees`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+
+## Debug keys (ticket 06)
+
+Until Camera Mode (tickets 08 and 10) replaces them, the Yaw Offset has keyboard keys, which the survey found free in a Battle ([camera-survey.md](camera-survey.md)):
+
+| Key | Does |
+|---|---|
+| `]` | adds 15° of Yaw Offset |
+| `[` | takes 15° away |
+| `\` | Reset Camera (Yaw Offset 0) |
+
+They act on the battle camera only, and work at any time it's in use. The keys are read with `GetAsyncKeyState`, so with the harness: `tor.sh key bracketright`, `bracketleft`, `backslash`. The offset is a float right after the marker `TORFC-YAW-OFFST` in the DLL's data (its address is in the log), so an analysis tool can also set any angle directly.
 
 ## How the mod finds the game's code
 
@@ -54,4 +68,7 @@ Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 ver
 | Hook point | Pattern in | RVA in the analysis copy | What it is |
 |---|---|---|---|
 | Pad poll | `PAD_POLL_PATTERN` in `dllmain.c` | `0x10a420` | Reads pads 0–3 with `XInputGetState` into a table at RVA `0xfc5910` (stride `0x14`) |
+| View build | `VIEW_BUILD_PATTERN` in `yaw.c` | `0x28b200` (entry; its first 15 bytes move to a gateway) | Turns a camera object into the view matrix. The mod hands it a turned copy of the battle camera ([ADR 0002](adr/0002-yaw-through-the-game-camera.md)). |
+| Frame camera | `FRAME_CAMERA_PATTERN` in `yaw.c` | `0x28b700` (the `lea` at `+0x1d`) | Picks the active camera from the array of five. Only read: its `lea` gives the battle camera's address. |
+| Sprite bank | `BANK_USER_PATTERN`, `BANK_LOADER_PATTERN` in `facing.c` | `0x3423b0` (`lea` at `+0x10`), `0x2d9ca0` (slot count at `+0x16`) | Only read: where the sprite data lives, so unit facing can turn with the camera ([ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md)). |
 | Map group draw | `GROUP_DRAW_PATTERN` in `hidden_sides_hook.c` | `0x37d6aa` (the patched call at `+0x2c`) | Records the vertex pointer and draw for each group of the map mesh. The mod draws the Hidden Sides after it ([hidden-sides-build.md](hidden-sides-build.md)). |

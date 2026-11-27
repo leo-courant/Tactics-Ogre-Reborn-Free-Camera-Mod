@@ -12,3 +12,7 @@
 - [ ] The user has decided the Bird's-eye View behaviour, and it is recorded in `GLOSSARY.md` or an ADR
 - [ ] That Bird's-eye View behaviour works in game
 - [ ] The Yaw Offset carries over from turn to turn
+
+## Comments
+
+- 2026-11-27 (from 06): the game has five camera objects (`docs/camera-code.md`); slot 0 is the battle camera and the only one the mod turns. Seen in 06's run: slot 2 on the title screen, slot 1 from the save list, slot 4 then slot 0 as the Battle starts. Unit facing is turned by rewriting shared sprite tables (ADR 0004), which stay turned while the offset is non-zero, even outside a Battle; the Reset Camera at each Battle's start (or end) covers that.

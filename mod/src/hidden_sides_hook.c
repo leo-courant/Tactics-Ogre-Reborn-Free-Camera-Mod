@@ -24,6 +24,7 @@
 
 #include "hidden_sides.h"
 #include "hidden_sides_hook.h"
+#include "hook.h"
 #include "log.h"
 #include "scan.h"
 
@@ -159,32 +160,6 @@ void hs_draw_hook(void *cmd, int topology, int count)
     draw(cmd, topology, n);
 }
 
-/* A page within rel32 reach of target, for the jump to the stub. */
-static uint8_t *alloc_near(uint8_t *target)
-{
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    uintptr_t gran = si.dwAllocationGranularity, base = (uintptr_t)target & ~(gran - 1);
-    for (uintptr_t d = gran; d < 0x7ff00000u; d += gran) {
-        for (int dir = -1; dir <= 1; dir += 2) {
-            if (dir < 0 && d > base)
-                continue;
-            void *p = VirtualAlloc((void *)(dir < 0 ? base - d : base + d), gran, MEM_RESERVE | MEM_COMMIT,
-                                   PAGE_EXECUTE_READWRITE);
-            if (p)
-                return p;
-        }
-    }
-    return NULL;
-}
-
-static uint8_t *call_target(uint8_t *call)
-{
-    int32_t rel;
-    memcpy(&rel, call + 1, 4);
-    return call + 5 + rel;
-}
-
 void hidden_sides_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *hit;
@@ -194,34 +169,26 @@ void hidden_sides_install(uint8_t *exe_base, code_range text)
         return;
     }
     uint8_t *call = hit + DRAW_CALL;
-    set_vptr = (set_vptr_fn)call_target(hit + SET_VPTR_CALL);
-    draw = (draw_fn)call_target(call);
+    set_vptr = (set_vptr_fn)hook_rel32_target(hit + SET_VPTR_CALL);
+    draw = (draw_fn)hook_rel32_target(call);
 
-    uint8_t *tramp = alloc_near(call);
+    uint8_t *tramp = hook_alloc_near(call);
     if (!tramp) {
         log_line("hidden sides: no memory near the exe for the jump; Hidden Sides off");
         return;
     }
-    static const uint8_t jmp_abs[6] = {0xFF, 0x25, 0, 0, 0, 0}; /* jmp [rip+0] */
-    void *stub = (void *)hs_draw_stub;
-    memcpy(tramp, jmp_abs, 6);
-    memcpy(tramp + 6, &stub, 8);
-    FlushInstructionCache(GetCurrentProcess(), tramp, 14);
+    hook_write_jmp_abs(tramp, (const void *)hs_draw_stub);
 
     int64_t rel = (int64_t)(tramp - (call + 5));
     if (rel != (int32_t)rel) {
         log_line("hidden sides: jump out of reach; Hidden Sides off");
         return;
     }
-    DWORD old;
-    if (!VirtualProtect(call + 1, 4, PAGE_EXECUTE_READWRITE, &old)) {
+    int32_t rel32 = (int32_t)rel;
+    if (!hook_patch(call + 1, &rel32, 4)) {
         log_line("hidden sides: could not unprotect the draw call (error %lu); Hidden Sides off", GetLastError());
         return;
     }
-    int32_t rel32 = (int32_t)rel;
-    memcpy(call + 1, &rel32, 4);
-    VirtualProtect(call + 1, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), call, 5);
     log_line("hidden sides: group draw at RVA %#llx (analysis copy: 0x37d6aa) hooked; set vertex pointer "
              "RVA %#llx (0x1a05d0), draw RVA %#llx (0x1a0ce0); switch at %p",
              (unsigned long long)(hit - exe_base), (unsigned long long)((uint8_t *)set_vptr - exe_base),
