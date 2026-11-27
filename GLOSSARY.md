@@ -1,0 +1,55 @@
+# Tactics Ogre Reborn Free Camera
+
+A mod for Tactics Ogre: Reborn (Steam, PC) that lets the player rotate the battle camera, which the game otherwise keeps at one fixed angle.
+
+## Language
+
+### Camera
+
+**Default View**:
+The game's own fixed angle on a battle map, from which the player cannot rotate.
+_Avoid_: Original angle, iso view, vanilla camera
+
+**Preset View**:
+One of the game's own fixed camera views on a battle map, which the game's "Camera: Rotate Left/Right" controls step between. The Default View is one; the others are Bird's-eye Views.
+_Avoid_: Camera angle, camera preset
+
+**Bird's-eye View**:
+A Preset View looking straight down on the battle map, with height flattened. The game also switches to it by itself, for example while the player picks a target square.
+_Avoid_: Top-down mode, overhead view, 2D map
+
+**Yaw**:
+The camera's rotation around the vertical axis of the battle map.
+_Avoid_: Rotation, spin, heading. "Rotate" in the game's own control names means stepping between Preset Views, not Yaw.
+
+**Yaw Offset**:
+How far the player has turned the camera away from the Default View's yaw. The mod's only addition to the camera; zero means unmodded.
+_Avoid_: Camera angle, rotation amount
+
+**Reset Camera**:
+The player action that returns the Yaw Offset to zero, leaving everything else about the camera (including Bird's-eye View) as the game has it.
+_Avoid_: Recenter, default camera
+
+### Input
+
+**Camera Mode**:
+The state the player holds a button to stay in, during which their inputs steer the camera instead of the game. Only available while the game is Awaiting Input; letting go, or the game no longer Awaiting Input, returns to Gameplay Mode and keeps the Yaw Offset.
+_Avoid_: Free camera, rotation mode
+
+**Gameplay Mode**:
+The normal state, in which the player's inputs go to the game as in the unmodded game.
+_Avoid_: Normal mode, game mode
+
+**Camera-relative Input**:
+Cursor movement that follows the screen's directions (up means up the screen) regardless of Yaw Offset.
+_Avoid_: Screen-space controls
+
+### Scope
+
+**Battle**:
+A fight on a battle map. The only part of the game where the mod changes the camera; the world map and menus are untouched.
+_Avoid_: Fight, combat, stage
+
+**Awaiting Input**:
+The moments in a Battle when the game is waiting on the player: moving the cursor, choosing a destination or target, browsing menus. Not the enemy turn, actions playing out, or dialogue.
+_Avoid_: Player turn, player phase (the player's turn also contains moments that are not Awaiting Input)

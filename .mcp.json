@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "rea": {
+      "type": "stdio",
+      "command": "/home/lcourant/.local/opt/node24/bin/node",
+      "args": [
+        "/home/lcourant/.local/opt/rea/node_modules/rea-agents/scripts/rea.mjs",
+        "mcp"
+      ],
+      "env": {
+        "GHIDRA_INSTALL_DIR": "/home/lcourant/.local/opt/ghidra_12.2_PUBLIC",
+        "JAVA_HOME": "/home/lcourant/.local/opt/jdk-25.0.5.1+2",
+        "PATH": "/home/lcourant/.local/opt/node24/bin:/home/lcourant/.local/opt/jdk-25.0.5.1+2/bin:/usr/bin:/bin"
+      }
+    }
+  }
+}
