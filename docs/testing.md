@@ -1,0 +1,84 @@
+# Testing in the game
+
+How an agent runs Tactics Ogre Reborn, sees it and drives it, without help from the user. Built in ticket 01.
+
+## Rules
+
+- Tell the user before each test session. The game doesn't show on their desktop (it runs in a headless gamescope), but its audio does play.
+- Steam Cloud syncs saves. Never overwrite or delete a save that isn't the test save (see [The test save](#the-test-save)).
+
+## Commands
+
+The game runs on the host, but VS Code (and so the agent's shell) runs in a Flatpak sandbox. `tor.sh` therefore runs on the host through `flatpak-spawn --host`, while `pad` runs from the sandbox.
+
+| Step | Command |
+|---|---|
+| Start the pad and the game | `flatpak-spawn --host tools/harness/tor.sh start` |
+| Press buttons, then screenshot | `tools/harness/pad "tap a" "wait 1500" --shot NAME` |
+| Is it running? | `flatpak-spawn --host tools/harness/tor.sh status` |
+| Keyboard input | `flatpak-spawn --host tools/harness/tor.sh key Return Escape` |
+| Quit and clean up | `flatpak-spawn --host tools/harness/tor.sh stop` |
+
+- `--shot NAME` saves `analysis/harness/NAME.png` scaled to 960 px wide, which is enough to read menus. `--full NAME` keeps it at 1920×1080. Logs, including Proton's `steam-1451090.log`, also go to `analysis/harness/`, which is gitignored.
+- `pad` returns only once every command has been played, so a screenshot taken after it never races the input.
+- Pad commands, listed in full in `tools/harness/vpad.py`:
+  - `tap BTN [MS]`, `down BTN`, `up BTN`
+  - `stick L|R X Y` (each -1 to 1, Y +1 is down)
+  - `trig L|R V`, `wait MS`, `neutral`
+- Button names use the Xbox layout, because the game shows Xbox prompts. The design's PlayStation names map like this:
+  - Cross = `a`, Circle = `b`, Square = `x`, Triangle = `y`
+  - L1/R1 = `lb`/`rb`, L2/R2 = `lt`/`rt`, L3/R3 = `l3`/`r3`, Select = `back`
+- To give the game extra environment variables on start (for example the mod's DLL override in ticket 03), use `flatpak-spawn --host env TOR_ENV="WINEDLLOVERRIDES=dinput8=n,b" tools/harness/tor.sh start`.
+
+## From launch to a Battle (about 2 minutes)
+
+1. Run `start`, then wait about 20 s. Boot shows the logos, an auto-save notice and the intro movie. A press of `a` skips the movie only once it is playing, so if the title isn't up yet, wait and press `a` again.
+2. Title screen: Load Game is preselected when saves exist. Press `a` to open the list, where save 001 is preselected because it's the newest. Then press `a`, `a` (Yes) and `a` (to dismiss "Load complete").
+3. Almorica Castle stronghold screen: press `left` to put the cursor on "The Gates of Almorica", then `a`.
+4. Pre-battle scene: press `start` then `a` to skip it. The "Vanquish Bapal!" objective banner follows; press `a`.
+5. The guest knights (Gildas, Canopus, Mirdyn, Lanselot, Warren) each give a tutorial line on their first turn. These lines can't be skipped with Start, so press `a` until they stop, about 20 presses with 2 s waits. Enemy turns follow.
+6. Denam's turn comes up with the command ring (Move, Act, …) open. The game is now Awaiting Input. Press `b` once for the free cursor.
+
+## The test save
+
+- Tactics Ogre Reborn has no fixed save slots. Saves form a list, and each "Create New Save" adds a numbered entry. So the rule "use only the last slot" can't apply literally. Instead, the test save is entry **001**, the first one created on this account.
+- The user's own saves will be 002 and later. The game's autosave (marked AUTO) belongs to the game.
+- The test save sits at the Almorica Castle stronghold, just before its first battlefield. Strongholds are the only place where saving right before a Battle is possible.
+- Files are in the Proton prefix at `drive_c/users/steamuser/Documents/My Games/Tactics Ogre Reborn/Steam/<steamid>/`:
+  - `GAME-00000001.SAV` is the test save.
+  - `GAME-00000000.SAV` is the game's autosave.
+  - `SYSTEM-00000000.SAV` holds the options.
+- To remake the test save:
+  1. New Game. Press `a` through the tarot questions. Skip every scene with `start` then `a`.
+  2. In the first Battle, move Denam toward Lanselot's group and Wait. The fight ends by script.
+  3. Choose "I would", then go to Almorica Castle on the world map.
+  4. On the stronghold screen, press `start`, then Data › Save, and overwrite 001.
+
+## Controls seen in a Battle (default bindings)
+
+Seen while checking the pad. Ticket 02 owns the full survey.
+
+| Input | In a Battle |
+|---|---|
+| Left stick | Pans the camera. The cursor stays where it is. |
+| Right stick up/down | Zooms in/out. |
+| Right stick left/right | Switches between the Default View and the Bird's-eye View, which is flat and grid-aligned. |
+| D-pad | Moves the cursor. In the Default View, up goes up-right on screen and left goes up-left. |
+| L3 | Toggles fast-forward (the ▶▶ icon at top right). |
+| R3 | Cycles the HP bar display. |
+| LB / RB | Previous / next unit in the turn order. |
+| LT | No visible effect. |
+| RT | Opens "Examine all units". |
+| Y | Opens the active unit's command ring. |
+| Back | Help mode. |
+| Start | With the free cursor: the battle menu (HP Bars, Camera, Speed, System Menu, Focus Active). In story scenes: Skip. |
+
+## Gotchas
+
+- **Plain background processes die.** Anything `flatpak-spawn --host` leaves running in the background is killed when it returns, even under `setsid`. That's why `start` runs the game and the pad as transient systemd user units (`tor-harness`, `tor-vpad`). Stopping those units kills everything they started.
+- **gamescope must use the NVIDIA GPU.** Otherwise, on this laptop, gamescope composites on the Intel GPU and segfaults in `anv_AllocateMemory` when it imports the frames the game rendered on the NVIDIA GPU. `tor.sh` passes `--prefer-vk-device 10de:2f58`.
+- **The game starts outside Steam's launcher.** `start` runs the game through Proton Experimental inside Steam Linux Runtime 4, with the Steam client running and `SteamAppId` set. This leaves the user's Steam launch options untouched. Steam still records the session.
+- **`/dev/uinput` needed no permission change.** It is already writable by the user through a seat ACL.
+- **The pad must exist before the game starts.** `start` creates it first, so Wine registers it at boot.
+- **Saving is limited.** A Battle can't be saved: its System Menu has only Options and Exit Game. Saving works on the world map and on stronghold screens.
+- **Don't quit during the save icon.** The game warns against shutting down while the save icon shows. Don't run `stop` straight after saving; wait a few seconds.

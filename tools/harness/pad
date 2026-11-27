@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Send commands to the running virtual pad (vpad.py), then optionally take a screenshot.
+
+  tools/harness/pad CMD... [--shot NAME | --full NAME]
+  e.g.  tools/harness/pad "tap a" "wait 500" --shot title
+
+Runs inside the VS Code sandbox. The screenshot is analysis/harness/NAME.png:
+--shot scales it to 960 px wide (enough to read menus), --full keeps 1920x1080.
+"""
+
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RUN = os.path.normpath(os.path.join(HERE, "../../analysis/harness"))
+
+args = sys.argv[1:]
+shot, width = None, []
+for flag in ("--shot", "--full"):
+    if flag in args:
+        i = args.index(flag)
+        shot, width = args[i + 1], (["960"] if flag == "--shot" else [])
+        args = args[:i] + args[i + 2:]
+if args:
+    subprocess.run([sys.executable, os.path.join(HERE, "vpad.py"), "send", os.path.join(RUN, "pad.fifo"), *args], check=True)
+if shot:
+    subprocess.run(["flatpak-spawn", "--host", os.path.join(HERE, "tor.sh"), "shot", os.path.join(RUN, shot + ".png"), *width], check=True)
