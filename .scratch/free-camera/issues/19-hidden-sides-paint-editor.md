@@ -59,3 +59,17 @@ Each slice ends with something the user can try.
 - Ticket 20 (contact sheet) is folded into slice 4.
 - Ticket 21 (brazier glow through walls) is a draw problem the editor can't fix.
 - Ticket 18 (map objects) is about sprites, not the map mesh; if box-like objects become real geometry, placing them by hand could become an editor feature later.
+
+## Comments
+
+### Slice 1: View (2026-11-28, awaiting the user's review)
+
+- `tools/editor/run.sh` starts `tools/editor/serve.py` on `http://127.0.0.1:8765/` (this machine only). The first run makes a venv with Pillow in `analysis/editor/venv`.
+- The server lists the 394 battle maps (`bg_common.dat` is left out). It decodes a map with `tools/mapfile`, decodes its atlas (BC7, the same format on all 394 maps), and runs the generator through `tools/hstest`, built without sanitisers into `analysis/editor/hstest`. Everything decoded is cached in `analysis/editor/cache/` (gitignored).
+- Page (`index.html`, `editor.js`, three.js 0.170 from jsDelivr):
+  - The camera is orthographic like the game's, with a perspective toggle (P), Yaw buttons for the game's angle at each Quarter Angle, and Q/E quarter turns.
+  - Toggles: Hidden Sides (H), mark new faces (T), game culling from the map's own winding (C), nearest texels (N). The "Rules" menu switches between today's generator, t16, t13 and farlight.
+  - Shader: texel × vertex colour / 128, as `render.c`. A side-by-side check with `render.c` at Yaw 180 on Almorica showed the same faces and tiles.
+  - Hover outlines the triangle and shows map or new face, its facing, plane, cell, height step and UV: the key slice 2 will store edits under.
+- Not handled: atlas alpha (about 20% of Almorica's atlas is alpha 0; it looks unused). Brightness is the offline guess.
+- Preview: https://claude.ai/artifact/Fr4aEjcwLoRZVP7CEQLCQS
