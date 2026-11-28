@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""hs.py: switch the mod's Hidden Sides off and on in the running game (ticket 13).
+"""hs.py: switch the mod's Hidden Sides off and on in the running game (tickets 13, 16).
 
 Analysis tool only, for before/after captures in one session; players have no
 such switch. Runs on the HOST (it opens /proc/PID/mem): from the VS Code Flatpak,
-    flatpak-spawn --host python3 tools/memscan/hs.py on|off|show
+    flatpak-spawn --host python3 tools/memscan/hs.py on|off|t13|farlight|show
+
+  on        as the mod ships them
+  t13       ticket 13's textures (each piece copies its far side) and light
+  farlight  ticket 16's textures, lit as their far side is (ticket 13's light)
 
 The switch's address is in the mod's log (tor-free-camera.log in the game folder),
 on the "hidden sides: ... hooked" line.
@@ -30,7 +34,8 @@ def find_game():
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ('on', 'off', 'show'):
+    modes = {'off': 0, 'on': 1, 't13': 1 | 2 | 4, 'farlight': 1 | 4}
+    if len(sys.argv) != 2 or sys.argv[1] not in list(modes) + ['show']:
         sys.exit(__doc__)
     log = open(os.path.join(GAME, 'tor-free-camera.log'), encoding='utf-8', errors='replace').read()
     m = re.search(r'switch at ([0-9A-Fa-fx]+)', log)
@@ -43,9 +48,10 @@ def main():
             sys.exit('hs.py: marker not found at the logged address')
         if sys.argv[1] != 'show':
             mem.seek(addr)
-            mem.write(struct.pack('<I', 1 if sys.argv[1] == 'on' else 0))
+            mem.write(struct.pack('<I', modes[sys.argv[1]]))
         mem.seek(addr)
-        print('hidden sides', 'on' if struct.unpack('<I', mem.read(4))[0] else 'off')
+        v = struct.unpack('<I', mem.read(4))[0]
+        print('hidden sides', next((k for k, m in modes.items() if m == v), v))
 
 
 if __name__ == '__main__':

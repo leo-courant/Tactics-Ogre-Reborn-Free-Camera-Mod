@@ -56,8 +56,11 @@ __asm__(".text\n"
         "    jmp hs_draw_hook\n");
 void hs_draw_stub(void);
 
-/* Analysis switch: memscan finds the marker and flips `on` to compare with and
- * without Hidden Sides in one session. Not a player setting. */
+/* Analysis switch: memscan finds the marker and sets `on` to compare in one
+ * session (tools/memscan/hs.py). Not a player setting. 0 = off, else bit 0 on;
+ * HS_T13_TEXTURES and HS_FAR_LIGHT bring back ticket 13's choices. */
+#define HS_T13_TEXTURES 2
+#define HS_FAR_LIGHT 4
 static volatile struct {
     char marker[16];
     uint32_t on;
@@ -70,6 +73,7 @@ typedef struct {
     int count;
     uint32_t sum;
     ULONGLONG last_used;
+    int flags; /* hs_build flags it was built with */
     int built;
     hs_faces faces;
 } mesh_entry;
@@ -91,12 +95,12 @@ static uint32_t mesh_sum(const hs_vertex *v, int count)
     return h;
 }
 
-static mesh_entry *find_or_build(const hs_vertex *mesh, int count)
+static mesh_entry *find_or_build(const hs_vertex *mesh, int count, int flags)
 {
     uint32_t sum = mesh_sum(mesh, count);
     ULONGLONG now = GetTickCount64();
     for (int i = 0; i < MAX_MESHES; i++)
-        if (meshes[i].mesh == mesh && meshes[i].count == count && meshes[i].sum == sum) {
+        if (meshes[i].mesh == mesh && meshes[i].count == count && meshes[i].sum == sum && meshes[i].flags == flags) {
             meshes[i].last_used = now;
             return &meshes[i];
         }
@@ -109,12 +113,12 @@ static mesh_entry *find_or_build(const hs_vertex *mesh, int count)
     if (slot->built)
         hs_free(&slot->faces);
     memset(slot, 0, sizeof *slot);
-    slot->mesh = mesh, slot->count = count, slot->sum = sum, slot->last_used = now;
+    slot->mesh = mesh, slot->count = count, slot->sum = sum, slot->last_used = now, slot->flags = flags;
 
     LARGE_INTEGER f, t0, t1;
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&t0);
-    int rc = hs_build(mesh, count, &slot->faces);
+    int rc = hs_build(mesh, count, flags, &slot->faces);
     QueryPerformanceCounter(&t1);
     double ms = 1000.0 * (double)(t1.QuadPart - t0.QuadPart) / (double)f.QuadPart;
     const hs_stats *st = &slot->faces.stats;
@@ -123,10 +127,11 @@ static mesh_entry *find_or_build(const hs_vertex *mesh, int count)
         return slot; /* built = 0: draws nothing, and isn't retried for this mesh */
     }
     slot->built = 1;
-    log_line("hidden sides: mesh %p (%d vertices): %d new vertices, %d pieces (%d borrowed a "
-             "neighbour's texture, %d dropped with no face behind them), %.1f ms",
-             (void *)mesh, count, slot->faces.count, st->pieces, st->fallback,
-             st->no_source - st->fallback, ms);
+    log_line("hidden sides: mesh %p (%d vertices, flags %d): %d new vertices, %d pieces (%d borrowed a "
+             "neighbour's texture, %d dropped with no face behind them, %d of %d far-side tiles painted "
+             "for other edges replaced), %.1f ms",
+             (void *)mesh, count, flags, slot->faces.count, st->pieces, st->fallback, st->no_source - st->fallback,
+             st->resourced, st->misfit, ms);
     return slot;
 }
 
@@ -146,9 +151,10 @@ void hs_draw_hook(void *cmd, int topology, int count)
     int first = hs_reg_first;
 
     if (first == 0) { /* the mesh's first group: once a frame */
-        current = find_or_build(mesh, (int)hdr[1]);
+        uint32_t mode = hs_switch.on;
+        current = find_or_build(mesh, (int)hdr[1], mode & HS_T13_TEXTURES ? 0 : HS_MATCH_EDGES);
         if (current && current->built)
-            hs_update_colours(mesh, &current->faces);
+            hs_update_colours(mesh, &current->faces, !(mode & HS_FAR_LIGHT));
     }
     if (!current || !current->built || current->mesh != mesh)
         return;

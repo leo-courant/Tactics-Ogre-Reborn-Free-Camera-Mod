@@ -2,3 +2,5 @@
 /analysis/
 # Build output
 /build/
+# Python bytecode from the analysis tools
+__pycache__/

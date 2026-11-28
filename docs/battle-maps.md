@@ -26,8 +26,12 @@ Tools: `tools/mapfile/decrypt.py` (decryption) and `tools/mapfile/bgmap.py` (rea
 3. **`pakd`.** `pack` is `"pakd"`, a count, offsets, then ids. Entry 0 is the map. Each other entry is a `btx` texture set for one numbered map object (`Mapobj05`, `Mapobj09`, …). The ids list those numbers.
 4. **The map chunk.** Offsets are relative to its name, at +0x10.
    - Header: size, then ten section offsets (A to J), then six u16: cell count, ?, 32, width (x), depth (z), max height.
-   - **A, one record per cell** (x fastest). Each record lists the triangles that belong to the cell, as (first vertex, next, next, owner x, owner z).
+   - **A, one record per cell** (x fastest). Each record lists the triangles that belong to the cell, as (first vertex, next, next, owner x, owner z), from `+0x70`. Two fields of the header are read (ticket 16, on Golyat):
+     - `+0x46` (u8): the cell's height in steps;
+     - `+0x48` (u8): its terrain type, probably the one the game names under the cursor (Grass, …). Golyat's water is all `06`; its house cells take values from `0a` to `16`. Across all maps the types don't map to fixed atlas columns. The mod doesn't use these fields: it reads only the mesh.
    - **C, textures**, as `btx` (format 13 for the 2048×1024 colour atlases; `_m*.tga` is a same-sized 8-bit-per-channel companion). The shaders (`bg`, `bg_2` in `Data/Shaders/Shader.dat`) blend layers through `tIndexTexture`, `tBlendMask` and `tBlendTexture0..7`, all read through the vertex UVs.
+     - Format 13 is BC7. The first btx of the section is the map's colour atlas: width and height are u16 at `+8` and `+0xa` from `"btx"`, and the blocks start at `+0x60`. `tools/hstest/atlas.py` decodes it.
+     - **Layout.** Tops are painted in the atlas's left columns, 1/16 of its width each, one material per column. On Golyat these are dirt, grass, cobblestone and water. The side faces' tiles fill columns further right. Each riser tile's paint fits where it sits: its top tile shows the edge of the top above it (a grass overhang, the side of a pool), its bottom tile what it stands on (a water line).
    - **D, the mesh**, wrapped in a small model container. The vertex block header reads size, count, 36 (stride), 32 (data offset). Then come count vertices of 36 bytes: position xyz, normal xyz (f32), colour (BGRA), uv (f32). Triangle k is vertices 3k..3k+2.
      - Units: x and z in cells, y in steps of 1/√6 (0.408).
      - A second stream follows: count × 8 bytes, two colours per vertex.
