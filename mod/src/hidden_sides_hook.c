@@ -108,8 +108,8 @@ static void dump_mesh(const hs_vertex *mesh, int count, uint32_t sum)
 
 /* The user's painted tiles (ticket 19): tor-free-camera-edits\*.txt next to the
  * DLL, one file per map, made with tools/editor. Each names the mesh it was
- * painted on (vertex count and hs_mesh_sum), which is how a loaded mesh finds
- * its file. The folder is read again whenever a mesh is built (once per map),
+ * painted on (vertex count and hs_mesh_sum), or several when one map comes as
+ * several meshes (ticket 24), which is how a loaded mesh finds its file. The folder is read again whenever a mesh is built (once per map),
  * so a changed file takes effect at the next map, or on switching hs.py modes. */
 #define EDITS_ON 0x100
 #define EDITS_DIR L"tor-free-camera-edits"
@@ -152,16 +152,15 @@ static hs_edit *find_edits(int count, uint32_t sum, int *n, wchar_t *file, int f
         if (!text)
             continue;
         hs_edit *e;
-        int mcount, bad;
-        uint32_t msum;
-        int ne = hs_parse_edits(text, &e, &mcount, &msum, &bad);
+        int meshes, matched, bad;
+        int ne = hs_parse_edits(text, count, sum, &e, &meshes, &matched, &bad);
         free(text);
         if (ne < 0) {
             if (bad)
                 log_line("hidden sides: %ls line %d is not an edit; file skipped", fd.cFileName, bad);
             continue;
         }
-        if (mcount == count && msum == sum && !found) {
+        if (matched && !found) {
             found = e, *n = ne;
             lstrcpynW(file, fd.cFileName, file_size);
         } else {

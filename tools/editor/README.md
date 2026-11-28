@@ -19,9 +19,11 @@ To see your painted tiles in the game, `make install` copies the mod and `mod/ed
 
 ## Using it
 
-- **Maps… (L)** lists every mesh with a picture of it in the Default View, how many painted tiles it has saved, and whether it is marked done. Type in the box to filter by file name; the menu beside it shows all, not done, or done.
+- **Maps… (L)** lists every map with a picture of it in the Default View, how many painted tiles it has saved, whether it is marked done, and its holes mark with the note. Type in the box to filter by file name; the menu beside it shows all, not done, done, or holes / missing pieces.
   - Variants of a map with the same mesh (`_t00`, `_t20`, and sometimes other map numbers) share one card. Its buttons open each variant: they show the same painted tiles in their own colours.
-- **Done (D)** marks the mesh as finished, for every variant that shares it. It is saved with Ctrl+S like the tiles.
+  - So do the meshes of one map ([same-maps.txt](same-maps.txt), ticket 24): a map whose floats differ in the last bits, or a later or night version with a few cells changed (`bg000_05` and `bg000_52`, `bg021_03` and its night `bg021_04`). The card says **Same map**, and a dot parts the meshes among its buttons. You paint the map once: the tiles show on every mesh, and a tile one mesh doesn't have is skipped there (the stats line counts it as missed). Open each mesh to paint what only it has.
+- **Done (D)** marks the map as finished, for every variant and mesh that shares it. It is saved with Ctrl+S like the tiles.
+- **Has holes / missing pieces (O)** marks a mesh whose geometry the generator gets wrong: a hole, a gap or a missing 3D piece that painting can't fix. A box beside it takes a short note on where (optional; Enter leaves it). It is shared by variants and saved with Ctrl+S, like Done. `python3 tools/editor/meshes.py holes` lists the marked meshes, so they can be fixed in the generator later.
 - **Tools:**
   - **View (V):** drag turns the view, right-drag pans, the wheel zooms.
   - **Eyedropper (I, or Alt+click):** takes the texture of any face, whether a map face, a top, or a new face.
@@ -45,17 +47,20 @@ To see your painted tiles in the game, `make install` copies the mod and `mod/ed
 There is one file per mesh in `mod/edits/`. It holds coordinates only: which of the game's own textures each tile shows, never pixels (ADR 0001, 0003). `hs_parse_edits` in `mod/src/hidden_sides.c` reads it.
 
 - **Variants share it.** Many map files are variants with the same mesh and another atlas (night, season) or a few other UVs: 394 files hold 308 meshes. An edit names a tile by where it sits, so every variant shows its own version of the painted tiles.
-- **Found by its `mesh` line**, not its name, by the editor and the mod alike. A new file is named after the first map file with that mesh (`bg003_01_c0_t00.txt` serves `bg003_01_c0_t20` too).
-- **Only one per mesh.** With two, the mod would take whichever it finds first, so the editor refuses to save until they are merged.
-- A file with no painted tiles and no done mark is removed.
+- **So does one map's every mesh** (ticket 24). [same-maps.txt](same-maps.txt) lists the maps that come as several meshes, one line each (13 lines: 308 meshes make 288 maps). The file then has one `mesh` line per mesh. Edit the list by hand to join or part meshes; `meshes.py similar` suggests it.
+  - A file made before a map was listed names one mesh only, and the mod applies it to that mesh only. The editor says so when it opens the map and marks it unsaved: saving adds the other `mesh` lines and changes nothing else. `meshes.py check` lists those files.
+- **Found by its `mesh` lines**, not its name, by the editor and the mod alike. A new file is named after the first map file of its map (`bg003_01_c0_t00.txt` serves `bg003_01_c0_t20` too; `bg000_05_c0_t00.txt` serves `bg000_52_c1_t00` too).
+- **Only one per map.** With two, the mod would take whichever it finds first, so the editor refuses to save until they are merged.
+- A file with no painted tiles and no done or holes mark is removed.
 
 ```
 # comments start with #
-mesh 9810 cc27940e                  the mesh it was painted on: vertex count, hs_mesh_sum (hex)
+mesh 9810 cc27940e                  the mesh it was painted on: vertex count, hs_mesh_sum (hex); one line per mesh of the map
 -x 1 5 18 side +x 2 5 18            a tile, then what it shows
 -x 1 5 17 top 5 5 r2
 -z 3 2 4 rect 0.5 0.25 0.52 0.29 m
 done                                the user marked this mesh finished (the mod ignores it)
+holes roof back open at the -x edge  the user marked holes or missing pieces, with an optional note (the mod ignores it)
 ```
 
 - **The tile:** the new face's direction (`-x` or `-z`), its plane (the x or z where it stands), its cell along the other axis, and its height step (whole steps of 1/√6 from 0).
@@ -76,10 +81,17 @@ done                                the user marked this mesh finished (the mod 
 
 ## For scripts
 
-`tools/editor/meshes.py` groups the map files by mesh key (`groups`) and checks everything above (`check`, exit 1 on a problem):
+`tools/editor/meshes.py` groups the map files by mesh key (`groups`), suggests which meshes are one map (`similar`), and checks everything above (`check`, exit 1 on a problem):
 - no key is shared by two meshes with different geometry (every position and normal compared);
-- every edits file names a mesh of some map file and is the only one for its mesh;
-- the generator itself (`tools/hstest`, the mod's own parser) accepts each file and applies it to that mesh. Painted tiles that find no new face are listed but don't fail the check.
+- every edits file names meshes of map files and is the only one for its mesh and for its map;
+- `same-maps.txt` names known map files, at least two meshes a line, and each mesh on one line only;
+- the generator itself (`tools/hstest`, the mod's own parser) accepts each file and applies it to each mesh it names. Painted tiles that find no new face are listed but don't fail the check, and neither do files that don't name every mesh of their map yet.
+
+`meshes.py similar` compares every two meshes of the same size, as their triangles rounded to 0.01 in any vertex order. It lists the pairs that share at least 80% of their triangles (the triangles both have over the triangles either has). Above 0.92 they were all one map; between 0.80 and 0.90 some were and some were only flat strips alike, so the list is checked by eye. The result is cached in `analysis/editor/cache/similar.json`.
+
+`meshes.py holes` lists every mesh marked as having holes or missing pieces: its edits file, the map files with that mesh, and the user's note.
+
+`serve.py --edits DIR` (also through `run.sh`) reads and saves the edits in another folder, for tests that must not touch `mod/edits/`.
 
 `make install` and `tools/package.sh` run the check first, so a bad file never reaches the game or a release. On the game's 394 files it finds no clash, so the 64-sample key is enough.
 

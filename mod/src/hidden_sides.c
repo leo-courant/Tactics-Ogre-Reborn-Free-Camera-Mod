@@ -1962,9 +1962,10 @@ static int parse_edit(char **tok, int nt, hs_edit *e)
     return 1;
 }
 
-int hs_parse_edits(const char *text, hs_edit **edits, int *mesh_count, uint32_t *mesh_sum, int *bad_line)
+int hs_parse_edits(const char *text, int count, uint32_t sum, hs_edit **edits, int *meshes, int *matched,
+                   int *bad_line)
 {
-    *edits = NULL, *mesh_count = 0, *mesh_sum = 0, *bad_line = 0;
+    *edits = NULL, *meshes = 0, *matched = 0, *bad_line = 0;
     int n = 0, cap = 0, line = 0;
     const char *p = text;
     while (*p) {
@@ -1994,18 +1995,23 @@ int hs_parse_edits(const char *text, hs_edit **edits, int *mesh_count, uint32_t 
         }
         if (!nt)
             continue;
-        if (!strcmp(tok[0], "mesh")) {
+        if (!strcmp(tok[0], "mesh")) { /* one per mesh the file serves: the same map under several (ticket 24) */
             char *e1;
-            if (nt != 3 || !read_int(tok[1], mesh_count))
+            int mcount;
+            if (nt != 3 || !read_int(tok[1], &mcount))
                 goto bad;
             unsigned long v = strtoul(tok[2], &e1, 16);
             if (*e1 || !*tok[2])
                 goto bad;
-            *mesh_sum = (uint32_t)v;
+            (*meshes)++;
+            if (mcount == count && (uint32_t)v == sum)
+                *matched = 1;
             continue;
         }
         if (!strcmp(tok[0], "done") && nt == 1)
             continue; /* the editor's mark that the user finished this mesh; nothing to build */
+        if (!strcmp(tok[0], "holes"))
+            continue; /* the user's mark that this mesh has holes or missing pieces to fix, with an optional note */
         if (n == cap) {
             cap = cap ? 2 * cap : 64;
             hs_edit *grown = realloc(*edits, sizeof **edits * (size_t)cap);

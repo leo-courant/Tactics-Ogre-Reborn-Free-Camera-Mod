@@ -8,24 +8,28 @@ that shows a map with its new faces. Start it with tools/editor/run.sh.
 Game data stays on this machine: the server listens on 127.0.0.1 only, and the
 decoded meshes and atlases it caches go to analysis/editor/cache/ (gitignored).
 
-  serve.py [--port N] [--bg DIR] [--open]   (--open: open the page in the browser)
+  serve.py [--port N] [--bg DIR] [--edits DIR] [--open]   (--open: open the page in the browser)
 
 The user's edits (ticket 19) are the one thing written into the repo: one text
-file per mesh in mod/edits/, coordinates only (tools/editor/README.md). Variants of
+file per map in mod/edits/, coordinates only (tools/editor/README.md). A map that
+comes as several meshes (tools/editor/same-maps.txt, ticket 24) has one file naming
+each of them. Variants of
 a map with the same mesh share that file (tools/editor/meshes.py); it is found by
 its mesh line, and a new one is named after the first map file of the mesh.
 
 Endpoints (NAME is a map file name without .dat, e.g. bg003_01_c0_t00):
   GET  /                          the editor page
-  GET  /api/maps                  the map files, their mesh, the files sharing it, and what its
-                                  edits file holds (painted tiles, done), as JSON
+  GET  /api/maps                  the map files, their mesh, the files sharing it, the map it is
+                                  (its meshes), and what its edits file holds (painted tiles,
+                                  done, holes), as JSON
   GET  /api/map/NAME/thumb.png    a picture of the map in the Default View (tools/hstest/render.c)
   GET  /api/map/NAME/info         header, grid and mesh key, as JSON
   GET  /api/map/NAME/mesh.bin     the map's vertex block (36-byte vertices)
   GET  /api/map/NAME/atlas.png    the map's colour atlas
   GET  /api/map/NAME/edits        the map's edits file, as JSON: its name, text ('' if none),
-                                  the variants sharing it, and why it can't be saved (if so)
-  PUT  /api/map/NAME/edits        save them (a file with no edit lines and no done mark is removed)
+                                  the meshes it serves (keys, each with its map files), and why
+                                  it can't be saved (if so)
+  PUT  /api/map/NAME/edits        save them (a file with no edit lines and no done or holes mark is removed)
   POST /api/map/NAME/preview      run the generator with the edits in the body (?mode=on|t16|t13|farlight;
                                   edits apply in "on" only): JSON with the stats, the new vertices
                                   (base64, same layout) and, per new triangle, the tile it shows
@@ -90,7 +94,9 @@ class Maps:
         self.keys = meshes.survey(bg)  # name -> mesh key and geometry hash
         self.groups = meshes.groups_of(self.keys)  # key -> the map files with that mesh
         self.clashes = meshes.clashes(self.keys, self.groups)
-        for line in meshes.problems(self.keys, self.groups, meshes.edit_files(EDITS)):
+        same = meshes.same_maps()
+        self.family = meshes.families(self.keys, same)  # key -> the keys of the same map (ticket 24)
+        for line in meshes.problems(self.keys, self.groups, meshes.edit_files(EDITS), same):
             print('warning:', line, flush=True)
 
     def list(self):
@@ -98,41 +104,51 @@ class Maps:
         by_key = meshes.files_by_key(files)
         out = []
         for name, k in sorted(self.keys.items()):
-            fs = by_key.get(k['key'], [])
-            e = files[fs[0]] if fs else {'edits': 0, 'done': False}
-            out.append({'name': name, 'key': k['key'], 'variants': self.groups[k['key']],
-                        'file': fs[0] if fs else None, 'edits': e['edits'], 'done': e['done']})
+            fam = self.family[k['key']]
+            fs = meshes.family_files(self.family, by_key, k['key'])
+            e = files[fs[0]] if fs else {'edits': 0, 'done': False, 'holes': None}
+            out.append({'name': name, 'key': k['key'], 'variants': self.groups[k['key']], 'map': fam[0],
+                        'meshes': len(fam), 'file': fs[0] if fs else None,
+                        'edits': e['edits'], 'done': e['done'], 'holes': e['holes']})
         return out
 
     def edits(self, name):
-        """The map's edits file (found by its mesh line), and why it can't be saved, if so."""
+        """The map's edits file (found by its mesh lines), and why it can't be saved, if so.
+        A map with several meshes has one file for all of them (same-maps.txt)."""
         key = self.keys[name]['key']
-        fs = meshes.files_by_key(meshes.edit_files(EDITS)).get(key, [])
-        variants = self.groups[key]
+        fam = self.family[key]
+        fs = meshes.family_files(self.family, meshes.files_by_key(meshes.edit_files(EDITS)), key)
         refuse = ''
-        if key in self.clashes:
-            refuse = (f'mesh key {key} is shared by different meshes ({" ".join(self.clashes[key])}): '
-                      'the mod could not tell them apart, so painting is off (tools/editor/meshes.py)')
-        elif len(fs) > 1:
-            refuse = (f'mesh {key} has {len(fs)} edits files in mod/edits ({" ".join(fs)}); '
+        for k in fam:
+            if k in self.clashes:
+                refuse = (f'mesh key {k} is shared by different meshes ({" ".join(self.clashes[k])}): '
+                          'the mod could not tell them apart, so painting is off (tools/editor/meshes.py)')
+        if not refuse and len(fs) > 1:
+            refuse = (f'this map has {len(fs)} edits files in mod/edits ({" ".join(fs)}); '
                       'the mod would take whichever it finds first. Merge them into one, then reload')
-        file = fs[0] if fs else variants[0] + '.txt'
+        file = fs[0] if fs else self.groups[fam[0]][0] + '.txt'
         p = os.path.join(EDITS, file)
         text = open(p, encoding='utf-8').read() if fs else ''
-        return {'file': file, 'exists': bool(fs), 'text': text, 'key': key, 'variants': variants, 'refuse': refuse}
+        named = meshes.read_edits(text)[0]
+        return {'file': file, 'exists': bool(fs), 'text': text, 'key': key, 'variants': self.groups[key],
+                'meshes': [{'key': k, 'vertices': int(k.split()[0]), 'sum': k.split()[1], 'variants': self.groups[k]}
+                           for k in fam],
+                'unshared': [self.groups[k][0] for k in fam if fs and k not in named], 'refuse': refuse}
 
     def save_edits(self, name, text):
         e = self.edits(name)
         if e['refuse']:
             raise ValueError(e['refuse'])
-        key, n, done, bad = meshes.read_edits(text)
-        if key != e['key']:
-            raise ValueError(f'the text names mesh {key}, but {name} has mesh {e["key"]}')
+        keys, n, done, holes, bad = meshes.read_edits(text)
+        want = [m['key'] for m in e['meshes']]
+        if sorted(set(keys)) != sorted(want):
+            raise ValueError(f'the text names meshes {", ".join(keys) or "none"}, but {name} is the map '
+                             f'with meshes {", ".join(want)}')
         self.preview(name, 'on', text)  # the generator's own parser refuses a malformed file
         if bad:
             raise ValueError(f'line {bad} is not an edit')
         p = os.path.join(EDITS, e['file'])
-        if n or done:
+        if n or done or holes is not None:
             os.makedirs(EDITS, exist_ok=True)
             with open(p + '.tmp', 'w', encoding='utf-8') as f:
                 f.write(text)
@@ -313,7 +329,11 @@ def main():
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--bg', default=DEFAULT_BG, help='the game\'s Data/bg folder')
     ap.add_argument('--open', action='store_true', help='open the page in the browser')
+    ap.add_argument('--edits', help='the folder of edits files (default mod/edits; another one for tests)')
     a = ap.parse_args()
+    if a.edits:
+        global EDITS
+        EDITS = os.path.abspath(a.edits)
     os.makedirs(CACHE, exist_ok=True)
     build_tools()
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), handler(Maps(a.bg)))

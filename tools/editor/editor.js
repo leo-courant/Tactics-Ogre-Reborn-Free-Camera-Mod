@@ -17,7 +17,7 @@ const ui = {
   painted: $('painted'), stats: $('stats'), pick: $('pick'), mapname: $('mapname'), status: $('status'),
   swatch: $('swatch'), brush: $('brush'), side: $('side'), atlasCanvas: $('atlasCanvas'), save: $('save'),
   tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'), mapShow: $('mapShow'),
-  done: $('done'), shared: $('shared'), blockBtn: $('block'),
+  done: $('done'), holes: $('holes'), holesNote: $('holesNote'), shared: $('shared'), blockBtn: $('block'),
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -157,35 +157,50 @@ const tileKey = (e) => `${e.axis} ${num(e.plane)} ${e.s} ${e.k}`;
 let edits = new Map(); // tile key -> edit
 let editsBroken = ''; // a saved file this page can't read or mustn't write: painting stays off, so it isn't overwritten
 let done = false; // the user's mark that this mesh is finished (a "done" line)
-let editsFile = null; // the server's word on this map's edits file: its name, the variants sharing it
+let holes = null; // the user's mark that this mesh has holes or missing pieces: null, or their note ('' for none)
+let editsFile = null; // the server's word on this map's edits file: its name, the meshes it serves and their map files
 
+// One mesh line per mesh of the map: the same map can come as several (ticket 24, same-maps.txt).
 function editsText() {
   const list = [...edits.values()].sort((a, b) => a.axis - b.axis || a.plane - b.plane || a.s - b.s || a.k - b.k);
-  return `# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:\n` +
-    `#   ${editsFile.variants.join(' ')}\n` +
+  const several = editsFile.meshes.length > 1;
+  return `# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with ${several ? 'these meshes' : 'this mesh'}:\n` +
+    editsFile.meshes.map((m) => `#   ${m.variants.join(' ')}\n`).join('') +
+    (several ? `# They are one map (tools/editor/same-maps.txt); a tile a mesh doesn't have is skipped there.\n` : '') +
     `# Coordinates only: which of the game's own textures each new tile shows.\n` +
-    `mesh ${info.vertices} ${info.sum}\n` + (done ? 'done\n' : '') + list.map(formatEdit).join('\n') + (list.length ? '\n' : '');
+    editsFile.meshes.map((m) => `mesh ${m.vertices} ${m.sum}\n`).join('') + (done ? 'done\n' : '') + (holes === null ? '' : `holes${holes ? ' ' + holes : ''}\n`) + list.map(formatEdit).join('\n') + (list.length ? '\n' : '');
 }
 
 function readEdits(text) {
   const out = new Map();
-  let mesh = null, bad = 0, isDone = false;
+  let mesh = null, bad = 0, isDone = false, holesNote = null;
   text.split('\n').forEach((line, i) => {
     const t = line.split('#')[0].trim();
     if (!t) return;
     if (t.startsWith('mesh ')) { mesh = t.split(/\s+/); return; }
     if (t === 'done') { isDone = true; return; }
+    if (t === 'holes' || t.startsWith('holes ')) { holesNote = t.slice(6).trim(); return; }
     const e = parseEdit(t);
     if (!e) bad = bad || i + 1;
     else out.set(tileKey(e), e);
   });
-  return { edits: out, mesh, bad, done: isDone };
+  return { edits: out, mesh, bad, done: isDone, holes: holesNote };
 }
 
-// The other map files that share this one's edits, as short names (_t20, or the whole name).
-function sharedWith(name, variants) {
+// The other map files that share this one's edits, as short names (_t20, or the whole name):
+// first those with its mesh, then those of the same map with another mesh.
+function sharedWith(name, file = editsFile) {
   const base = name.replace(/_t\d+$/, '');
-  return variants.filter((v) => v !== name).map((v) => (v.startsWith(base + '_t') ? v.slice(base.length + 1) : v));
+  const short = (v) => (v.startsWith(base + '_t') ? v.slice(base.length + 1) : v);
+  const mine = file.meshes.find((m) => m.variants.includes(name));
+  return {
+    mesh: mine.variants.filter((v) => v !== name).map(short),
+    map: file.meshes.filter((m) => m !== mine).flatMap((m) => m.variants).map(short),
+  };
+}
+function sharedNote(o) {
+  const all = [...o.mesh, ...o.map];
+  return all.length ? ` (shared with ${all.join(', ')})` : '';
 }
 
 // ---- the brush: which of the game's textures to paint, as the user saw it ----
@@ -377,6 +392,19 @@ function setBrush(b) {
 
 let loadSeq = 0, dirty = false;
 const status = (t) => { ui.status.textContent = t; };
+// The marks for the status line: ", marked done and with holes," or ''.
+function marksNote() {
+  const m = [done && 'done', holes !== null && 'with holes'].filter(Boolean);
+  return m.length ? `, marked ${m.join(' and ')},` : '';
+}
+
+// The holes checkbox and its note box show the mark as it is now.
+function showHoles() {
+  ui.holes.checked = holes !== null;
+  ui.holesNote.hidden = holes === null;
+  if (document.activeElement !== ui.holesNote) ui.holesNote.value = holes || '';
+}
+
 function setDirty(d) {
   dirty = d;
   ui.save.textContent = d ? 'Save ● (Ctrl+S)' : 'Saved';
@@ -435,16 +463,25 @@ async function load(name, keepView) {
     edits = r.edits;
     done = r.done;
     ui.done.checked = done;
+    holes = r.holes;
+    showHoles();
     setDirty(false);
     const where = `mod/edits/${saved.file}`;
     editsBroken = saved.refuse || (r.bad ? `${where} line ${r.bad} isn't an edit: painting is off until it's fixed` : '');
-    ui.done.disabled = !!editsBroken;
-    const others = sharedWith(name, saved.variants);
-    const also = others.length ? ` (shared with ${others.join(', ')})` : '';
-    status(editsBroken || (saved.exists ? `${edits.size} painted tiles${done ? ', marked done,' : ''} loaded from ${where}${also}`
+    ui.done.disabled = ui.holes.disabled = ui.holesNote.disabled = !!editsBroken;
+    const others = sharedWith(name, saved);
+    const unshared = !editsBroken && saved.unshared.length;
+    status(editsBroken || (saved.exists ? `${edits.size} painted tiles${marksNote()} loaded from ${where}${sharedNote(others)}` +
+      (unshared ? `. Save (Ctrl+S) to give them to ${saved.unshared.join(', ')} in the game too: the file doesn't name ${unshared > 1 ? 'their meshes' : 'its mesh'} yet.` : '')
       : 'No painted tiles yet.'));
+    if (unshared) setDirty(true);
     ui.mapname.textContent = `${info.mapname}  ${info.width}×${info.depth}`;
-    ui.shared.textContent = others.length ? `Same mesh as ${others.join(', ')}: painted tiles and the done mark are shared.` : '';
+    ui.shared.textContent = [
+      others.mesh.length ? `Same mesh as ${others.mesh.join(', ')}.` : '',
+      others.map.length ? `Same map as ${others.map.join(', ')}, with ${saved.meshes.length - 1 > 1 ? 'other meshes' : 'another mesh'}: ` +
+        'tiles painted on either show on both, and a tile one of them doesn\'t have is skipped there.' : '',
+      others.mesh.length || others.map.length ? 'Painted tiles and the done and holes marks are shared.' : '',
+    ].filter(Boolean).join(' ');
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
     await preview(true);
     if (seq !== loadSeq) return;
@@ -493,16 +530,15 @@ async function save() {
   if (!canSave() || !dirty) return;
   try {
     const file = await fetchOk(`/api/map/${info.name}/edits`, 'text', { method: 'PUT', body: editsText() });
-    const kept = edits.size || done;
-    editsFile = { ...editsFile, file, exists: !!kept };
+    const kept = edits.size || done || holes !== null;
+    editsFile = { ...editsFile, file, exists: !!kept, unshared: [] };
+    const map = maps.find((m) => m.name === info.name).map;
     for (const m of maps) {
-      if (m.key === editsFile.key) Object.assign(m, { edits: edits.size, done, file: kept ? file : null });
+      if (m.map === map) Object.assign(m, { edits: edits.size, done, holes, file: kept ? file : null });
     }
     setDirty(false);
-    const others = sharedWith(info.name, editsFile.variants);
-    const also = others.length ? ` (shared with ${others.join(', ')})` : '';
-    status(kept ? `Saved ${edits.size} painted tiles${done ? ', marked done,' : ''} to mod/edits/${file}${also}`
-      : `No painted tiles: mod/edits/${file} removed`);
+    status(kept ? `Saved ${edits.size} painted tiles${marksNote()} to mod/edits/${file}${sharedNote(sharedWith(info.name))}`
+      : `No painted tiles or marks: mod/edits/${file} removed`);
   } catch (e) {
     status(`Not saved: ${e}`);
   }
@@ -788,8 +824,8 @@ function setTab(tab) {
   drawAtlas();
 }
 
-// ---- the map browser: one card per mesh (variants with the same mesh share it), with a picture,
-// its painted tiles and the done mark ----
+// ---- the map browser: one card per map (variants with the same mesh share it, and so do the meshes
+// of one map in same-maps.txt), with a picture, its painted tiles and the done mark ----
 
 function showMaps(on) {
   ui.mapsPane.hidden = !on;
@@ -799,14 +835,18 @@ function showMaps(on) {
 function drawMaps() {
   if (ui.mapsPane.hidden) return;
   const f = ui.mapFilter.value.trim().toLowerCase(), want = ui.mapShow.value;
-  const meshes = new Map(); // key -> its map files, in order
-  for (const m of maps) meshes.set(m.key, [...(meshes.get(m.key) || []), m]);
-  const all = [...meshes.values()];
+  const byMap = new Map(); // the map's first mesh key -> its map files, in order
+  for (const m of maps) byMap.set(m.map, [...(byMap.get(m.map) || []), m]);
+  const all = [...byMap.values()].map((g) => { // its first mesh first, then the others as same-maps.txt lists them
+    const order = [...new Set(g.map((m) => m.key))].sort((a, b) => (a === g[0].map ? -1 : b === g[0].map ? 1 : 0));
+    return order.flatMap((k) => g.filter((m) => m.key === k));
+  });
   const shown = all.filter((g) => g.some((m) => m.name.toLowerCase().includes(f)) &&
-    (want === 'all' || (want === 'done') === g[0].done));
+    (want === 'all' || (want === 'holes' ? g[0].holes != null : (want === 'done') === g[0].done)));
   const isDone = all.filter((g) => g[0].done).length, painted = all.filter((g) => g[0].edits).length;
-  $('mapCount').textContent = `${shown.length} shown. ${all.length} meshes in ${maps.length} map files: ` +
-    `${isDone} done, ${painted} with painted tiles.`;
+  const withHoles = all.filter((g) => g[0].holes != null).length;
+  $('mapCount').textContent = `${shown.length} shown. ${all.length} maps in ${maps.length} map files: ` +
+    `${isDone} done, ${painted} with painted tiles, ${withHoles} with holes.`;
   ui.mapGrid.textContent = '';
   for (const g of shown) {
     const here = info && g.find((m) => m.name === info.name);
@@ -824,16 +864,18 @@ function drawMaps() {
     if (g.length > 1) {
       const vs = document.createElement('div');
       vs.className = 'variants';
-      vs.append('Same mesh: ');
+      const several = g[0].meshes > 1;
+      vs.append(several ? 'Same map: ' : 'Same mesh: ');
       const base = g[0].name.replace(/_t\d+$/, ''), short = g.every((m) => /_t\d+$/.test(m.name) && m.name.startsWith(base + '_t'));
-      for (const m of g) {
+      g.forEach((m, i) => {
+        if (i && m.key !== g[i - 1].key) vs.append(' · '); // the next mesh of the same map
         const b = document.createElement('button');
         b.textContent = short ? m.name.slice(base.length + 1) : m.name;
-        b.title = `open ${m.name}`;
+        b.title = `open ${m.name}` + (several ? ` (mesh ${m.key}; the dots part the meshes)` : '');
         b.classList.toggle('on', m === here);
         b.onclick = (ev) => { ev.stopPropagation(); goMap(m.name); };
         vs.append(b);
-      }
+      });
       card.append(vs);
     }
     const badge = document.createElement('div');
@@ -842,6 +884,12 @@ function drawMaps() {
     badge.className = 'badge ' + (unsaved ? 'unsaved' : m.done ? 'done' : m.edits ? 'saved' : 'none');
     badge.textContent = unsaved ? 'unsaved changes' : (m.done ? 'done' : '') + (m.done && m.edits ? ', ' : '') +
       (m.edits ? `${m.edits} painted tiles` : m.done ? '' : 'not painted');
+    if (m.holes != null && !unsaved) {
+      const h = document.createElement('div');
+      h.className = 'holes';
+      h.textContent = 'holes' + (m.holes ? ': ' + m.holes : '');
+      badge.append(h);
+    }
     card.append(badge);
     card.onclick = () => goMap(first.name);
     ui.mapGrid.append(card);
@@ -992,6 +1040,22 @@ async function init() {
     setDirty(true);
   };
   ui.done.onchange = toggleDone;
+  ui.holes.onchange = () => {
+    if (!canSave()) { status(editsBroken); showHoles(); return; }
+    holes = ui.holes.checked ? ui.holesNote.value.replace(/[#\r\n]/g, ' ').trim() : null;
+    showHoles();
+    setDirty(true);
+    if (ui.holes.checked) ui.holesNote.focus();
+  };
+  ui.holesNote.oninput = () => {
+    if (holes === null || !canSave()) return;
+    holes = ui.holesNote.value.replace(/[#\r\n]/g, ' ').trim();
+    setDirty(true);
+  };
+  ui.holesNote.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === 'Escape') { ui.holesNote.blur(); e.preventDefault(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+  };
   ui.save.onclick = save;
   for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => setTab(b.dataset.tab);
   window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
@@ -1038,6 +1102,7 @@ async function init() {
       v: () => setTool('view'), b: () => setTool('brush'), f: () => setTool('fill'), i: () => setTool('pick'),
       x: () => setTool('erase'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
       d: () => { if (!ui.done.disabled) toggle(ui.done); },
+      o: () => { e.preventDefault(); if (!ui.holes.disabled) toggle(ui.holes); }, // the o isn't typed into the note it focuses
     };
     if (keys[k]) keys[k]();
   });
@@ -1057,5 +1122,5 @@ window.editor = {
   get tiles() { return tileList; },
   get camera() { return camera; }, controls, get edits() { return edits; }, get brush() { return brush; },
   get fullBlock() { return fullBlock; }, toggleBlock: () => ui.blockBtn.click(),
-  get maps() { return maps; }, get editsFile() { return editsFile; }, get done() { return done; },
+  get maps() { return maps; }, get editsFile() { return editsFile; }, get done() { return done; }, get holes() { return holes; },
 };

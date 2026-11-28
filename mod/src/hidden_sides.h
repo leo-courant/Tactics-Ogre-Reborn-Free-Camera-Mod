@@ -96,13 +96,17 @@ int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *
 /* A mesh's key: an FNV-1a hash of 64 sampled positions. The hook tells loaded
  * meshes apart by it and its vertex count, and an edits file names its mesh so.
  * Variants of a map with the same geometry get the same key and so share edits;
- * tools/editor/meshes.py checks that no two different meshes share one. */
+ * tools/editor/meshes.py checks that no two different meshes share one. The
+ * same map under several meshes (ticket 24) shares one file that names each. */
 uint32_t hs_mesh_sum(const hs_vertex *v, int count);
 
 /* Reads an edits file (the format is in tools/editor/README.md): fills *edits
- * (malloc'd; free it) and the mesh it names (0 if none). Returns the number of
- * edits, or -1 for a malformed line (*bad_line gets its number) or out of memory. */
-int hs_parse_edits(const char *text, hs_edit **edits, int *mesh_count, uint32_t *mesh_sum, int *bad_line);
+ * (malloc'd; free it), how many mesh lines it has (*meshes), and whether one of
+ * them names this mesh, count vertices with key sum (*matched). Returns the
+ * number of edits, or -1 for a malformed line (*bad_line gets its number) or
+ * out of memory. */
+int hs_parse_edits(const char *text, int count, uint32_t sum, hs_edit **edits, int *meshes, int *matched,
+                   int *bad_line);
 
 /* One edit as a line of that format, without the newline. Returns its length. */
 int hs_format_edit(const hs_edit *e, char *buf, int size);

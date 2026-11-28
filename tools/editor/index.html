@@ -57,6 +57,9 @@
   #shared { color: #aab; font-size: 12px; }
   #shared:empty { display: none; }
   .badge.none { color: #889; }
+  .badge .holes { color: #ff8a7a; font-weight: bold; }
+  #holesNote { flex: 1; min-width: 120px; padding: 2px 4px; }
+  #holesNote[hidden] { display: none; }
   .badge.unsaved { color: #ffd77a; }
 </style>
 <script type="importmap">
@@ -73,6 +76,10 @@
     <button id="mapsBtn" title="all maps, with pictures (L)">Maps…</button>
     <span id="mapname"></span>
     <label title="this mesh is finished; saved with Ctrl+S (D)"><input type="checkbox" id="done"> Done (D)</label>
+  </div>
+  <div class="row">
+    <label title="this mesh has holes or missing 3D pieces to fix later; saved with Ctrl+S (O)"><input type="checkbox" id="holes"> Has holes / missing pieces (O)</label>
+    <input id="holesNote" type="text" maxlength="200" placeholder="where? (optional)" hidden>
   </div>
   <div class="row" id="shared"></div>
   <div class="row">
@@ -141,7 +148,7 @@
   <div id="mapsBar">
     <h2>Maps</h2>
     <input id="mapFilter" type="text" placeholder="Filter by name, e.g. bg003">
-    <select id="mapShow"><option value="all">all</option><option value="todo">not done</option><option value="done">done</option></select>
+    <select id="mapShow"><option value="all">all</option><option value="todo">not done</option><option value="done">done</option><option value="holes">holes / missing pieces</option></select>
     <span id="mapCount"></span>
     <button id="mapsClose">Close (Esc)</button>
   </div>

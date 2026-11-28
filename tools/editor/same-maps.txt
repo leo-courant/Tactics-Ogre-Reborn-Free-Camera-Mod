@@ -1,0 +1,29 @@
+# Maps that come as several meshes (ticket 24): each line is one map, naming one map file
+# per mesh. They share one edits file in mod/edits/, so a map is painted once; the editor
+# shows them on one card, and the file names each of their meshes on its own mesh line.
+# A new edits file is named after the line's first map file.
+#
+# Made from `tools/editor/meshes.py similar` (the share of triangles two meshes have in
+# common) and checked by eye on the Default View pictures on 2026-11-29. On a mesh with a
+# few cells changed, a painted tile it doesn't have is skipped there; paint those tiles
+# on that map file. Remove a line, or a name, to paint those meshes apart again.
+
+# The same floats bar the last bits (share 1.0), or a few cells changed (0.92 to 0.998)
+bg000_05_c0_t00 bg000_52_c0_t00 bg000_52_c1_t00
+bg000_06_c0_t00 bg000_53_c0_t00 bg300_53_c0_t00 bg300_53_c0_t20
+bg000_08_c0_t00 bg000_54_c0_t00 bg300_54_c0_t20
+bg000_09_c1_t00 bg000_56_c0_t00 bg300_56_c0_t00
+bg000_0C_c2_t00 bg301_0C_c0_t10
+bg000_50_c0_t00 bg300_50_c0_t00 bg300_50_c0_t20
+bg000_51_c0_t00 bg300_51_c0_t00
+bg009_99_c0_t00 bg011_99_c0_t00 bg019_99_c0_t00
+bg016_99_c0_t00 bg017_99_c0_t00
+bg213_01_c0_t00 bg213_03_c0_t00
+
+# Day and night of one map, or a later version, with more cells changed (0.84 to 0.87)
+bg000_01_c1_t00 bg000_55_c0_t00
+bg021_03_c0_t00 bg021_04_c3_t00
+bg021_05_c3_t00 bg021_06_c0_t00
+
+# Not listed: the flat cutscene strips (bg003_99, bg005_99, bg006_99, bg007_99, bg014_99)
+# match each other at 0.80 to 0.90 only because they are flat; their pictures differ.

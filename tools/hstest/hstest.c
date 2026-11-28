@@ -64,15 +64,14 @@ int main(int argc, char **argv)
     if (argc > 4 && strcmp(argv[4], "-")) {
         long esize;
         char *text = slurp(argv[4], &esize);
-        int mcount, bad;
-        uint32_t msum;
-        nedits = hs_parse_edits(text, &edits, &mcount, &msum, &bad);
+        int meshes, matched, bad;
+        nedits = hs_parse_edits(text, count, hs_mesh_sum(v, count), &edits, &meshes, &matched, &bad);
         if (nedits < 0) {
             fprintf(stderr, "%s:%d: not an edit\n", argv[4], bad);
             return 1;
         }
-        if (mcount && (mcount != count || msum != hs_mesh_sum(v, count)))
-            fprintf(stderr, "%s: edits for another mesh (%d %08x)\n", argv[4], mcount, msum);
+        if (meshes && !matched)
+            fprintf(stderr, "%s: edits for another mesh\n", argv[4]);
         free(text);
     }
     const char *shows_path = argc > 5 ? argv[5] : NULL;
