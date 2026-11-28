@@ -30,6 +30,7 @@
 #include "camera_mode.h"
 #include "cursor.h"
 #include "facing.h"
+#include "glow.h"
 #include "hook.h"
 #include "hidden_sides_hook.h"
 #include "kbm.h"
@@ -112,6 +113,7 @@ static void on_game_code_running(void *caller)
     placement_install(exe_base, exe_text);
     yaw_install(exe_base, exe_text);
     cursor_install(exe_base, exe_text);
+    glow_install(exe_base, exe_text);
     kbm_install(exe_base);
     if (pad_poll)
         camera_mode_install(exe_base, exe_text, pad_poll);

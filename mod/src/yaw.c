@@ -314,12 +314,20 @@ static float view_turn(const uint8_t *cam, float offset)
 #define EASE_SECONDS 0.3f
 
 static float last_view_turn;
+static float frame_to_eye[3];
+static int frame_to_eye_set;
 static float context = 0.0f; /* 0 = unturned camera in use, 1 = turned; eased */
 static float context_target = 0.0f;
 
 float yaw_offset_degrees(void)
 {
     return yaw.degrees;
+}
+
+int yaw_frame_to_eye(float out[3])
+{
+    memcpy(out, frame_to_eye, sizeof frame_to_eye);
+    return frame_to_eye_set;
 }
 
 float yaw_view_degrees(void)
@@ -411,6 +419,23 @@ static void frame_view_started(const uint8_t *cam)
         context = context - step < context_target ? context_target : context - step;
 
     last_view_turn = turn_for(cam);
+    { /* the direction toward the eye, as View build will see it (ticket 21) */
+        const float *eye = (const float *)(cam + CAM_EYE), *eye_off = (const float *)(cam + CAM_EYE_OFFSET);
+        const float *target = (const float *)(cam + CAM_TARGET), *target_off = (const float *)(cam + CAM_TARGET_OFFSET);
+        float d[3], n = 0.0f;
+        for (int i = 0; i < 3; i++) {
+            d[i] = eye[i] + eye_off[i] - target[i] - target_off[i];
+            n += d[i] * d[i];
+        }
+        float a = last_view_turn * (3.14159265358979f / 180.0f);
+        turn_vec(d, cosf(a), sinf(a));
+        if (n > 1e-6f) {
+            n = sqrtf(n);
+            for (int i = 0; i < 3; i++)
+                frame_to_eye[i] = d[i] / n;
+            frame_to_eye_set = 1;
+        }
+    }
     facing_update(last_view_turn);
     placement_view_turned(last_view_turn);
 }

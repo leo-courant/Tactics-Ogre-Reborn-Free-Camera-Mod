@@ -16,6 +16,11 @@ float yaw_offset_degrees(void);
  * Angle in a Bird's-eye View, 0 when the view comes from another camera. */
 float yaw_view_degrees(void);
 
+/* The frame's view as last built: the unit vector from the look-at target
+ * toward the eye, turned as the view was (ticket 21). Returns 0 before the
+ * first frame. */
+int yaw_frame_to_eye(float out[3]);
+
 /* Turning the Yaw Offset (ticket 08). The turn shows from the next frame. */
 
 /* Turns it by degrees at once (a Free Turn's step); stops any eased turn. */

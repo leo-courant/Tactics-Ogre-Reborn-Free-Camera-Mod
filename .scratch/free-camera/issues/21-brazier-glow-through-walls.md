@@ -6,7 +6,7 @@ Found in ticket 14 (2026-11-28). With the gate and banner gone from Almorica's c
 
 **Blocked by:** none
 
-**Status:** needs-info (2026-11-28): cause found (see Findings); the user picks the fix
+**Status:** done (2026-11-28), awaiting the user's review: option 1 chosen by the user and built
 
 ## What is known
 
@@ -54,3 +54,20 @@ Captures and dumps in `analysis/harness/t21-*` and `analysis/t21-*.txt` (gitigno
    - The halos and every other billboarded effect would then look right at any angle, not squashed.
    - This doesn't hide them behind walls by itself, so it's on top of 1, not instead.
 3. **Leave it** as a known limit in the readme.
+
+## Result (2026-11-28): option 1, effects the map hides fade out
+
+The user chose option 1 (hide a halo the map hides). Option 2 (effects face the turned camera) is left for later.
+
+- **`mod/src/glow.c`** redirects the effect renderer's quad call (`0x50c94f` → `0x4aa270`, found by pattern) and reads the world matrix global (`0xf34600`, through the `lea` at `0x50c6f7`).
+  - When the frame's view is turned, it casts a ray from the emitter (the world matrix's translation) toward the eye. `yaw_frame_to_eye` in `yaw.c` gives the direction.
+  - The ray is tested against the loaded map mesh and its Hidden Sides (`hidden_sides_ray_blocked` in `hidden_sides_hook.c`), counting only faces turned toward the eye, the ones the game draws.
+  - While blocked, the quad fades over 0.12 s (colour scaled; up to 16 emitters followed) and fades back the same way.
+  - With no turn, or an emitter at the origin, the call goes through untouched.
+- **In the game at Almorica** (captures `analysis/harness/t21c-*`, clip `t21-turns.mp4`). Each A/B is in the same frame, with the call pointed back at the game's helper in memory for the stock picture:
+  - At 180° and 270°, both halos showed through the castle back without the fix, and none show with it.
+  - At 90° and 0° the braziers are in view and keep their glow, the same as stock.
+  - Quarter turns through all four angles: no glow through the wall in any frame.
+- Saves unchanged; game folder stock again.
+- Preview: https://claude.ai/artifact/8E86U89EayqyyhfEnBQAiN
+- **Not checked:** spell effects (also drawn through this path: they now fade when the map hides their centre, which is the intended behaviour) and other maps with braziers.

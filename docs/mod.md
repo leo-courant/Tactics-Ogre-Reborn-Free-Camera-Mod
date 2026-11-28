@@ -59,6 +59,13 @@ Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 ver
 - **The key holds in the game** (checked at Almorica, 2026-11-28): the mesh the game loads is the file's, positions, normals and UVs byte for byte; only the colours differ, because the game animates them, and `hs_mesh_sum` reads positions only.
 - **Analysis:** with `TOR_ENV="TORFC_DUMP_MESHES=1"` on `tor.sh start`, each mesh built is also written next to the DLL as `tor-free-camera-mesh-COUNT-SUM.bin` (36-byte vertices), to compare with the map files offline. The log line of each mesh shows its key (`key 9810 cc27940e`).
 
+## Effects behind walls (ticket 21)
+
+- The game draws its effect quads (the braziers' halos at Almorica, spell glows) with no depth test, facing the Default View. In the Default View nothing ever stands between the camera and an effect, so it never mattered. Once the view is turned, a halo whose brazier is behind a wall showed through the wall.
+- `mod/src/glow.c` redirects the effect renderer's quad call. When the frame's view is turned, it casts a ray from the effect's emitter (the translation of the world matrix the renderer just recorded) toward the eye. The ray is tested against the loaded map mesh and its Hidden Sides, counting only faces turned toward the eye.
+- While the ray is blocked, the effect fades out over 0.12 s (its vertex colour scaled), and it fades back the same way. With no turn the call goes through untouched.
+- The quads still face the Default View, so an effect seen from a turned view looks squashed. Making them face the turned camera is a possible follow-up (ticket 21, option 2).
+
 ## Camera Mode (tickets 08 and 10)
 
 Defaults; every binding, speed and invert is in the settings file below.
@@ -105,4 +112,5 @@ How it works: the comments at the top of `mod/src/camera_mode.c` (controller, Aw
 | Window messages, pointer | `PeekMessageW`, `GetCursorPos` imports, by name | slots `0x65b790`, `0x65b6a0` | The game's main loop takes its keyboard and mouse messages with `PeekMessageW`; the mod turns those it takes into `WM_NULL`. In Camera Mode, `GetCursorPos` returns where the pointer was when it began (ticket 10). |
 | Pad read | `XInputGetState` import, found through the pad poll's `call` at `+0x44` | slot `0x65b9a0` | The only way the game reads the pad. The mod redirects the slot and filters the state for Camera Mode (ticket 08). |
 | Camera input | `CAMERA_INPUT_PATTERN` in `camera_mode.c` | `0x3a7cc0` (entry; 10 bytes move to a gateway) | The game's per-frame right-stick view step and zoom, run only while the player can move the camera. The mod counts its calls: that's Awaiting Input. Its `mov r14d,[input word]` at `+0x1c` gives the word whose zoom bits the mod sets for the wheel ([camera-code.md](camera-code.md#pad-input-and-awaiting-input)). |
+| Effect quads | `QUAD_CALL_PATTERN`, `WORLD_PATTERN` in `glow.c` | `0x50c94f` (the patched call at `+0x1c`), world matrix `lea` at `0x50c6f7` | The effect renderer's quad call (helper `0x4aa270`) and the world matrix global `0xf34600` it records per emitter. The mod skips or fades quads the map hides from a turned view (ticket 21). |
 | Map group draw | `GROUP_DRAW_PATTERN` in `hidden_sides_hook.c` | `0x37d6aa` (the patched call at `+0x2c`) | Records the vertex pointer and draw for each group of the map mesh. The mod draws the Hidden Sides after it ([hidden-sides-build.md](hidden-sides-build.md)). |
