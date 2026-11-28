@@ -6,7 +6,7 @@ Found in ticket 14 (2026-11-28). With the gate and banner gone from Almorica's c
 
 **Blocked by:** none
 
-**Status:** ready-for-agent (2026-11-28): the user picked it to run while they paint maps in the editor
+**Status:** needs-info (2026-11-28): cause found (see Findings); the user picks the fix
 
 ## What is known
 
@@ -23,3 +23,34 @@ Found in ticket 14 (2026-11-28). With the gate and banner gone from Almorica's c
 ## Note (2026-11-28)
 
 Not something the paint editor (ticket 19) can fix: the glow is drawn after the map, at the brazier, whatever texture the wall has.
+
+## Findings (2026-11-28, in the game at Almorica, 180°)
+
+Captures and dumps in `analysis/harness/t21-*` and `analysis/t21-*.txt` (gitignored).
+
+- **The draw.**
+  - A trace of the draw recorder (`0x1a0ce0`) for 4 s listed every caller.
+  - NOP-ing one call at a time showed the halo is the quad helper `0x4aa270` (call at `0x4aa3a4`, 2 draws a frame, one per brazier), called from the effect renderer at `0x50c94f`. With it off, the glow is gone and nothing else changes.
+  - Its neighbours: `0x39a4b7` and `0x39a586` draw the cursor, `0x2dae78` the backdrop.
+- **The quad is a stock-facing billboard.**
+  - At draw time the world matrix (global `0xf34600`, command `0x16`) is the billboard rotation from `0xf34440` times about 4.7, placed at each brazier: (2.5, 5.55, 10.5) and (2.5, 5.55, 4.5).
+  - `0xf34440` (and the effect camera `0xf34400`, written at `0x501405`) hold the **Default View's** axes, even at a Yaw Offset of 180°.
+  - So after a turn, the halo is a 6.6-unit card tilted through the scene, and it looks squashed.
+  - The global view matrix `0xce1af0` also read as the stock one while the map drew turned. The effect system seems to copy its camera from there, a path the mod's View build hook doesn't reach (ADR 0002). Not confirmed.
+- **No depth test in effect.**
+  - The halo shows as a whole disc, unclipped, although the card passes through the one-cell-thick wall (x 1 to 2) behind the braziers.
+  - The quad helper records command `0x13` with two flags from its material (`+0x28` bits 0 and 1, via the table `0x696e50`); the halo passes 1, 1. The renderer keeps them at `+0x980188`/`+0x980189` and builds a state from their inverse.
+  - Forcing 0, 0 changed nothing on screen. Either `0x13` isn't depth, or this pass has no depth to test.
+  - In stock play nothing is ever between the camera and a brazier, so it never shows.
+- **Side issue, filed as ticket 22:** a left-stick pan at 180° ran the camera off the map and left the battle camera's target at y ≈ 3·10⁷. `F` (Reset Camera) didn't recover it. Writing a sane target did.
+
+## Fix options
+
+1. **Hide a halo the map hides.** When the Yaw Offset isn't 0, hook the call at `0x50c94f`: take the brazier's position from the world matrix, cast a ray to the camera against the map mesh and its new faces (both of which the mod has), and skip the draw if it's blocked.
+   - A short fade avoids a pop at corners.
+   - Yaw 0 stays stock.
+   - It applies to every effect drawn through this path (spells too), which is arguably right.
+2. **Make effects face the turned camera.** Find where the effect camera (`0x501405`'s input) comes from, and hand it the turned view.
+   - The halos and every other billboarded effect would then look right at any angle, not squashed.
+   - This doesn't hide them behind walls by itself, so it's on top of 1, not instead.
+3. **Leave it** as a known limit in the readme.
