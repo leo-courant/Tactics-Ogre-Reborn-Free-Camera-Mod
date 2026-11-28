@@ -8,7 +8,16 @@ Before that (same day, during ticket 14) the user asked: "would it be better to 
 
 **Blocked by:** none
 
-**Status:** needs-triage (design questions below)
+**Status:** ready-for-agent (2026-11-28): the user answered the main design questions (see Decisions)
+
+## Decisions (user, 2026-11-28)
+
+- **Palette: any atlas patch.** Eyedropper any visible face, or pick from the map's whole texture sheet, tops included (grass, water, stone). Saved as coordinates into the game's own texture, never pixels.
+- **Brush: tile brush plus fill.** Click or drag paints one tile (one cell by one height step); fill paints a whole wall or the rest of a face.
+- **Runs as a local web page.** A small local script reads the game files and serves a browser page (three.js). Game textures never leave the machine.
+- **Variants share edits when their meshes match.** Paint once; a variant with an identical mesh gets the same edits, one that differs gets its own.
+
+Still open: geometry edits (later, if ever) and a brightness control.
 
 ## Constraints
 
@@ -22,7 +31,7 @@ Before that (same day, during ticket 14) the user asked: "would it be better to 
 - `tools/mapfile/bgmap.py dump` (mesh), `tools/hstest/atlas.py` (atlas, BC7 via Pillow), `tools/hstest/render.c` (software renderer with the game's culling, PICK of triangle and UV).
 - The generator's pieces are one cell by one height step on grid maps: a natural unit for a brush.
 
-## Design questions (for the user)
+## Design questions (answered above unless noted)
 
 - **Brush unit:** one tile (one cell by one height step) per click, with drag to paint a stretch? Plus fill a whole wall?
 - **Palette:** only the stock side tiles of the same map (pick one with an eyedropper from any visible face), or any patch of the atlas (tops too: grass, water)?
