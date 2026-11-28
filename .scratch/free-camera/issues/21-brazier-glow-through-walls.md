@@ -6,7 +6,7 @@ Found in ticket 14 (2026-11-28). With the gate and banner gone from Almorica's c
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** ready-for-agent (2026-11-28): the user picked it to run while they paint maps in the editor
 
 ## What is known
 

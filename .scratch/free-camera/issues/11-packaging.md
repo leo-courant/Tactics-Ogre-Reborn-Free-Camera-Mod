@@ -4,7 +4,7 @@
 
 **Blocked by:** 09, 10
 
-**Status:** done (2026-11-28), awaiting review
+**Status:** done (2026-11-28), accepted by the user (2026-11-28)
 
 - [x] The zip contains the mod DLL, the default settings file, a readme and a licence, and nothing from the game
 - [x] Install and uninstall instructions are written for Proton/Steam Deck and Windows

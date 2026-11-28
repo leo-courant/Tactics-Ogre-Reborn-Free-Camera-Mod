@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** done (2026-11-27), pending the user's OK on the save-slot change below
+**Status:** done (2026-11-27), accepted by the user (2026-11-28), save-slot change included
 
 - [x] The game launches from the agent's shell and can be quit from it, without leaving stray processes
 - [x] A screenshot of the running game can be taken and viewed by the agent
