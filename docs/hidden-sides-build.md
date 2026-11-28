@@ -52,6 +52,8 @@ It reads only the map mesh: a triangle list of 36-byte vertices. It doesn't use 
    - The blend is redone every frame, so the game's colour animation (`BgColorMimeAnime`) carries over; the levelling factor is fixed at build.
 10. **Winding.** New triangles are wound like the map's own side faces, with their normal pointing −a. Back-face culling therefore hides them from the stock camera, and Yaw 0 draws exactly what the stock game draws.
 
+11. **The user's edits (ticket 19).** `hs_build_edited` applies a map's painted tiles (`mod/edits/`, format in [tools/editor/README.md](../tools/editor/README.md)) after step 8 and before the light levelling: each edited tile is cut again along the tile it should show, a side or top of the map, or a rectangle of the atlas. Without edits the output is unchanged byte for byte.
+
 The output is sorted by source vertex, so each group of the mesh draws the new faces whose texture it holds as one contiguous run.
 
 ### Numbers
@@ -64,7 +66,7 @@ The output is sorted by source vertex, so each group of the mesh draws the new f
 
 Ticket 14 (castle backs, offline): Almorica 223 one-off front tiles replaced by plain masonry, build 9.6 ms; Golyat 1 (a low cobblestone step), its houses unchanged. All 398 files: 1,540 of 3,510 one-off tiles replaced, on 144 maps; the other 1,970 sit on fronts with no plain masonry near and keep their mirror. In the game, Almorica builds in 8.2 ms.
 
-In the game (ticket 16): Golyat 3.2 ms (384 pieces, 240 re-sourced; the loaded mesh differs slightly from the file), Almorica 6.2 ms; ticket 13's build took 2.9 and 5.3 ms there. It runs once per map.
+In the game (ticket 16): Golyat 3.2 ms (384 pieces, 240 re-sourced), Almorica 6.2 ms; ticket 13's build took 2.9 and 5.3 ms there. It runs once per map.
 
 ## The hook
 
@@ -88,6 +90,8 @@ Story-scene maps go through the same path and get Hidden Sides too.
     - Untextured by default; new faces are tinted magenta with `tint`. With `cat` and new faces from an `HS_DEBUG` build of hstest, each piece is coloured by how it got its tile (grey kept, blue re-sourced, brown earth, green a castle's plain masonry in place of a one-off tile). `PICK=X,Y` prints which triangle and UV a pixel shows.
     - Given the map's atlas (`tools/hstest/atlas.py MAP.dat OUT.rgba`, which needs Pillow), it textures every face, lit by its vertex colours. Optional arguments zoom in on a map point. The light is a guess (texel × colour / 128), so judge brightness in the game.
   - Dumps and renders stay in `analysis/hstest/` (gitignored).
+  - Build offline tools for baseline x86-64 (`-mcpu=baseline`), as the DLL is. A native build uses this CPU's FMA, which rounds a few clips differently: offline counts then differ slightly from the game's log (387 pieces at Golyat against 384). That was once read as the game loading a different mesh; it doesn't. The game's mesh is the file's, positions, normals and UVs byte for byte; only the colours differ, because the game animates them (checked at Almorica, ticket 19).
+  - **The editor** (ticket 19): `tools/editor/run.sh`, then open `http://127.0.0.1:8765/`. It shows any map with its Hidden Sides in 3D, textured and turnable, with the game's culling, and it is the way to look at maps and paint them from now on ([tools/editor/README.md](../tools/editor/README.md)). It runs the same generator through `tools/hstest`; its decoded data is cached in `analysis/editor/` (gitignored).
 - **In the game:**
   - `tools/memscan/hs.py off|on|t16|t13|farlight` sets an analysis switch in the running mod. It finds the switch from the address in the mod log. `t16` brings back ticket 16's castle backs, `t13` ticket 13's textures and light, and `farlight` only its light. Before/after captures can then come from one session and one camera. Changing textures rebuilds the map's faces (a few ms).
   - `tools/memscan/turn.py look X Z` frames a map before turning.

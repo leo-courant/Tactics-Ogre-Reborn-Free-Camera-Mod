@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Hidden Sides editor, local server (ticket 19).
+
+Reads the user's own battle maps from the game folder, runs the mod's Hidden Sides
+generator on them (tools/hstest, the same C as the mod) and serves a three.js page
+that shows a map with its new faces. Start it with tools/editor/run.sh.
+
+Game data stays on this machine: the server listens on 127.0.0.1 only, and the
+decoded meshes and atlases it caches go to analysis/editor/cache/ (gitignored).
+
+  serve.py [--port N] [--bg DIR] [--open]   (--open: open the page in the browser)
+
+The user's edits (ticket 19) are the one thing written into the repo: one text
+file per mesh in mod/edits/, coordinates only (tools/editor/README.md). Variants of
+a map with the same mesh share that file (tools/editor/meshes.py); it is found by
+its mesh line, and a new one is named after the first map file of the mesh.
+
+Endpoints (NAME is a map file name without .dat, e.g. bg003_01_c0_t00):
+  GET  /                          the editor page
+  GET  /api/maps                  the map files, their mesh, the files sharing it, and what its
+                                  edits file holds (painted tiles, done), as JSON
+  GET  /api/map/NAME/thumb.png    a picture of the map in the Default View (tools/hstest/render.c)
+  GET  /api/map/NAME/info         header, grid and mesh key, as JSON
+  GET  /api/map/NAME/mesh.bin     the map's vertex block (36-byte vertices)
+  GET  /api/map/NAME/atlas.png    the map's colour atlas
+  GET  /api/map/NAME/edits        the map's edits file, as JSON: its name, text ('' if none),
+                                  the variants sharing it, and why it can't be saved (if so)
+  PUT  /api/map/NAME/edits        save them (a file with no edit lines and no done mark is removed)
+  POST /api/map/NAME/preview      run the generator with the edits in the body (?mode=on|t16|t13|farlight;
+                                  edits apply in "on" only): JSON with the stats, the new vertices
+                                  (base64, same layout) and, per new triangle, the tile it shows
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'mapfile'))
+from bgmap import BgMap  # noqa: E402
+
+sys.path.insert(0, HERE)
+import meshes  # noqa: E402
+from meshes import mesh_sum  # noqa: E402
+
+CACHE = os.path.join(ROOT, 'analysis', 'editor', 'cache')
+EDITS = os.path.join(ROOT, 'mod', 'edits')
+HSTEST = os.path.join(ROOT, 'analysis', 'editor', 'hstest')
+RENDER = os.path.join(ROOT, 'analysis', 'editor', 'render')
+DEFAULT_BG = os.path.expanduser('~/.local/share/Steam/steamapps/common/Tactics Ogre Reborn/Data/bg')
+MODES = ('on', 't16', 't13', 'farlight')  # tools/hstest's modes
+NAME_RE = re.compile(r'^[A-Za-z0-9_]+$')
+STATIC = {'/': ('index.html', 'text/html; charset=utf-8'),
+          '/editor.js': ('editor.js', 'text/javascript; charset=utf-8')}
+
+locks = {}  # one per map, so maps decode in parallel
+locks_lock = threading.Lock()
+
+
+def lock_for(name):
+    with locks_lock:
+        return locks.setdefault(name, threading.Lock())
+
+
+def atlas_png(m, out):
+    """The first btx of the map's texture section: BC7, decoded by Pillow (tools/hstest/atlas.py)."""
+    import struct
+    from PIL import Image
+    b, c = m.b, m.sections['C']
+    i = b.find(b'btx', c, c + 0x10000)
+    if i < 0:
+        raise ValueError('no btx in the texture section')
+    w, h = struct.unpack_from('<HH', b, i + 8)
+    if b[i + 0x10] != 13:
+        raise ValueError(f'atlas format {b[i + 0x10]}, only 13 (BC7) is known')
+    Image.frombytes('RGBA', (w, h), b[i + 0x60:i + 0x60 + w * h], 'bcn', 7).save(out)
+
+
+class Maps:
+    def __init__(self, bg):
+        self.bg = bg
+        self.keys = meshes.survey(bg)  # name -> mesh key and geometry hash
+        self.groups = meshes.groups_of(self.keys)  # key -> the map files with that mesh
+        self.clashes = meshes.clashes(self.keys, self.groups)
+        for line in meshes.problems(self.keys, self.groups, meshes.edit_files(EDITS)):
+            print('warning:', line, flush=True)
+
+    def list(self):
+        files = meshes.edit_files(EDITS)
+        by_key = meshes.files_by_key(files)
+        out = []
+        for name, k in sorted(self.keys.items()):
+            fs = by_key.get(k['key'], [])
+            e = files[fs[0]] if fs else {'edits': 0, 'done': False}
+            out.append({'name': name, 'key': k['key'], 'variants': self.groups[k['key']],
+                        'file': fs[0] if fs else None, 'edits': e['edits'], 'done': e['done']})
+        return out
+
+    def edits(self, name):
+        """The map's edits file (found by its mesh line), and why it can't be saved, if so."""
+        key = self.keys[name]['key']
+        fs = meshes.files_by_key(meshes.edit_files(EDITS)).get(key, [])
+        variants = self.groups[key]
+        refuse = ''
+        if key in self.clashes:
+            refuse = (f'mesh key {key} is shared by different meshes ({" ".join(self.clashes[key])}): '
+                      'the mod could not tell them apart, so painting is off (tools/editor/meshes.py)')
+        elif len(fs) > 1:
+            refuse = (f'mesh {key} has {len(fs)} edits files in mod/edits ({" ".join(fs)}); '
+                      'the mod would take whichever it finds first. Merge them into one, then reload')
+        file = fs[0] if fs else variants[0] + '.txt'
+        p = os.path.join(EDITS, file)
+        text = open(p, encoding='utf-8').read() if fs else ''
+        return {'file': file, 'exists': bool(fs), 'text': text, 'key': key, 'variants': variants, 'refuse': refuse}
+
+    def save_edits(self, name, text):
+        e = self.edits(name)
+        if e['refuse']:
+            raise ValueError(e['refuse'])
+        key, n, done, bad = meshes.read_edits(text)
+        if key != e['key']:
+            raise ValueError(f'the text names mesh {key}, but {name} has mesh {e["key"]}')
+        self.preview(name, 'on', text)  # the generator's own parser refuses a malformed file
+        if bad:
+            raise ValueError(f'line {bad} is not an edit')
+        p = os.path.join(EDITS, e['file'])
+        if n or done:
+            os.makedirs(EDITS, exist_ok=True)
+            with open(p + '.tmp', 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.replace(p + '.tmp', p)
+        elif os.path.exists(p):
+            os.remove(p)
+        return e['file']
+
+    def thumb(self, name):
+        """The map in the Default View, without Hidden Sides (Yaw 0 hides them anyway)."""
+        self.prepare(name)
+        out = self.path(name, '.thumb.png')
+        with lock_for(name):
+            if not os.path.exists(out):
+                from PIL import Image
+                with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+                    rgba, ppm = os.path.join(tmp, 'a.rgba'), os.path.join(tmp, 'r.ppm')
+                    with open(rgba, 'wb') as f:
+                        f.write(Image.open(self.path(name, '.png')).convert('RGBA').tobytes())
+                    subprocess.run([RENDER, self.path(name, '.bin'), '-', '0', ppm, rgba], check=True,
+                                   capture_output=True)
+                    Image.open(ppm).resize((320, 180), Image.LANCZOS).save(out + '.tmp', 'PNG')
+                    os.replace(out + '.tmp', out)
+        return out
+
+    def path(self, name, ext):
+        return os.path.join(CACHE, name + ext)
+
+    def prepare(self, name):
+        """Decode the map once; later calls read the cache."""
+        src = os.path.join(self.bg, name + '.dat')
+        if not os.path.exists(src):
+            raise FileNotFoundError(name)
+        info_p, mesh_p = self.path(name, '.json'), self.path(name, '.bin')
+        with lock_for(name):
+            if not os.path.exists(info_p) or os.path.getmtime(info_p) < os.path.getmtime(src):
+                m = BgMap(src)
+                with open(mesh_p, 'wb') as f:
+                    f.write(m.raw_vertices)
+                atlas_png(m, self.path(name, '.png'))
+                info = {'name': name, 'mapname': m.mapname, 'width': m.width, 'depth': m.depth,
+                        'maxh': m.maxh, 'vertices': len(m.verts),
+                        'sum': '%08x' % mesh_sum(m.raw_vertices, len(m.verts))}
+                with open(info_p, 'w') as f:
+                    json.dump(info, f)
+        return json.load(open(info_p))
+
+    def preview(self, name, mode, edits):
+        """The generator's new faces with these edits on top, through tools/hstest."""
+        self.prepare(name)
+        with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+            new_p, shows_p, edits_p = (os.path.join(tmp, f) for f in ('new.bin', 'shows.txt', 'edits.txt'))
+            with open(edits_p, 'w') as f:
+                f.write(edits if mode == 'on' else '')
+            r = subprocess.run([HSTEST, self.path(name, '.bin'), new_p, mode, edits_p, shows_p],
+                               capture_output=True, text=True)
+            if r.returncode:
+                raise ValueError('hstest: ' + (r.stderr or r.stdout).strip())
+            return {'mode': mode, 'stats': r.stdout.split(' ', 1)[1].strip(), 'warning': r.stderr.strip(),
+                    'new': base64.b64encode(open(new_p, 'rb').read()).decode(),
+                    'shows': open(shows_p).read()}
+
+
+
+def zig_path():
+    return os.environ.get('ZIG', os.path.expanduser('~/.local/opt/zig-x86_64-linux-0.17.1/zig'))
+
+
+def build_tools():
+    """Compile the generator and the offline renderer natively (no sanitisers, for speed)
+    when their sources change."""
+    zig = zig_path()
+    h = os.path.join(ROOT, 'mod', 'src', 'hidden_sides.h')
+    src = os.path.join(ROOT, 'tools', 'hstest', 'render.c')
+    if not os.path.exists(RENDER) or os.path.getmtime(RENDER) < max(os.path.getmtime(src), os.path.getmtime(h)):
+        print('building', RENDER, flush=True)
+        subprocess.run([zig, 'cc', '-O2', '-std=gnu11', '-o', RENDER, src, '-lm'], check=True)
+    build_hstest(zig)
+
+
+def build_hstest(zig):
+    srcs = [os.path.join(ROOT, 'tools', 'hstest', 'hstest.c'),
+            os.path.join(ROOT, 'mod', 'src', 'hidden_sides.c'),
+            os.path.join(ROOT, 'mod', 'src', 'hidden_sides.h')]
+    if os.path.exists(HSTEST) and os.path.getmtime(HSTEST) >= max(map(os.path.getmtime, srcs)):
+        return
+    # baseline x86-64, as the DLL is built: this CPU's FMA would round a few clips differently
+    cmd = [zig, 'cc', '-O2', '-mcpu=baseline', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-o', HSTEST] + srcs[:2] + ['-lm']
+    os.makedirs(os.path.dirname(HSTEST), exist_ok=True)
+    print('building', HSTEST, flush=True)
+    subprocess.run(cmd, check=True)
+
+
+def handler(maps):
+    class H(BaseHTTPRequestHandler):
+        def route(self, path):
+            parts = path.split('/')
+            if len(parts) == 5 and parts[:3] == ['', 'api', 'map'] and NAME_RE.match(parts[3]):
+                return parts[3], parts[4]
+            return None, None
+
+        def body(self):
+            n = int(self.headers.get('Content-Length', 0))
+            if n > 4 << 20:
+                raise ValueError('too large')
+            return self.rfile.read(n).decode('utf-8')
+
+        def do_POST(self):  # noqa: N802
+            u = urlparse(self.path)
+            name, what = self.route(u.path)
+            mode = parse_qs(u.query).get('mode', ['on'])[0]
+            if not name or what != 'preview' or mode not in MODES:
+                return self.send(404, b'not found', 'text/plain')
+            try:
+                out = maps.preview(name, mode, self.body())
+                return self.send(200, json.dumps(out).encode(), 'application/json')
+            except Exception as e:  # noqa: BLE001
+                return self.send(400, f'{type(e).__name__}: {e}'.encode(), 'text/plain')
+
+        def do_PUT(self):  # noqa: N802
+            name, what = self.route(urlparse(self.path).path)
+            if not name or what != 'edits':
+                return self.send(404, b'not found', 'text/plain')
+            try:
+                if name not in maps.keys:
+                    return self.send(404, b'not found', 'text/plain')
+                return self.send(200, maps.save_edits(name, self.body()).encode(), 'text/plain')
+            except Exception as e:  # noqa: BLE001
+                return self.send(400, f'{type(e).__name__}: {e}'.encode(), 'text/plain')
+
+        def log_message(self, fmt, *args):
+            if not self.path.startswith('/api/map/') or '/info' in self.path or args[1:2] != ('200',):
+                sys.stderr.write('%s\n' % (fmt % args))
+
+        def send(self, code, body, ctype):
+            self.send_response(code)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def file(self, path, ctype):
+            with open(path, 'rb') as f:
+                self.send(200, f.read(), ctype)
+
+        def do_GET(self):  # noqa: N802
+            u = urlparse(self.path)
+            try:
+                if u.path in STATIC:
+                    fn, ctype = STATIC[u.path]
+                    return self.file(os.path.join(HERE, fn), ctype)
+                if u.path == '/api/maps':
+                    return self.send(200, json.dumps(maps.list()).encode(), 'application/json')
+                name, what = self.route(u.path)
+                if name:
+                    info = maps.prepare(name)
+                    if what == 'info':
+                        return self.send(200, json.dumps(info).encode(), 'application/json')
+                    if what == 'mesh.bin':
+                        return self.file(maps.path(name, '.bin'), 'application/octet-stream')
+                    if what == 'atlas.png':
+                        return self.file(maps.path(name, '.png'), 'image/png')
+                    if what == 'thumb.png':
+                        return self.file(maps.thumb(name), 'image/png')
+                    if what == 'edits':
+                        return self.send(200, json.dumps(maps.edits(name)).encode(), 'application/json')
+                return self.send(404, b'not found', 'text/plain')
+            except FileNotFoundError as e:
+                return self.send(404, str(e).encode(), 'text/plain')
+            except Exception as e:  # noqa: BLE001
+                return self.send(500, f'{type(e).__name__}: {e}'.encode(), 'text/plain')
+    return H
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--bg', default=DEFAULT_BG, help='the game\'s Data/bg folder')
+    ap.add_argument('--open', action='store_true', help='open the page in the browser')
+    a = ap.parse_args()
+    os.makedirs(CACHE, exist_ok=True)
+    build_tools()
+    srv = ThreadingHTTPServer(('127.0.0.1', a.port), handler(Maps(a.bg)))
+    url = f'http://127.0.0.1:{a.port}/'
+    print(f'Hidden Sides editor: {url}  (Ctrl+C stops it)', flush=True)
+    if a.open:
+        import webbrowser
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+    srv.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

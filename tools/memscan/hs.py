@@ -3,12 +3,14 @@
 
 Analysis tool only, for before/after captures in one session; players have no
 such switch. Runs on the HOST (it opens /proc/PID/mem): from the VS Code Flatpak,
-    flatpak-spawn --host python3 tools/memscan/hs.py on|off|t16|t13|farlight|show
+    flatpak-spawn --host python3 tools/memscan/hs.py on|off|t16|t13|farlight|noedits|show
 
   on        as the mod ships them
   t16       ticket 16's castle backs: the whole front mirrored, gate and all
   t13       ticket 13's textures (each piece copies its far side) and light
   farlight  ticket 16's textures, lit as their far side is (ticket 13's light)
+  noedits   today's generator without the user's painted tiles (ticket 19); switching
+            back to on reads the edits folder again
 
 The switch's address is in the mod's log (tor-free-camera.log in the game folder),
 on the "hidden sides: ... hooked" line.
@@ -35,7 +37,7 @@ def find_game():
 
 
 def main():
-    modes = {'off': 0, 'on': 1, 't16': 1 | 8, 't13': 1 | 2 | 4, 'farlight': 1 | 4}
+    modes = {'off': 0, 'on': 1, 't16': 1 | 8, 't13': 1 | 2 | 4, 'farlight': 1 | 4, 'noedits': 1 | 16}
     if len(sys.argv) != 2 or sys.argv[1] not in list(modes) + ['show']:
         sys.exit(__doc__)
     log = open(os.path.join(GAME, 'tor-free-camera.log'), encoding='utf-8', errors='replace').read()

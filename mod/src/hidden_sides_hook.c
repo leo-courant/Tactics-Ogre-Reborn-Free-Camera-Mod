@@ -19,6 +19,7 @@
  * at a jump placed next to the exe, which goes on to the stub in this DLL.
  */
 
+#include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 
@@ -63,6 +64,7 @@ void hs_draw_stub(void);
 #define HS_T13_TEXTURES 2
 #define HS_FAR_LIGHT 4
 #define HS_T16_STRUCTURES 8
+#define HS_NO_EDITS 16 /* ticket 19: the generator alone, without the user's painted tiles */
 static volatile struct {
     char marker[16];
     uint32_t on;
@@ -75,7 +77,7 @@ typedef struct {
     int count;
     uint32_t sum;
     ULONGLONG last_used;
-    int flags; /* hs_build flags it was built with */
+    int flags; /* hs_build flags it was built with, and EDITS_ON if the user's edits were applied */
     int built;
     hs_faces faces;
 } mesh_entry;
@@ -85,21 +87,94 @@ typedef struct {
 static mesh_entry meshes[MAX_MESHES];
 static mesh_entry *current;
 
-static uint32_t mesh_sum(const hs_vertex *v, int count)
+/* Analysis (ticket 19): with TORFC_DUMP_MESHES set in the game's environment,
+ * each mesh built is written next to the DLL as tor-free-camera-mesh-COUNT-SUM.bin
+ * (the vertex block, 36 bytes a vertex), to compare with the map files offline. */
+static void dump_mesh(const hs_vertex *mesh, int count, uint32_t sum)
 {
-    uint32_t h = 2166136261u;
-    int step = count / 64 + 1;
-    for (int i = 0; i < count; i += step) {
-        const uint8_t *p = (const uint8_t *)v[i].pos;
-        for (int k = 0; k < 12; k++)
-            h = (h ^ p[k]) * 16777619u;
-    }
-    return h;
+    wchar_t name[64], path[MAX_PATH];
+    if (!GetEnvironmentVariableW(L"TORFC_DUMP_MESHES", NULL, 0))
+        return;
+    wsprintfW(name, L"tor-free-camera-mesh-%d-%08x.bin", count, sum);
+    if (!mod_file_path(name, path, MAX_PATH))
+        return;
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    DWORD wrote;
+    WriteFile(h, mesh, (DWORD)count * (DWORD)sizeof *mesh, &wrote, NULL);
+    CloseHandle(h);
+}
+
+/* The user's painted tiles (ticket 19): tor-free-camera-edits\*.txt next to the
+ * DLL, one file per map, made with tools/editor. Each names the mesh it was
+ * painted on (vertex count and hs_mesh_sum), which is how a loaded mesh finds
+ * its file. The folder is read again whenever a mesh is built (once per map),
+ * so a changed file takes effect at the next map, or on switching hs.py modes. */
+#define EDITS_ON 0x100
+#define EDITS_DIR L"tor-free-camera-edits"
+
+static char *read_text(const wchar_t *path)
+{
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return NULL;
+    LARGE_INTEGER size;
+    char *text = NULL;
+    DWORD got;
+    if (GetFileSizeEx(h, &size) && size.QuadPart < (16 << 20) && (text = malloc((size_t)size.QuadPart + 1)) &&
+        ReadFile(h, text, (DWORD)size.QuadPart, &got, NULL) && got == (DWORD)size.QuadPart)
+        text[got] = 0;
+    else
+        free(text), text = NULL;
+    CloseHandle(h);
+    return text;
+}
+
+/* The edits painted on this mesh, or NULL (*n = 0). Free the result. */
+static hs_edit *find_edits(int count, uint32_t sum, int *n, wchar_t *file, int file_size)
+{
+    wchar_t pattern[MAX_PATH], path[MAX_PATH];
+    *n = 0;
+    file[0] = 0;
+    if (!mod_file_path(EDITS_DIR L"\\*.txt", pattern, MAX_PATH))
+        return NULL;
+    WIN32_FIND_DATAW fd;
+    HANDLE find = FindFirstFileW(pattern, &fd);
+    if (find == INVALID_HANDLE_VALUE)
+        return NULL;
+    hs_edit *found = NULL;
+    do {
+        if (lstrlenW(fd.cFileName) > 100 || !mod_file_path(EDITS_DIR L"\\", path, MAX_PATH - 104))
+            continue;
+        lstrcatW(path, fd.cFileName);
+        char *text = read_text(path);
+        if (!text)
+            continue;
+        hs_edit *e;
+        int mcount, bad;
+        uint32_t msum;
+        int ne = hs_parse_edits(text, &e, &mcount, &msum, &bad);
+        free(text);
+        if (ne < 0) {
+            if (bad)
+                log_line("hidden sides: %ls line %d is not an edit; file skipped", fd.cFileName, bad);
+            continue;
+        }
+        if (mcount == count && msum == sum && !found) {
+            found = e, *n = ne;
+            lstrcpynW(file, fd.cFileName, file_size);
+        } else {
+            free(e);
+        }
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+    return found;
 }
 
 static mesh_entry *find_or_build(const hs_vertex *mesh, int count, int flags)
 {
-    uint32_t sum = mesh_sum(mesh, count);
+    uint32_t sum = hs_mesh_sum(mesh, count);
     ULONGLONG now = GetTickCount64();
     for (int i = 0; i < MAX_MESHES; i++)
         if (meshes[i].mesh == mesh && meshes[i].count == count && meshes[i].sum == sum && meshes[i].flags == flags) {
@@ -120,7 +195,11 @@ static mesh_entry *find_or_build(const hs_vertex *mesh, int count, int flags)
     LARGE_INTEGER f, t0, t1;
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&t0);
-    int rc = hs_build(mesh, count, flags, &slot->faces);
+    int nedits = 0;
+    wchar_t file[104];
+    hs_edit *edits = flags & EDITS_ON ? find_edits(count, sum, &nedits, file, 104) : NULL;
+    int rc = hs_build_edited(mesh, count, flags & ~EDITS_ON, edits, nedits, &slot->faces);
+    free(edits);
     QueryPerformanceCounter(&t1);
     double ms = 1000.0 * (double)(t1.QuadPart - t0.QuadPart) / (double)f.QuadPart;
     const hs_stats *st = &slot->faces.stats;
@@ -129,11 +208,15 @@ static mesh_entry *find_or_build(const hs_vertex *mesh, int count, int flags)
         return slot; /* built = 0: draws nothing, and isn't retried for this mesh */
     }
     slot->built = 1;
-    log_line("hidden sides: mesh %p (%d vertices, flags %d): %d new vertices, %d pieces (%d borrowed a "
+    dump_mesh(mesh, count, sum);
+    log_line("hidden sides: mesh %p (%d vertices, key %d %08x, flags %d): %d new vertices, %d pieces (%d borrowed a "
              "neighbour's texture, %d dropped with no face behind them, %d of %d far-side tiles replaced: "
              "%d painted for other edges, %d a castle front's one-off tiles), %.1f ms",
-             (void *)mesh, count, flags, slot->faces.count, st->pieces, st->fallback, st->no_source - st->fallback,
+             (void *)mesh, count, count, sum, flags, slot->faces.count, st->pieces, st->fallback, st->no_source - st->fallback,
              st->resourced, st->misfit + st->feature, st->misfit, st->feature, ms);
+    if (nedits)
+        log_line("hidden sides: %ls: %d painted tiles applied, %d found no new face", file, slot->faces.edited,
+                 slot->faces.missed);
     return slot;
 }
 
@@ -155,6 +238,8 @@ void hs_draw_hook(void *cmd, int topology, int count)
     if (first == 0) { /* the mesh's first group: once a frame */
         uint32_t mode = hs_switch.on;
         int flags = mode & HS_T13_TEXTURES ? 0 : HS_MATCH_EDGES | (mode & HS_T16_STRUCTURES ? 0 : HS_PLAIN_CASTLE);
+        if (flags == (HS_MATCH_EDGES | HS_PLAIN_CASTLE) && !(mode & HS_NO_EDITS))
+            flags |= EDITS_ON; /* the user's edits are painted on today's generator only */
         current = find_or_build(mesh, (int)hdr[1], flags);
         if (current && current->built)
             hs_update_colours(mesh, &current->faces, !(mode & HS_FAR_LIGHT));

@@ -19,6 +19,8 @@
 # Runtime files (logs, session env, screenshots) go to analysis/harness/ (gitignored).
 # Extra env for the game (e.g. WINEDLLOVERRIDES for the mod) can be passed with
 # TOR_ENV="NAME=value NAME2=value" on start.
+# The game is muted: start points its audio at a silent null sink ("tor_mute"),
+# made then and removed by stop. TOR_SOUND=1 on start plays it as usual.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 RUN="$ROOT/analysis/harness"
@@ -51,6 +53,12 @@ start)
   systemctl --user stop "$PAD_UNIT" 2>/dev/null || true
   systemctl --user reset-failed "$PAD_UNIT" 2>/dev/null || true
   rm -f "$RUN/pad.fifo" "$RUN/pad.fifo.ack"
+  MUTE=""
+  if [ -z "${TOR_SOUND:-}" ]; then
+    pactl list short sinks | grep -q '\btor_mute\b' || \
+      pactl load-module module-null-sink sink_name=tor_mute sink_properties=device.description=TOR-muted > "$RUN/mute.module"
+    MUTE="export PULSE_SINK=tor_mute"
+  fi
   systemd-run --user --unit="$PAD_UNIT" --collect -p TimeoutStopSec=5 \
     sh -c "exec python3 '$ROOT/tools/harness/vpad.py' serve '$RUN/pad.fifo' > '$RUN/vpad.log' 2>&1"
   i=0; while [ ! -p "$RUN/pad.fifo" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
@@ -68,6 +76,7 @@ export STEAM_COMPAT_INSTALL_PATH="$GAME"
 export STEAM_COMPAT_TOOL_PATHS="$PROTON_DIR:$SLR_DIR"
 export PROTON_LOG=1 PROTON_LOG_DIR="$RUN"
 ${TOR_ENV:+export $TOR_ENV}
+$MUTE
 cd "$GAME"
 exec "$SLR_DIR/_v2-entry-point" --verb=waitforexitandrun -- \
   "$PROTON_DIR/proton" waitforexitandrun "$GAME/Tactics Ogre Reborn.exe"
@@ -84,6 +93,7 @@ EOF
   cat "$RUN/session.env"
   i=0; while [ -z "$(game_pids)" ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done
   [ -n "$(game_pids)" ] && echo "game started" || { echo "game exe not seen after 60 s" >&2; exit 1; }
+  [ -n "$MUTE" ] && echo "audio: muted (sink tor_mute)"
   ;;
 shot)
   session
@@ -126,6 +136,8 @@ stop)
     systemctl --user reset-failed "$u" 2>/dev/null || true
   done
   rm -f "$RUN/session.env" "$RUN/pad.fifo" "$RUN/pad.fifo.ack"
+  if [ -s "$RUN/mute.module" ]; then pactl unload-module "$(cat "$RUN/mute.module")" 2>/dev/null || true; fi
+  rm -f "$RUN/mute.module"
   left=$(pgrep -af 'Tactics Ogre Reborn.exe|gamescope --backend headless' || true)
   [ -z "$left" ] && echo "stopped, nothing left" || { echo "still running:"; echo "$left"; }
   ;;

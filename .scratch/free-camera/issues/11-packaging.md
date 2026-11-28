@@ -31,3 +31,9 @@
 ## Note (2026-11-28)
 
 Ticket 19's painted edits will ship with the mod (slice 5): the zip's contents and `tools/package.sh` checks change then. The edits are coordinates only, so "nothing from the game" still holds.
+
+Done in ticket 19 slice 5 (2026-11-28):
+- The zip gains the folder `tor-free-camera-edits/` with `mod/edits/*.txt` (Windows line endings).
+- `package.sh` runs `tools/editor/meshes.py check` first, and its path check now looks inside the folder too.
+- The readme's install and uninstall steps name the folder.
+- Packaging now needs the game installed: the check reads the map files.

@@ -18,7 +18,9 @@ INSTALL
 1. In Steam, right-click Tactics Ogre: Reborn > Manage > Browse local files.
    This opens the game folder, which holds "Tactics Ogre Reborn.exe".
    (Steam Deck: do this in Desktop Mode.)
-2. Copy dinput8.dll from this zip into that folder.
+2. Copy dinput8.dll and the folder tor-free-camera-edits from this zip into
+   that folder. The edits folder holds the hand-painted textures for the
+   sides of the maps the game never shows (see KNOWN LIMITS).
    Copy tor-free-camera.ini too if you like; the mod writes it with the
    default settings on its first start if it's missing.
 3. Start the game. The mod writes tor-free-camera.log into the game folder
@@ -36,11 +38,12 @@ Windows: steps 1 to 3 are all there is. (Not tested yet.)
 UNINSTALL
 ---------
 
-Delete these files from the game folder:
+Delete these from the game folder:
 
     dinput8.dll
     tor-free-camera.ini
     tor-free-camera.log
+    tor-free-camera-edits (the folder)
 
 The game is then exactly as before. If you set the launch option above, you
 can remove it too; on its own it does nothing. Removing only the launch option
@@ -99,7 +102,10 @@ KNOWN LIMITS
 
 - Sides of the map the game never shows (behind walls, the backs of castle
   structures) are filled in by the mod. Terrain is done; some walls and
-  structures may still look plain or patchy from behind.
+  structures may still look plain or patchy from behind. Maps are being
+  finished by hand: the files in tor-free-camera-edits say which of the
+  game's own tiles each new side shows (one file per map, no game images).
+  Without the folder the mod fills every side by its own rules.
 - Controllers the game reads through DirectInput instead of XInput (for
   example a PlayStation controller with Steam Input turned off) don't get
   Camera Mode. Xbox controllers and controllers going through Steam Input do.

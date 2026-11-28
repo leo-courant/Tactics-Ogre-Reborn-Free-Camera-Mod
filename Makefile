@@ -1,0 +1,32 @@
+# Shorthands for this repo. `make` alone lists them.
+GAME ?= $(HOME)/.local/share/Steam/steamapps/common/Tactics Ogre Reborn
+
+.PHONY: help editor dll install uninstall package
+
+help:
+	@echo "make editor     start the Hidden Sides editor and open it in the browser (Ctrl+C stops it)"
+	@echo "make dll        build the mod: build/dinput8.dll"
+	@echo "make install    build the mod and copy it, with your painted tiles (mod/edits), into the game folder"
+	@echo "make uninstall  remove the mod and its files from the game folder (the game is stock again)"
+	@echo "make package    build the release zip (tools/package.sh)"
+
+editor:
+	tools/editor/run.sh --open
+
+dll:
+	mod/build.sh
+
+install: dll
+	python3 tools/editor/meshes.py check
+	cp build/dinput8.dll "$(GAME)/"
+	rm -rf "$(GAME)/tor-free-camera-edits"
+	mkdir -p "$(GAME)/tor-free-camera-edits"
+	if [ -d mod/edits ]; then cp mod/edits/*.txt "$(GAME)/tor-free-camera-edits/" 2>/dev/null || true; fi
+	@echo "installed: dinput8.dll and $$(ls "$(GAME)/tor-free-camera-edits" | wc -l) painted meshes"
+
+uninstall:
+	rm -rf "$(GAME)/dinput8.dll" "$(GAME)/tor-free-camera-edits" "$(GAME)/tor-free-camera.log" "$(GAME)/tor-free-camera.ini"
+	@echo "the game folder is stock again"
+
+package:
+	tools/package.sh
