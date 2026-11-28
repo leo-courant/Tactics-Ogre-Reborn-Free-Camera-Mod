@@ -197,10 +197,14 @@ class Maps:
 
 
 
+def zig_path():
+    return os.environ.get('ZIG', os.path.expanduser('~/.local/opt/zig-x86_64-linux-0.17.1/zig'))
+
+
 def build_tools():
     """Compile the generator and the offline renderer natively (no sanitisers, for speed)
     when their sources change."""
-    zig = os.environ.get('ZIG', os.path.expanduser('~/.local/opt/zig-x86_64-linux-0.17.1/zig'))
+    zig = zig_path()
     h = os.path.join(ROOT, 'mod', 'src', 'hidden_sides.h')
     src = os.path.join(ROOT, 'tools', 'hstest', 'render.c')
     if not os.path.exists(RENDER) or os.path.getmtime(RENDER) < max(os.path.getmtime(src), os.path.getmtime(h)):
@@ -217,6 +221,7 @@ def build_hstest(zig):
         return
     # baseline x86-64, as the DLL is built: this CPU's FMA would round a few clips differently
     cmd = [zig, 'cc', '-O2', '-mcpu=baseline', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-o', HSTEST] + srcs[:2] + ['-lm']
+    os.makedirs(os.path.dirname(HSTEST), exist_ok=True)
     print('building', HSTEST, flush=True)
     subprocess.run(cmd, check=True)
 

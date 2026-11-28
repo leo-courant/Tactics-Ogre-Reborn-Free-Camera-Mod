@@ -15,7 +15,11 @@ be widened in hs_mesh_sum, the hook and the editor together.
   meshes.py groups   one line per mesh shared by more than one file
   meshes.py check    exit 1 if a key clashes, an edits file is malformed, names no
                      known mesh, or two edits files name one mesh (the mod would take
-                     whichever it finds first)
+                     whichever it finds first). Each file that names a known mesh is
+                     also applied by the generator itself (tools/hstest, the mod's own
+                     parser and code) to the first map file of that mesh; painted tiles
+                     that find no new face are reported, but don't fail the check.
+                     tools/package.sh runs it before a release.
 
 Options: --bg DIR (the game's Data/bg), --edits DIR (default mod/edits).
 The survey decodes every map once and caches the keys in analysis/editor/cache/keys.json.
@@ -25,7 +29,9 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -163,6 +169,32 @@ def problems(keys, groups, files):
     return out
 
 
+def applied(bg, keys, groups, files, edits_dir):
+    """Runs each edits file through the generator (tools/hstest) on its mesh: (problems, notes)."""
+    sys.path.insert(0, HERE)
+    from serve import HSTEST, build_hstest, zig_path  # noqa: E402 (the editor builds hstest the same way)
+    build_hstest(zig_path())
+    bad, notes = [], []
+    for f, e in files.items():
+        if e['bad'] or e['key'] not in groups:
+            continue  # already reported
+        name = groups[e['key']][0]
+        with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+            verts, new = os.path.join(tmp, 'v.bin'), os.path.join(tmp, 'n.bin')
+            with open(verts, 'wb') as out:
+                out.write(BgMap(os.path.join(bg, name + '.dat')).raw_vertices)
+            r = subprocess.run([HSTEST, verts, new, 'on', os.path.join(edits_dir, f)], capture_output=True, text=True)
+        m = re.search(r'edits (\d+) applied (\d+) missed (\d+)', r.stdout)
+        if r.returncode or not m:
+            bad.append(f'{f}: the generator refuses it: {(r.stderr or r.stdout).strip()}')
+        elif r.stderr.strip():
+            bad.append(f'{f}: {r.stderr.strip()}')
+        else:
+            notes.append(f'{f}: {m[2]} painted tiles applied on {name}' +
+                         (f', {m[3]} found no new face' if int(m[3]) else ''))
+    return bad, notes
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('what', choices=['groups', 'check'])
@@ -178,9 +210,14 @@ def main():
         return 0
     files = edit_files(a.edits)
     bad = problems(keys, groups, files)
+    more, notes = applied(a.bg, keys, groups, files, a.edits)
+    bad += more
     shared = sum(1 for n in groups.values() if len(n) > 1)
     print(f'{len(keys)} map files, {len(groups)} meshes ({shared} shared by variants), '
-          f'{len(clashes(keys, groups))} key clashes; {len(files)} edits files')
+          f'{len(clashes(keys, groups))} key clashes; {len(files)} edits files, '
+          f'{sum(1 for e in files.values() if e["done"])} marked done')
+    for line in notes:
+        print(' ', line)
     for line in bad:
         print('problem:', line)
     return 1 if bad else 0

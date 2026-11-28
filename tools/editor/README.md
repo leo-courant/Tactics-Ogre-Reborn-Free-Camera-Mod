@@ -74,8 +74,9 @@ done                                the user marked this mesh finished (the mod 
 
 `tools/editor/meshes.py` groups the map files by mesh key (`groups`) and checks everything above (`check`, exit 1 on a problem):
 - no key is shared by two meshes with different geometry (every position and normal compared);
-- every edits file has only mesh, done and edit lines (roughly checked: the editor runs the generator's own parser on save), names a mesh of some map file, and is the only one for its mesh.
+- every edits file names a mesh of some map file and is the only one for its mesh;
+- the generator itself (`tools/hstest`, the mod's own parser) accepts each file and applies it to that mesh. Painted tiles that find no new face are listed but don't fail the check.
 
-`make install` runs the check first. On the game's 394 files it finds no clash, so the 64-sample key is enough.
+`make install` and `tools/package.sh` run the check first, so a bad file never reaches the game or a release. On the game's 394 files it finds no clash, so the 64-sample key is enough.
 
 `hstest VERTS NEW MODE EDITS SHOWS` applies an edits file. It also writes, per new triangle, a line in the same format that names the triangle's tile and what it shows, and that is how the eyedropper reads new faces. The stats line ends with the mesh key and how many edits applied.

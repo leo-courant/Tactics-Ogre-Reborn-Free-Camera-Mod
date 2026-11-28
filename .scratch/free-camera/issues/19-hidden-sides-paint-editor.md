@@ -8,7 +8,7 @@ Before that (same day, during ticket 14) the user asked: "would it be better to 
 
 **Blocked by:** none
 
-**Status:** ready-for-agent (2026-11-28): the user answered the main design questions (see Decisions)
+**Status:** awaiting the user's review (2026-11-28): slices 1 to 5 built on branch `ticket-19-editor`, not merged. The painting itself is the user's.
 
 ## Decisions (user, 2026-11-28)
 
@@ -148,6 +148,20 @@ Each slice ends with something the user can try.
   - The day mesh is otherwise untouched, so the day's edits would almost all apply at night.
   - Left as separate meshes (user, 2026-11-28: only if really necessary). If repainting them gets tedious, the cheap fix is a "start from the day version's tiles" button in the editor, not a format change.
 
+### Slice 5: Shipping (2026-11-28, awaiting the user's review)
+
+- The user chose a folder in the zip over a table compiled into the DLL. The mod already reads the folder, and new paint can ship without rebuilding the DLL.
+- **The zip** (`tools/package.sh`) holds `tor-free-camera-edits/` with every `mod/edits/*.txt`, with Windows line endings (the parser treats `\r` as a space). The folder is there even with no edits yet. The zip comes out byte for byte the same on a second run.
+- **`meshes.py check` runs first.** On top of slice 4's checks, it now runs the generator itself (`hstest`) over each file on its mesh: a file the mod's parser refuses fails the release. Painted tiles that find no new face are listed but don't fail it.
+- **Readme:** install copies the folder, uninstall deletes it, and the known limits say what the files are (coordinates, no game images) and that without them the rules fill every side.
+- **Checks:**
+  - A test file (10 real tiles, one on a cell with no new face, done) was packaged.
+  - Unzipped, it is CRLF, and `hstest` applies it to both Almorica meshes (10 applied, 1 missed).
+  - Three cases stop the package before the DLL is built: a second file for the mesh, a malformed line the Python check catches, and a line only the C parser refuses.
+  - With no edits, the zip holds the empty folder.
+  - The test file was removed.
+  - Not run in the game: the mod's reading of the folder is unchanged since slice 3, and CRLF was checked with the same parser offline.
+
 ### Next (written 2026-11-28, end of the session that built slices 1-3)
 
 Work is on branch `ticket-19-editor` (not merged into master yet; ask the user before merging).
@@ -156,5 +170,5 @@ Work is on branch `ticket-19-editor` (not merged into master yet; ask the user b
    - Group the map files by mesh: same vertex count and `hs_mesh_sum`. Then check offline, over all 394 files, that no two different meshes share a key. If any do, widen the key (hash all positions) in `hs_mesh_sum`, the hook and the editor together.
    - In the editor, opening a variant whose mesh already has saved edits (under another file name) loads and saves those, and the map list shows variants grouped or marked as sharing.
    - The mod already matches by the `mesh` line, so one file serves every variant with that mesh. Two files for one mesh: the mod takes the first one it finds, so the editor must not create a second.
-2. **Slice 5: shipping.** The release carries the edits: compiled into the DLL (a generated C table) or as `tor-free-camera-edits/` in the zip. `tools/package.sh` (ticket 11) gains a check that every edits file parses and names a known mesh. Ask the user which.
+2. **Slice 5: shipping.** Done 2026-11-28, see "Slice 5" above. The release carries the edits: compiled into the DLL (a generated C table) or as `tor-free-camera-edits/` in the zip. `tools/package.sh` (ticket 11) gains a check that every edits file parses and names a known mesh. Ask the user which.
 3. Other open tickets waiting on the user's triage: 17 (DirectInput Camera Mode), 18 (map objects turn with the camera), 21 (brazier glow through walls). Tickets 01 and 11 still note a pending OK.
