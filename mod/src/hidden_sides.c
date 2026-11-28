@@ -933,10 +933,11 @@ static void emit_poly(ctx *c, int axis, const float (*poly)[2], const hs_vertex 
     }
 }
 
-/* One convex piece of new face. poly holds (s, y) pairs. Returns 1 if the piece
- * found its own source face. A piece without one is built only if may_borrow (a
- * piece below it in the same stretch had a source, so the solid is there), with
- * the nearest riser's texture; otherwise it is dropped.
+/* One convex piece of new face. poly holds (s, y) pairs. A piece with no source
+ * face of its own (nothing on the far side reaches that deep) borrows a tile, as
+ * matching_side or the nearest riser gives it. Every piece is built: dropping
+ * them left slots down the back of the map, open to the sky, wherever the far
+ * side ends higher than the near side (ticket 29; bg014_0B, bg021_04).
  *
  * The atlas paints every triangle on its own: the two triangles of one riser
  * quad sit in unrelated places, and a quad has no single UV mapping. So the
@@ -965,7 +966,7 @@ static void emit_from(ctx *c, int axis, float plane, const float (*poly)[2], int
 static void fill_rest(ctx *c, int axis, float plane, const float (*poly)[2], int n, float behind, const poly_set *got,
                       edges seek, int pick, int cat, int depth);
 
-static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, int may_borrow, float floor_y)
+static void emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, float floor_y)
 {
     float area = 0, cs = 0, cy = 0;
     for (int i = 0; i < n; i++) {
@@ -976,15 +977,15 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
         cy += (p[1] + q[1]) * cr;
     }
     if (fabsf(area) < 1e-6f)
-        return 0;
+        return;
     cs /= 3 * area, cy /= 3 * area;
 
     float w[3];
     if (side_at(c, axis, -1, cs, cy, 0, plane, w) >= 0) {
         c->st.covered++;
-        return 0;
+        return;
     }
-    int src = side_at(c, axis, +1, cs, cy, plane, NAN, w), own = src >= 0;
+    int src = side_at(c, axis, +1, cs, cy, plane, NAN, w);
     float off_s = 0, off_y = 0; /* where the piece sits on its source, relative to itself */
 
     /* The far side's tile can be painted for other edges than this piece has:
@@ -1063,11 +1064,9 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
         fprintf(stderr, "no source: axis %c plane %.3f s %.3f y %.2f steps\n", axis ? 'z' : 'x', plane, cs, cy / STEP);
 #endif
         c->st.no_source++;
-        if (!may_borrow)
-            return 0;
         src = (c->flags & HS_MATCH_EDGES) ? matching_side(c, axis, plane, cs, cy, seek, NAN, pick, &cost) : -1;
         if (src < 0 && (src = nearest_side(c, axis, plane, cs, cy)) < 0)
-            return 0;
+            return;
         c->st.fallback++;
         lay_over(c, axis, src, cs, cy, &off_s, &off_y);
         laid = (c->flags & HS_MATCH_EDGES) != 0;
@@ -1091,7 +1090,6 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
     emit_from(c, axis, plane, poly, n, src_plane, off_s, off_y, laid ? centre : NULL, cat, &got);
     if (!laid)
         fill_rest(c, axis, plane, poly, n, src_plane, &got, seek, pick, cat, 0);
-    return own;
 }
 
 /* Emits the part of piece poly that the source faces on src_plane cover, the
@@ -1244,7 +1242,6 @@ static void emit_span(ctx *c, int axis, float plane, float s0, float s1, float L
 {
     float quad[4][2] = {{s0, L0}, {s1, L1}, {s1, U1}, {s0, U0}};
 
-    int sourced = 0; /* bottom-up: has a piece below found a source? */
     float floor_y = (c->flags & HS_MATCH_EDGES)
                         ? solid_floor(c, axis, plane, (s0 + s1) / 2, wall_top(c, axis, plane, (s0 + s1) / 2, fmaxf(U0, U1)),
                                       fminf(L0, L1))
@@ -1255,7 +1252,7 @@ static void emit_span(ctx *c, int axis, float plane, float s0, float s1, float L
         int n = clip_y((const float (*)[2])quad, 4, (float)k * STEP, 1, a);
         n = clip_y((const float (*)[2])a, n, (float)(k + 1) * STEP, 0, b);
         if (n >= 3)
-            sourced |= emit_piece(c, axis, plane, (const float (*)[2])b, n, sourced, floor_y);
+            emit_piece(c, axis, plane, (const float (*)[2])b, n, floor_y);
     }
 }
 

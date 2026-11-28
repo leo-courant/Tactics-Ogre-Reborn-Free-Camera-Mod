@@ -4,9 +4,9 @@
 
 Found by the user on 2026-11-28 in the editor, on `bg021_04_c3_t00` (30×21): "this map also has holes".
 
-**Blocked by:** a decision by the user (below)
+**Blocked by:** none
 
-**Status:** needs-info
+**Status:** done (2026-11-28) by ticket 29: the user chose option 1 (close the skirt), on every map
 
 ## What was found
 
