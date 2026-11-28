@@ -17,7 +17,7 @@ const ui = {
   painted: $('painted'), stats: $('stats'), pick: $('pick'), mapname: $('mapname'), status: $('status'),
   swatch: $('swatch'), brush: $('brush'), side: $('side'), atlasCanvas: $('atlasCanvas'), save: $('save'),
   tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'), mapShow: $('mapShow'),
-  done: $('done'), shared: $('shared'),
+  done: $('done'), shared: $('shared'), blockBtn: $('block'),
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -209,15 +209,75 @@ function stamp(tile) { // the edit that paints brush onto a new tile
     mirror: brush.ms ^ (rightSign(tile.axis, -1) < 0 ? 1 : 0), turns: brush.turns & 3 };
   for (const k of ['src_axis', 'src_sign', 'src_plane', 'src_s', 'src_k']) if (brush[k] !== undefined) e[k] = brush[k];
   if (brush.rect) e.rect = [...brush.rect];
+  if (blockOn()) e.src_k = brush.blockLo + (halfAt(tile) === 'top' ? 1 : 0);
   return e;
+}
+
+// ---- full block: the game draws one block of a wall (a cell wide, two steps tall) as two tiles,
+// a top half and a bottom half, counted down from the top of the wall. With Full block on, the brush
+// is the picked tile and its other half, and each tile painted gets the half its place on the wall
+// asks for. Each painted tile is still one ordinary side edit. ----
+let fullBlock = false;
+let newTiles = new Set(); // the tile keys of the new faces, from the generator
+const blockOn = () => fullBlock && brush && brush.blockLo != null;
+// The step of the top of the run of tiles that holds step k (has(k): whether a tile is at k).
+function runTop(has, k) {
+  while (has(k + 1)) k++;
+  return k;
+}
+const isTopHalf = (top, k) => (top - k) % 2 === 0;
+// Which half of the brush's block a new tile shows: by its place in its column of new tiles
+// (top half at the top, then alternating); turned 180°, the halves swap.
+function halfAt(tile) {
+  const top = runTop((k) => newTiles.has(tileKey({ ...tile, k })), tile.k);
+  return isTopHalf(top, tile.k) !== ((brush.turns & 3) === 2) ? 'top' : 'bottom';
+}
+// A side source's texture at a point of its own (u, v).
+function tileUV(tris, q) {
+  for (const t of tris) {
+    const w = bary(t.l[0], t.l[1], t.l[2], q);
+    if (w && w.every((x) => x >= -1e-3)) return [0, 1].map((i) => w[0] * t.uv[0][i] + w[1] * t.uv[1][i] + w[2] * t.uv[2][i]);
+  }
+  return null;
+}
+// Whether the upper tile goes on where the lower one stops, in the atlas: one patch cut in two.
+function continues(lower, upper) {
+  return [0, 1].every((u) => {
+    const a = tileUV(lower, [u, 1]), b = tileUV(upper, [u, 0]);
+    return a && b && Math.abs(a[0] - b[0]) * AW < 0.6 && Math.abs(a[1] - b[1]) * AH < 0.6;
+  });
+}
+// The step of the bottom half of the block a side source belongs to, or null if it has no other half.
+// The other half is the whole tile above or below that goes on in the atlas; when that doesn't tell,
+// the one the wall's top says (blocks counted down from the top of the map's own wall).
+function blockOf(b) {
+  if (!b || b.kind !== 'side') return null;
+  const at = (k) => { const t = sourceTris({ ...b, src_k: k }); return t.length && isWhole(t) ? t : null; };
+  const here = at(b.src_k);
+  if (!here) return null;
+  const up = at(b.src_k + 1), down = at(b.src_k - 1);
+  const goesUp = !!up && continues(here, up), goesDown = !!down && continues(down, here);
+  if (goesUp !== goesDown) return goesUp ? b.src_k : b.src_k - 1;
+  // a top half pairs with the tile below it, a bottom half with the one above; else whichever there is
+  const first = isTopHalf(runTop((k) => !!at(k), b.src_k), b.src_k) ? [down, up] : [up, down];
+  const other = first[0] || first[1];
+  return !other ? null : other === up ? b.src_k : b.src_k - 1;
 }
 
 function brushLabel(b) {
   if (!b) return 'none: pick one (I, or Alt+click), or from the atlas (A)';
-  const src = b.kind === 'side' ? `side ${faceName(b.src_axis, b.src_sign)} ${num(b.src_plane)}, cell ${b.src_s}, step ${b.src_k}`
+  const src = b.kind === 'side' ? `side ${faceName(b.src_axis, b.src_sign)} ${num(b.src_plane)}, cell ${b.src_s}, ` +
+      (fullBlock && b.blockLo != null ? `full block, steps ${b.blockLo} and ${b.blockLo + 1}` : `step ${b.src_k}`)
     : b.kind === 'top' ? `top of cell ${b.src_s},${b.src_k}`
       : `atlas ${Math.round(b.rect[0] * AW)},${Math.round(b.rect[1] * AH)} to ${Math.round(b.rect[2] * AW)},${Math.round(b.rect[3] * AH)}`;
   return src + (b.ms ? ', mirrored' : '') + (b.turns ? `, turned ${b.turns * 90}°` : '');
+}
+
+// Why Full block can't pair the current brush, or '' if it does (or is off).
+function blockNote() {
+  if (!fullBlock || !brush || brush.blockLo != null) return '';
+  return brush.kind === 'side' ? 'Full block: this tile has no other half above or below it, so it paints on its own.'
+    : 'Full block pairs side tiles only; this texture paints on its own.';
 }
 
 // A mesh point in a source tile's own (u, v), as src_local in hidden_sides.c.
@@ -261,10 +321,20 @@ function brushMap(b, u, v) {
   return [u, v];
 }
 
-// The brush drawn into the swatch, as it will look on a face.
+// The brush drawn into the swatch, as it will look on a face: with Full block, both halves stacked.
 function drawSwatch() {
   ui.brush.textContent = brushLabel(brush);
-  drawSource(ui.swatch, brush);
+  ui.blockBtn.classList.toggle('on', fullBlock);
+  if (!blockOn()) { drawSource(ui.swatch, brush); return; }
+  const g = ui.swatch.getContext('2d'), N = ui.swatch.width, half = document.createElement('canvas');
+  half.width = half.height = N;
+  g.clearRect(0, 0, N, N);
+  g.imageSmoothingEnabled = false;
+  const flip = (brush.turns & 3) === 2 ? 1 : 0;
+  [1 - flip, flip].forEach((up, row) => { // row 0 is the top of the swatch
+    drawSource(half, { ...brush, src_k: brush.blockLo + up });
+    g.drawImage(half, 0, row * N / 2, N, N / 2);
+  });
 }
 
 // A texture source drawn into a canvas, as it looks on a face (tris: its triangles, if known).
@@ -297,6 +367,7 @@ function drawSource(cv, brush, tris) {
 
 function setBrush(b) {
   brush = b;
+  if (b) b.blockLo = fullBlock ? blockOf(b) : null;
   drawSwatch();
   drawAtlas();
   for (const el of ui.tiles.querySelectorAll('canvas')) el.classList.toggle('on', !!b && el.dataset.key === sourceKey(b));
@@ -406,6 +477,7 @@ async function preview(force) {
       newMesh.userData.isNew = true;
       scene.add(newMesh);
       shows = r.shows.split('\n').filter(Boolean).map(parseEdit);
+      newTiles = new Set(shows.filter(Boolean).map(tileKey));
       ui.stats.textContent = `${info.vertices / 3} map triangles, ${bin.byteLength / 108} new\n${r.stats}` + (r.warning ? `\n${r.warning}` : '');
       applyToggles();
       drawPainted();
@@ -558,8 +630,8 @@ function eyedrop(ev) {
   if (typeof b === 'string') { status(`Can't pick: ${b}.`); return; }
   setBrush(b);
   const whole = b.kind === 'rect' || isWhole(sourceTris(b));
-  status(whole ? 'Picked. B to paint, F to fill a wall.'
-    : 'Picked, but this tile isn\'t a whole cell by one step: tiles painted with it may show gaps.');
+  status(blockNote() || (whole ? 'Picked. B to paint, F to fill a wall.'
+    : 'Picked, but this tile isn\'t a whole cell by one step: tiles painted with it may show gaps.'));
   if (tool === 'pick') setTool('brush');
 }
 
@@ -702,7 +774,7 @@ function buildTiles() {
       cv.onclick = () => {
         setBrush({ ...t.b });
         if (tool !== 'brush' && tool !== 'fill') setTool('brush');
-        status('Tile picked. Paint with the brush (B) or fill a wall (F).');
+        status(blockNote() || 'Tile picked. Paint with the brush (B) or fill a wall (F).');
       };
       ui.tiles.append(cv);
     }
@@ -934,7 +1006,14 @@ async function init() {
   const mirror = () => { if (brush) { brush.ms ^= 1; setBrush(brush); } };
   const turn = () => { if (brush) { brush.turns = (brush.turns + 1) & 3; setBrush(brush); } };
   const atlas = () => setTab(ui.side.dataset.tab === 'atlas' ? 'tiles' : 'atlas');
+  const block = () => {
+    fullBlock = !fullBlock;
+    setBrush(brush);
+    status(blockNote() || (fullBlock ? 'Full block on: tiles get the top or bottom half of the block by their place on the wall.'
+      : 'Full block off: tiles get the picked tile only.'));
+  };
   $('mirror').onclick = mirror;
+  ui.blockBtn.onclick = block;
   $('turn').onclick = turn;
   $('undo').onclick = undo;
   $('redo').onclick = redo;
@@ -957,7 +1036,7 @@ async function init() {
       p: () => toggle(ui.persp), g: () => toggle(ui.painted), q: () => quarterTurn(-1), e: () => quarterTurn(1),
       0: () => gameView(0), '[': () => step(-1), ']': () => step(1),
       v: () => setTool('view'), b: () => setTool('brush'), f: () => setTool('fill'), i: () => setTool('pick'),
-      x: () => setTool('erase'), m: mirror, r: turn, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
+      x: () => setTool('erase'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
       d: () => { if (!ui.done.disabled) toggle(ui.done); },
     };
     if (keys[k]) keys[k]();
@@ -977,5 +1056,6 @@ window.editor = {
   load, goMap, gameView, quarterTurn, ui, applyToggles, render, setTool, setBrush, undo, redo, preview, save, showMaps, setTab,
   get tiles() { return tileList; },
   get camera() { return camera; }, controls, get edits() { return edits; }, get brush() { return brush; },
+  get fullBlock() { return fullBlock; }, toggleBlock: () => ui.blockBtn.click(),
   get maps() { return maps; }, get editsFile() { return editsFile; }, get done() { return done; },
 };

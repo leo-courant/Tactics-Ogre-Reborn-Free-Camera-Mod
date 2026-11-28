@@ -172,3 +172,22 @@ Work is on branch `ticket-19-editor` (not merged into master yet; ask the user b
    - The mod already matches by the `mesh` line, so one file serves every variant with that mesh. Two files for one mesh: the mod takes the first one it finds, so the editor must not create a second.
 2. **Slice 5: shipping.** Done 2026-11-28, see "Slice 5" above. The release carries the edits: compiled into the DLL (a generated C table) or as `tor-free-camera-edits/` in the zip. `tools/package.sh` (ticket 11) gains a check that every edits file parses and names a known mesh. Ask the user which.
 3. Other open tickets waiting on the user's triage: 17 (DirectInput Camera Mode), 18 (map objects turn with the camera), 21 (brazier glow through walls). Tickets 01 and 11 still note a pending OK.
+
+### Full block brush (2026-11-28, awaiting the user's review)
+
+- **Asked by the user:** the eyedropper took one half of a wall block, so a fill repeated that half (Almorica, `bg000_01_c1_t00`). The game's walls draw a block, one cell by two steps, as two tiles. A **Full block (K)** button next to Mirror paints with both halves.
+- **What the game does** (stock side tiles, 80 maps):
+  - About half of all vertical pairs of whole tiles are one atlas patch cut in two.
+  - In runs of exactly two, the lower tile is an odd number of steps below the column's top in 87% (5250 of 6051).
+  - So blocks are counted down from the top of the wall, not from height 0: absolute parity is 50/50.
+- **How it pairs:** the other half is the neighbour that continues the tile in the atlas; failing that, the one the stock column's top gives.
+- **How it paints:** a painted tile gets the top half if it is an even number of steps below the top of its run of new tiles, else the bottom half. Brush and fill alike.
+- **No format change:** each tile is still one `side` line, so saved edits and the mod are untouched.
+- **Checked** in headless Chromium against a second server on another port, with every save request blocked.
+  - Almorica, the user's pick `side +x 2 11 6`:
+    - pairs with step 7;
+    - fills of both back walls alternate 6 and 7 from the top down;
+    - two undos give back the saved 289 tiles.
+  - 87 of the map's 107 whole side tiles find another half; the rest sit on one-step walls.
+  - Turn 180° swaps the halves; a top is refused with a message.
+  - `mod/edits/bg000_01_c1_t00.txt` was not changed (same hash as the backup in `analysis/edits-backup/`).

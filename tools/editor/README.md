@@ -31,7 +31,11 @@ To see your painted tiles in the game, `make install` copies the mod and `mod/ed
   - With a painting tool, the left button is the tool, right-drag turns, and Shift+right-drag pans.
 - **Map tiles** (right pane): every whole tile of the map (one cell by one height step), sides and tops, one per distinct texture, most used first. Click one to paint with it.
 - **Atlas** (right pane, A): drag a rectangle anywhere on the map's texture sheet.
-- **Mirror (M)** and **Turn 90° (R)** change the texture you are painting with. The swatch shows it as it will look on the wall: a tile keeps the look it had where you picked it.
+- **Full block (K)** paints whole blocks instead of half tiles. The game draws one block of a wall (a cell wide, two steps tall) as two tiles, a top half and a bottom half. With Full block on, a side tile you pick (eyedropper or tile pane) brings its other half along, and the brush and fill give each tile the half its place on the wall asks for: the top half at the top of the wall's column, then alternating down. The swatch shows the whole block.
+  - The other half is the tile above or below that continues it in the atlas (one patch cut in two). When neither does, it is the one the stock wall's top says: blocks are counted down from the top of the wall, as on 87% of the game's own two-tile blocks.
+  - Tops, atlas rectangles and side tiles with no whole tile above or below paint on their own; the status line says so.
+  - Nothing changes in the edits file: each tile is still one `side` line.
+- **Mirror (M)** and **Turn 90° (R)** change the texture you are painting with. Turned 180°, a full block's halves swap. The swatch shows it as it will look on the wall: a tile keeps the look it had where you picked it.
 - **Undo (Ctrl+Z), Redo (Ctrl+Y), Save (Ctrl+S).** Nothing is written until you save. Leaving a map or the page with unsaved tiles asks first.
 - Only new faces can be painted, never the map's own.
 - A tile taken from a partial face (less than a whole cell by one step) leaves gaps where it has no texture. The eyedropper warns when that happens.
