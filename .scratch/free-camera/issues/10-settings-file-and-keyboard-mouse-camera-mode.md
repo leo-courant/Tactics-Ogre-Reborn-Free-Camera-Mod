@@ -11,7 +11,7 @@ Default keys come from the free list in `docs/camera-survey.md`, for example R a
 
 **Blocked by:** 08
 
-**Status:** done (2026-11-28), awaiting review
+**Status:** done (2026-11-28), accepted by the user on review
 
 - [x] A missing settings file is created with commented defaults on first run
 - [x] A broken or partial settings file falls back to defaults for the bad entries and logs why
@@ -33,3 +33,7 @@ Review page (private artifact): https://claude.ai/artifact/P6jaiPxwB1ungMGKSFdf6
 - **Removed:** ticket 06's `[ ] \` debug keys.
 - **Saves:** byte-identical; game folder stock again (`tor-free-camera.ini` removed too).
 - **Not tested:** the controller settings (`camera_mode` on another button, `camera_stick = left`, stick inverts) in the game; they go through the same code as 08's defaults. Mouse4/Mouse5 bindings.
+
+## Comments
+
+- 2026-11-28 (user, on the review page): accepted as shown, including the default keys (Tab, R, T, F).
