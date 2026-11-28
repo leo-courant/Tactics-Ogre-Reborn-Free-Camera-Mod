@@ -19,3 +19,7 @@ Found in ticket 14 (2026-11-28). With the gate and banner gone from Almorica's c
 
 - Which draw makes the halo, and does it test depth? A RenderDoc-style capture, or the sprite draw list from ticket 15.
 - If it doesn't test depth: can the mod turn depth testing on for it, now that the walls behind are solid? Or hide a halo whose brazier is behind a Hidden Side?
+
+## Note (2026-11-28)
+
+Not something the paint editor (ticket 19) can fix: the glow is drawn after the map, at the brazier, whatever texture the wall has.

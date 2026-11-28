@@ -40,7 +40,22 @@ Still open: geometry edits (later, if ever) and a brightness control.
 - **Scope beyond paint:** only textures, or also geometry later (Golyat's house backs are a roof running down to the map edge)?
 - **Light:** painted faces keep the near light of ticket 16, or can the user adjust brightness?
 
+## Slices (plan, 2026-11-28)
+
+Each slice ends with something the user can try.
+1. **View.** A local script decodes a map (mesh and atlas via `tools/mapfile`) and runs the generator; a three.js page shows the map with its Hidden Sides, textured, turnable, with the game's culling.
+2. **Paint.** Eyedropper on any face, or a pick from the atlas; tile brush with drag; fill for a wall; undo; save the map's edits as a small text file in the repo (coordinates only).
+3. **In the game.** The mod applies the saved edits on top of the generator when it builds that map's faces. Checked at Almorica, before/after.
+4. **Every map.** A map list with a done/not-done mark per map (replaces ticket 20); variants with identical meshes share edits.
+5. **Shipping.** The edits go into the release (compiled into the DLL or a data file next to it); `tools/package.sh` and its checks updated (ticket 11).
+
+## Keeping edits valid
+
+- An edit is keyed by where the tile sits (plane, cell, height step) and the map's mesh hash, not by the generator's piece numbers. Later changes to the generator then don't scramble the user's work.
+- The generator stays the starting point but gets no more per-map tuning (decided 2026-11-28). The offline renderer in `tools/hstest` is kept as is; the editor replaces it for looking at maps.
+
 ## Related
 
-- Ticket 20 (contact sheet of every map) may fold into the editor's map list.
-- Ticket 21 (brazier glow through walls) is a draw-order problem the editor can't fix.
+- Ticket 20 (contact sheet) is folded into slice 4.
+- Ticket 21 (brazier glow through walls) is a draw problem the editor can't fix.
+- Ticket 18 (map objects) is about sprites, not the map mesh; if box-like objects become real geometry, placing them by hand could become an editor feature later.

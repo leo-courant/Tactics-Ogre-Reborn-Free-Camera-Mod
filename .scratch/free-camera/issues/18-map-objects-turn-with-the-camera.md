@@ -39,3 +39,7 @@ Likely shape: research first (draw path, positions, sizes), then option 1 for ev
 - [ ] Bushes and rocks don't look worse than today at any angle
 - [ ] Nothing changes at Yaw Offset 0
 - [ ] No game data shipped
+
+## Note (2026-11-28)
+
+The user will finish Hidden Side textures by hand in an editor (ticket 19). This ticket is about map objects (sprites, not the map mesh), so it doesn't clash. If option 2 (real boxes) is chosen, the boxes' positions and textures could be set by hand in the editor instead of found by rules.

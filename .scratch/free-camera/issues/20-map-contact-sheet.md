@@ -6,7 +6,7 @@ Agreed with the user on 2026-11-28, during ticket 14.
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** wontfix (2026-11-28): folded into ticket 19. The user paints every map in the editor, so the editor's map list (with a done/not-done mark per map) replaces a separate rendered sheet.
 
 ## Notes
 

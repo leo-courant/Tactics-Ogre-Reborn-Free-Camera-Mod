@@ -27,3 +27,7 @@
 ## Comments
 
 - 2026-11-27 (ticket 03): under Proton Experimental the `WINEDLLOVERRIDES` launch option isn't needed. Wine loads `dinput8.dll` from the game folder first anyway, and uninstalling means deleting the file. The instructions can keep the option as harmless insurance for other Wine/Proton versions, but must not present removing it as the uninstall. See `docs/mod.md`.
+
+## Note (2026-11-28)
+
+Ticket 19's painted edits will ship with the mod (slice 5): the zip's contents and `tools/package.sh` checks change then. The edits are coordinates only, so "nothing from the game" still holds.
