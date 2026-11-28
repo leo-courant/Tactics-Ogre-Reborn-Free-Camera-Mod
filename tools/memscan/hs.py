@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""hs.py: switch the mod's Hidden Sides off and on in the running game (tickets 13, 16).
+"""hs.py: switch the mod's Hidden Sides off and on in the running game (tickets 13, 14, 16).
 
 Analysis tool only, for before/after captures in one session; players have no
 such switch. Runs on the HOST (it opens /proc/PID/mem): from the VS Code Flatpak,
-    flatpak-spawn --host python3 tools/memscan/hs.py on|off|t13|farlight|show
+    flatpak-spawn --host python3 tools/memscan/hs.py on|off|t16|t13|farlight|show
 
   on        as the mod ships them
+  t16       ticket 16's castle backs: the whole front mirrored, gate and all
   t13       ticket 13's textures (each piece copies its far side) and light
   farlight  ticket 16's textures, lit as their far side is (ticket 13's light)
 
@@ -34,7 +35,7 @@ def find_game():
 
 
 def main():
-    modes = {'off': 0, 'on': 1, 't13': 1 | 2 | 4, 'farlight': 1 | 4}
+    modes = {'off': 0, 'on': 1, 't16': 1 | 8, 't13': 1 | 2 | 4, 'farlight': 1 | 4}
     if len(sys.argv) != 2 or sys.argv[1] not in list(modes) + ['show']:
         sys.exit(__doc__)
     log = open(os.path.join(GAME, 'tor-free-camera.log'), encoding='utf-8', errors='replace').read()

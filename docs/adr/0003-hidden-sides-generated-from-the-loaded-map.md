@@ -21,6 +21,7 @@ Accepted 2026-11-27 to be tried in ticket 13. The user agreed to try it. Tried t
   - The mod should pick plain stretches by itself first, for example by reading how busy the texture is in the atlas the game keeps in memory.
   - Where that fails, a small per-map table in the mod names the source faces. It holds coordinates only, which is the mod's own data, not the game's.
   - Expect to check every map, not just the test maps.
+  - Built in ticket 14 (2026-11-28) without reading the atlas: a plain stretch is a tile whose texture patch the map reuses ([hidden-sides-build.md](../hidden-sides-build.md), step 8). House backs mirror their front instead (user's decision). The user then finishes every map by hand in a paint editor whose edits are such a table (ticket 19).
 - **Not settled here:**
   - Once solid, tall structures hide the battlefield from behind (Almorica at 180°). Decided in ticket 13 (user, 2026-11-27): **accept**. Walls block the view as solid walls do; the player turns or uses a Bird's-eye View. Revisit after ticket 14.
   - Maps with walls off the grid's axes (a few, e.g. `bg006_01`) need their own rule.

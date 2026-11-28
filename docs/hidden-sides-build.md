@@ -1,6 +1,6 @@
 # How the mod builds Hidden Sides
 
-How the mod fills the maps' missing faces, as decided in [ADR 0003](adr/0003-hidden-sides-generated-from-the-loaded-map.md) and built in ticket 13 (2026-11-27). Ticket 16 (2026-11-28) changed which tile a piece copies (step 8) and how it is lit (step 9). Code: `mod/src/hidden_sides.c` (the generator, platform-neutral) and `mod/src/hidden_sides_hook.c` (the hook in the game). Why the faces are missing: [battle-maps.md](battle-maps.md).
+How the mod fills the maps' missing faces, as decided in [ADR 0003](adr/0003-hidden-sides-generated-from-the-loaded-map.md) and built in ticket 13 (2026-11-27). Ticket 16 (2026-11-28) changed which tile a piece copies (step 8) and how it is lit (step 9). Ticket 14 (2026-11-28) keeps a castle front's gate, banner and carvings off its back (step 8, "Structures"). Code: `mod/src/hidden_sides.c` (the generator, platform-neutral) and `mod/src/hidden_sides_hook.c` (the hook in the game). Why the faces are missing: [battle-maps.md](battle-maps.md).
 
 ## The generator
 
@@ -32,7 +32,15 @@ It reads only the map mesh: a triangle list of 36-byte vertices. It doesn't use 
      - With no wall of its own found, only the top step keeps its far side.
      - Below that floor a piece is earth: a plain tile of the map's outer edge at that point (Golyat's dirt and stone, Almorica's plain stone), wrapped. Only the top edge's paint is matched.
      - So the cliffs under Golyat's grass are dirt with no house windows, and Almorica's castle back is castle wall down to the battlefield's height, then plain stone.
-   - **Structures.** A structure's face is used only for a new face that is itself under a structure's top: a house back mirrors its house, and the castle back its front.
+   - **Structures.** A structure's face is used only for a new face that is itself under a structure's top. A structure is a house or a castle (ticket 14):
+     - **House:** under a sloped roof, or under a material that slopes somewhere else on the map (a roof's tiles where they lie flat). Its back mirrors its front, windows included (user's decision, 2026-11-28).
+     - **Castle:** any other structure; its top is flat stone. Its back takes only its front's plain masonry.
+   - **Plain masonry (ticket 14).** The atlas paints plain stretches of masonry, rock or earth once and reuses them across many tiles. A gate, a banner, a carving or a crack is painted once, for its one place. So each stock triangle is tagged with how many triangles share its texture patch (its three UVs, to a quarter texel; one hash pass). A tile is **generic** if both its triangles' patches are used at least 3 times.
+     - A castle-back piece whose far-side tile isn't generic takes the nearest generic tile of the same front (the same plane, within 6 cells), painted for both its edges, preferring the most reused. A plain one is wrapped down the wall from the front's generic tiles only, so the gate doesn't come back lower down.
+     - The threshold is 3, not 2: some carvings are painted twice, on two neighbouring tiles of one wall (a teal ornament on `bg111_07`). The two towers of Almorica share their windows, so those go too.
+     - A front with no generic tile near (every tile painted once, as on the `bg021` maps' parapets) keeps its mirror, as ticket 16 drew it.
+     - Only those pieces change. Misfits and earth are chosen exactly as before (`hstest ... t16` reproduces ticket 16's output byte for byte).
+     - The torches' glow on Almorica's front is in its vertex colours (the near light of step 9 already keeps that off the back) and in the braziers' halo sprites. The sprites are drawn through walls, so they still show on the back: ticket 21.
    - **Wrapping.** A plain tile on a tall face would repeat one tile down the wall. Instead, the piece takes that face's run of plain tiles, wrapped downward as a texture repeats.
    - **Inset.** A piece laid over another tile samples that tile right up to its edge, and texture filtering then picks up a sliver of whatever the atlas paints next to it: a light hairline between rows (seen in the game). Its UVs are pulled 5% towards the tile's centre, about a texel.
    - Pieces with no source of their own (step 6) use the same search before falling back to the nearest riser.
@@ -54,6 +62,8 @@ The output is sorted by source vertex, so each group of the mesh draws the new f
 | Golyat (`bg000_01_c1_t00`) | 387 | 12 | 5 | 127; 184 earth | 6 ms |
 | All 394 files (offline) | 372,637 | 7,772 | 20,211 | 51,673 of 51,709 misfits; 149,424 pieces earth | slowest 46 ms (`bg300_50`) |
 
+Ticket 14 (castle backs, offline): Almorica 223 one-off front tiles replaced by plain masonry, build 9.6 ms; Golyat 1 (a low cobblestone step), its houses unchanged. All 398 files: 1,540 of 3,510 one-off tiles replaced, on 144 maps; the other 1,970 sit on fronts with no plain masonry near and keep their mirror. In the game, Almorica builds in 8.2 ms.
+
 In the game (ticket 16): Golyat 3.2 ms (384 pieces, 240 re-sourced; the loaded mesh differs slightly from the file), Almorica 6.2 ms; ticket 13's build took 2.9 and 5.3 ms there. It runs once per map.
 
 ## The hook
@@ -73,23 +83,24 @@ Story-scene maps go through the same path and get Hidden Sides too.
 ## Testing it
 
 - **Offline:**
-  - `tools/hstest/run.sh [MAP.dat ...]` builds the generator natively with AddressSanitizer and UBSan. It runs it on the given maps (default: the two test maps) and prints one line of stats per map. `hstest VERTS NEW t13|farlight` writes ticket 13's output (byte for byte) or ticket 16's textures with the far side's light.
+  - `tools/hstest/run.sh [MAP.dat ...]` builds the generator natively with AddressSanitizer and UBSan. It runs it on the given maps (default: the two test maps) and prints one line of stats per map. `hstest VERTS NEW t16|t13|farlight` writes ticket 16's output (castle backs mirror their whole front) or ticket 13's (both byte for byte), or today's textures with the far side's light.
   - `tools/hstest/render.c` (build it into `analysis/hstest/render`) draws a mesh with or without its new faces from any Yaw, with the game's culling.
-    - Untextured by default; new faces are tinted magenta with `tint`. With `cat` and new faces from an `HS_DEBUG` build of hstest, each piece is coloured by how it got its tile (grey kept, blue re-sourced, brown earth). `PICK=X,Y` prints which triangle and UV a pixel shows.
+    - Untextured by default; new faces are tinted magenta with `tint`. With `cat` and new faces from an `HS_DEBUG` build of hstest, each piece is coloured by how it got its tile (grey kept, blue re-sourced, brown earth, green a castle's plain masonry in place of a one-off tile). `PICK=X,Y` prints which triangle and UV a pixel shows.
     - Given the map's atlas (`tools/hstest/atlas.py MAP.dat OUT.rgba`, which needs Pillow), it textures every face, lit by its vertex colours. Optional arguments zoom in on a map point. The light is a guess (texel × colour / 128), so judge brightness in the game.
   - Dumps and renders stay in `analysis/hstest/` (gitignored).
 - **In the game:**
-  - `tools/memscan/hs.py off|on|t13|farlight` sets an analysis switch in the running mod. It finds the switch from the address in the mod log. `t13` brings back ticket 13's textures and light, and `farlight` only its light. Before/after captures can then come from one session and one camera. Changing textures rebuilds the map's faces (a few ms).
+  - `tools/memscan/hs.py off|on|t16|t13|farlight` sets an analysis switch in the running mod. It finds the switch from the address in the mod log. `t16` brings back ticket 16's castle backs, `t13` ticket 13's textures and light, and `farlight` only its light. Before/after captures can then come from one session and one camera. Changing textures rebuilds the map's faces (a few ms).
   - `tools/memscan/turn.py look X Z` frames a map before turning.
 
 ## Known limits
 
 - **Floating maps** (e.g. `bg022_01`, a platform over the void with rock pillars hanging below): the edges hang down as far as the far side's columns reach, so the skirt is ragged.
 - **Off-axis walls** (e.g. `bg006_01`) get no new faces. Their planes aren't along x or z.
-- **House backs** (Golyat): the back roof slopes run down to the map edge in the mesh itself, so a house seen from behind is still a long roof over the closed edge. Ticket 14.
-- **Structure backs copy the front:** gate, banner and torch glow included. ADR 0003 asks for plain stretches: ticket 14.
+- **House backs** (Golyat): the back roof slopes run down to the map edge in the mesh itself, so a house seen from behind is still a long roof over the closed edge.
+- **Castle or house is a guess from the top's material.** Water or a floor whose material the outer edges never stand under counts as a structure, and as a castle unless it slopes somewhere. The plain-masonry rule then applies to its walls; on the maps checked that changed little, because it only swaps one-off tiles for others of the same wall. The user finishes each map by hand in an editor (ticket 19).
+- **Brazier halos show through walls:** the glow sprites of Almorica's braziers are drawn over the castle back. Ticket 21.
 - **Edge paint is judged by material only.** Two tops in the same atlas column count as the same material. A map that keeps two materials in one column, or draws in several groups with different atlases, may let a wrong edge through.
 - **Re-sourced tiles break the far side's pattern.** A misfit piece's tile no longer continues its neighbours' pattern, and a wrapped wall repeats.
-- **Structure backs copy their front:** Golyat's house backs show the house's windows, under the roof only. Ticket 14.
+- **House backs mirror their front:** Golyat's house backs show the house's windows, under the roof only (user's decision, ticket 14). Under Golyat's houses a few window tiles remain in the cliff.
 - **Terrain is told by material:** the ground's materials are the tops the outer +x and +z edges stand under. A map whose structure stands on those edges, or whose ground uses a material found nowhere on them, would be misjudged.
 - **Walls in front of the battlefield are accepted:** from behind, a solid castle hides the fight (user's decision, ticket 13).

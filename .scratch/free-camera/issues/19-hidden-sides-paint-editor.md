@@ -1,0 +1,37 @@
+# 19: Hidden Sides paint editor
+
+**What to build:** An editor in which the user finishes every map's Hidden Sides by hand. It opens a map with the faces the rules generate (tickets 13, 14, 16) as the starting point. The user turns it in 3D and paints tiles onto the new faces with a brush, picking each tile from the map's own textures. Each map's edits are saved as a small table that the mod applies on top of the rules at runtime.
+
+Decided by the user on 2026-11-28, reviewing ticket 14: "you will definitely not get 100% of the maps 100% correct. i think i have to use an editor to do all the maps myself, it will be faster and give a better result long term … happy to use what we have made as a base, and then i just iron out the details, like a paintbrush where i paint or apply the textures onto faces."
+
+Before that (same day, during ticket 14) the user asked: "would it be better to have an editor for 3D? instead of guessing stuff we just build it?" The first answer was a narrow override tool beside the rules. The user's review turned it into the main way maps get finished.
+
+**Blocked by:** none
+
+**Status:** needs-triage (design questions below)
+
+## Constraints
+
+- **The mod ships no game data or texture** (ADR 0001, 0003). An edit names *which* of the game's own texture patches a face shows: a stock tile of the same map, or a UV rectangle in the map's atlas. Those are coordinates, the mod's own data, which ADR 0003 allows ("a small per-map table in the mod names the source faces"). The brush paints game tiles, never pixels.
+- **The editor reads the user's own game files** (`Data/bg/*.dat`, decrypted by `tools/mapfile`). Decoded meshes and atlases stay local, never in git or a published page.
+- **The mod sees only the loaded mesh**, not a file name. Ticket 13 tells meshes apart by vertex count and a hash of 64 sampled positions; a table can be keyed the same way, checked offline against all 398 files for clashes.
+
+## What exists to build on
+
+- `mod/src/hidden_sides.c`: the generator, platform-neutral, already run natively by `tools/hstest`. The editor can run the same code (native, or compiled to WebAssembly with Zig) so the starting point is exactly what the game shows.
+- `tools/mapfile/bgmap.py dump` (mesh), `tools/hstest/atlas.py` (atlas, BC7 via Pillow), `tools/hstest/render.c` (software renderer with the game's culling, PICK of triangle and UV).
+- The generator's pieces are one cell by one height step on grid maps: a natural unit for a brush.
+
+## Design questions (for the user)
+
+- **Brush unit:** one tile (one cell by one height step) per click, with drag to paint a stretch? Plus fill a whole wall?
+- **Palette:** only the stock side tiles of the same map (pick one with an eyedropper from any visible face), or any patch of the atlas (tops too: grass, water)?
+- **Where it runs:** a local web page (three.js) served by a small local script that reads the game files, or a native window?
+- **Variants:** the 398 files include variants of one map (`_t00`, `_t10`, `_t20`). Share one set of edits across them when the meshes match?
+- **Scope beyond paint:** only textures, or also geometry later (Golyat's house backs are a roof running down to the map edge)?
+- **Light:** painted faces keep the near light of ticket 16, or can the user adjust brightness?
+
+## Related
+
+- Ticket 20 (contact sheet of every map) may fold into the editor's map list.
+- Ticket 21 (brazier glow through walls) is a draw-order problem the editor can't fix.

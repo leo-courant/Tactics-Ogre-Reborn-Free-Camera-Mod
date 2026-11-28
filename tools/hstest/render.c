@@ -6,9 +6,11 @@
  *
  * YAW is a Yaw Offset in degrees, as in tools/memscan/turn.py (0 = Default View).
  * Colours are the vertices' baked colours; with "tint", new faces are drawn
- * magenta so they stand out; with "cat" (new faces from an HS_DEBUG build of hstest),
- * grey kept their far side's tile, blue took a better one, brown is earth. With ATLAS.rgba (the map's 2048x1024 colour atlas
- * as raw RGBA, from tools/hstest/atlas.py), faces are textured and lit by their
+ * magenta so they stand out; with "cat" (new faces from an HS_DEBUG build of
+ * hstest), grey kept their far side's tile, blue took a better one, brown is
+ * earth, green is a castle back's plain masonry in place of a one-off tile
+ * (ticket 14). With ATLAS.rgba (the map's 2048x1024 colour atlas as raw RGBA,
+ * from tools/hstest/atlas.py), faces are textured and lit by their
  * vertex colours, roughly as the game draws them; ZOOM (1 = whole map) and the
  * map point (CX, CZ) to centre on frame a close-up. Analysis tool only. */
 
@@ -161,9 +163,10 @@ int main(int argc, char **argv)
             if (pass && tint)
                 col[0] = 230, col[1] = 40, col[2] = 200;
             if (pass && !strcmp(argc > 5 ? argv[5] : "", "cat")) { /* debug builds: how each piece got its tile */
-                static const float cats[5][3] = {{230, 40, 200}, {150, 150, 150}, {60, 120, 230}, {150, 95, 40}, {230, 40, 200}};
+                static const float cats[6][3] = {{230, 40, 200}, {150, 150, 150}, {60, 120, 230},
+                                                 {150, 95, 40},  {230, 40, 200},  {60, 180, 70}};
                 int k = (int)lroundf(a[0].nrm[1] * 1000.0f);
-                k = k < 0 || k > 4 ? 0 : k;
+                k = k < 0 || k > 5 ? 0 : k;
                 col[0] = cats[k][0], col[1] = cats[k][1], col[2] = cats[k][2];
             }
             /* simple light so faces read apart */

@@ -27,7 +27,9 @@
  *     have takes the nearest tile painted for its own instead (ticket 16).
  *     Below the solid's own wall (found by walking its far side down from the
  *     top) a piece is earth: plain tiles of the map's outer edge. A house's
- *     face is used only for a house's own back (solid_floor, roof_at).
+ *     face is used only for a house's own back (solid_floor, roof_at). A
+ *     castle back takes only its front's plain masonry, the texture patches
+ *     the atlas reuses, never the gate or banner painted once (ticket 14).
  *  6. Its colours blend the tops above and in front of it, where it stands,
  *     darkened as the map's sides are; refreshed every frame (ticket 16).
  *  7. The new faces point -a. Back-face culling hides them from the stock
@@ -72,8 +74,11 @@ typedef struct {
 #define NO_EDGE (-1)
 typedef struct {
     short head, foot;
-    unsigned char full; /* the tile is a whole cell by one step, both triangles there: it can stand in for another */
-    unsigned char roof; /* its face stands under a structure's top (see structure_at): a house front */
+    unsigned char full;    /* the tile is a whole cell by one step, both triangles there: it can stand in for another */
+    unsigned char roof;    /* its face stands under a structure's top (see roof_at): a house or castle front */
+    unsigned char house;   /* ... under a house's roof (see house_at), not a castle's flat stone top */
+    unsigned char generic; /* both its triangles' texture patches are painted for other tiles too (ticket 14) */
+    unsigned char reuse;   /* how many triangles share the rarer of its two patches (up to 255) */
 } edges;
 
 typedef struct {
@@ -85,6 +90,7 @@ typedef struct {
     int winding;      /* +1 if the game's front faces wind counter-clockwise about their normal */
     edges *tile;      /* per triangle, for the +x/+z side faces: the paint its tile carries */
     unsigned terrain; /* bit per atlas column: top materials of the ground (see build_tiles) */
+    unsigned roofing; /* bit per atlas column: materials of sloped tops that aren't ground: house roofs */
     float light[3];   /* per axis (0 = x, 2 = z): how much darker the map's +a sides are than its tops */
     int flags;        /* HS_* */
     /* output under construction */
@@ -278,7 +284,7 @@ static edges edges_at(const ctx *c, int axis, float plane, float s, int k, int l
     float hx = axis == 0 ? plane - (float)low * EPS_PLANE : s, hz = axis == 0 ? s : plane - (float)low * EPS_PLANE;
     float foot, top;
     int fm = material_at(c, lx, lz, &foot), tm = material_at(c, hx, hz, &top);
-    edges e = {NO_EDGE, NO_EDGE, 0, 0};
+    edges e = {NO_EDGE, NO_EDGE, 0, 0, 0, 0, 0};
     if (k >= (int)floorf(top / STEP + 0.5f) - 1)
         e.head = (short)tm;
     if (k <= (int)floorf(foot / STEP + 0.5f))
@@ -298,6 +304,18 @@ static int edge_cost(int want, int have)
 static int mismatch(edges want, edges have) { return edge_cost(want.head, have.head) + edge_cost(want.foot, have.foot); }
 #define BAD 4
 
+/* A tile is generic if each of its triangles' texture patches is used at least
+ * this often (ticket 14). Not 2: some carvings are painted twice, on two
+ * neighbouring tiles of one wall. */
+#define GENERIC_MIN 3
+
+/* Which tiles matching_side may pick: ground faces only (0), or also */
+#define PICK_STRUCTURE 1 /* structures' faces: a house back mirrors its house */
+#define PICK_CASTLE 2    /* only a castle front's own plain masonry: its generic tiles, on its own plane */
+
+/* A castle's face: a structure's, not under a house roof. */
+static int castle_tile(const edges *e) { return e->roof && !e->house; }
+
 /* The bounds of triangle t in (s, y); 1 if they are one whole cell by one step. */
 static int tile_box(const ctx *c, int axis, int t, float box[4])
 {
@@ -313,33 +331,81 @@ static int tile_box(const ctx *c, int axis, int t, float box[4])
            fabsf(box[2] - k * STEP) < 1e-3f && fabsf(box[3] - (k + 1) * STEP) < 1e-3f;
 }
 
-/* Whether side triangle t (pointing +a) is half of a whole tile whose other
- * half is there too. */
-static int whole_tile(const ctx *c, int axis, int t)
+/* If side triangle t (pointing +a) is half of a whole tile, the other half;
+ * else -1. */
+static int tile_partner(const ctx *c, int axis, int t)
 {
     float box[4], other[4];
     if (!tile_box(c, axis, t, box))
-        return 0;
+        return -1;
     const strip *st = &c->side[axis ? 1 : 0][0];
     int k = (int)floorf((box[0] + box[1]) / 2 - st->s0);
     if (k < 0 || k >= st->n)
-        return 0;
+        return -1;
     for (int i = st->start[k]; i < st->start[k + 1]; i++) {
         int u = st->idx[i];
         if (u == t || fabsf(P(c, u, 0)[axis] - P(c, t, 0)[axis]) > EPS_PLANE || !tile_box(c, axis, u, other))
             continue;
         if (fabsf(other[0] - box[0]) < 1e-3f && fabsf(other[2] - box[2]) < 1e-3f)
-            return 1;
+            return u;
     }
-    return 0;
+    return -1;
+}
+
+/* How many triangles of the mesh are painted with the same texture patch as
+ * each one (its three UVs, to a quarter texel): per triangle. The atlas paints a
+ * plain stretch of masonry, rock or earth once and reuses it across many tiles;
+ * a gate, a torch's glow or a banner is painted once, for its one place. */
+static int *patch_counts(const ctx *c)
+{
+    int slots = 1;
+    while (slots < 2 * c->tris + 16)
+        slots *= 2;
+    uint32_t(*key)[3] = malloc(sizeof *key * (size_t)slots);
+    int *num = calloc((size_t)slots, sizeof *num), *at = malloc(sizeof(int) * ((size_t)c->tris + 1));
+    if (!key || !num || !at) {
+        free(key), free(num), free(at);
+        return NULL;
+    }
+    for (int t = 0; t < c->tris; t++) {
+        uint32_t q[3];
+        for (int i = 0; i < 3; i++) { /* a quarter texel of the 2048x1024 atlas */
+            const float *uv = c->v[3 * t + i].uv;
+            q[i] = ((uint32_t)lroundf(uv[0] * 8192.0f) & 0xffff) | ((uint32_t)lroundf(uv[1] * 4096.0f) & 0xffff) << 16;
+        }
+        for (int i = 0; i < 2; i++) /* the same patch whatever the vertex order */
+            for (int j = 0; j + 1 < 3 - i; j++)
+                if (q[j] > q[j + 1]) {
+                    uint32_t x = q[j];
+                    q[j] = q[j + 1], q[j + 1] = x;
+                }
+        uint64_t hash = ((uint64_t)q[0] * 0x9E3779B97F4A7C15ull) ^ ((uint64_t)q[1] * 0xC2B2AE3D27D4EB4Full) ^
+                        ((uint64_t)q[2] * 0x165667B19E3779F9ull);
+        int h = (int)((hash >> 23) & (uint64_t)(slots - 1));
+        while (num[h] && memcmp(key[h], q, sizeof q))
+            h = (h + 1) & (slots - 1);
+        memcpy(key[h], q, sizeof q);
+        num[h]++;
+        at[t] = h;
+    }
+    for (int t = 0; t < c->tris; t++)
+        at[t] = num[at[t]];
+    free(key), free(num);
+    return at;
 }
 
 static float outer_plane(const ctx *c, int axis, float s);
 
+/* The atlas column (1/16 of its width) of top triangle t: its material. */
+static int top_column(const ctx *c, int t)
+{
+    return (int)floorf((c->v[3 * t].uv[0] + c->v[3 * t + 1].uv[0] + c->v[3 * t + 2].uv[0]) / 3 * 16.0f);
+}
+
 /* Whether the top just inside a face (axis, a-value, at s; inside is the -a
  * side for side = -1) belongs to a structure rather than the ground: a sloped
  * roof, or a material the map's outer edges never stand under (a house's
- * roof tiles, even where they lie flat). */
+ * roof tiles, even where they lie flat; a castle's stone). */
 static int roof_at(const ctx *c, int axis, float pa, float s, int side)
 {
     float x = axis == 0 ? pa + (float)side * EPS_PLANE : s, z = axis == 0 ? s : pa + (float)side * EPS_PLANE, y;
@@ -348,16 +414,34 @@ static int roof_at(const ctx *c, int axis, float pa, float s, int side)
         return 0;
     if (N(c, t)[1] < 0.95f)
         return 1;
-    int col = (int)floorf((c->v[3 * t].uv[0] + c->v[3 * t + 1].uv[0] + c->v[3 * t + 2].uv[0]) / 3 * 16.0f);
+    int col = top_column(c, t);
     return col >= 0 && col < 32 && !(c->terrain & (1u << col));
+}
+
+/* Whether that structure is a house rather than a castle (ticket 14): under a
+ * sloped roof, or a material that slopes elsewhere on the map (a roof's tiles
+ * where they lie flat). A castle's top is flat stone throughout. A house back
+ * mirrors its front, windows and all; a castle back takes only its front's
+ * plain masonry, never its gate, banner or torch glow. */
+static int house_at(const ctx *c, int axis, float pa, float s, int side)
+{
+    float x = axis == 0 ? pa + (float)side * EPS_PLANE : s, z = axis == 0 ? s : pa + (float)side * EPS_PLANE, y;
+    int t = top_tri(c, x, z, &y);
+    if (t < 0 || !roof_at(c, axis, pa, s, side))
+        return 0;
+    int col = top_column(c, t);
+    return N(c, t)[1] < 0.95f || (col >= 0 && col < 32 && (c->roofing & (1u << col)));
 }
 
 /* Fills tile for every side face pointing +x or +z. */
 static int build_tiles(ctx *c)
 {
     c->tile = malloc(sizeof *c->tile * ((size_t)c->tris + 1));
-    if (!c->tile)
+    int *patch = patch_counts(c);
+    if (!c->tile || !patch) {
+        free(patch);
         return -1;
+    }
     /* The ground's materials: the tops the map's outer +x and +z edges stand
      * under. The artists built those edges as the map's earth, and they show
      * in the Default View. */
@@ -375,11 +459,19 @@ static int build_tiles(ctx *c)
         int top = top_tri(c, x, z, &y);
         if (top < 0 || N(c, top)[1] < 0.95f)
             continue;
-        int col = (int)floorf((c->v[3 * top].uv[0] + c->v[3 * top + 1].uv[0] + c->v[3 * top + 2].uv[0]) / 3 * 16.0f);
+        int col = top_column(c, top);
         if (col >= 0 && col < 32)
             c->terrain |= 1u << col;
     }
+    c->roofing = 0;
     for (int t = 0; t < c->tris; t++) {
+        const float *n = N(c, t);
+        int col = top_column(c, t);
+        if (n[1] > UP_MIN && n[1] < 0.95f && col >= 0 && col < 32 && !(c->terrain & (1u << col)))
+            c->roofing |= 1u << col;
+    }
+    for (int t = 0; t < c->tris; t++) {
+        memset(&c->tile[t], 0, sizeof c->tile[t]);
         c->tile[t].head = c->tile[t].foot = NO_EDGE;
         const float *n = N(c, t);
         int axis = n[0] >= SIDE_MIN ? 0 : n[2] >= SIDE_MIN ? 2 : -1;
@@ -390,9 +482,15 @@ static int build_tiles(ctx *c)
         for (int i = 0; i < 3; i++)
             s += P(c, t, i)[sa] / 3, y += P(c, t, i)[1] / 3;
         c->tile[t] = edges_at(c, axis, P(c, t, 0)[axis], s, (int)floorf(y / STEP), +1);
-        c->tile[t].full = (unsigned char)whole_tile(c, axis, t);
+        int other = tile_partner(c, axis, t);
+        c->tile[t].full = other >= 0;
         c->tile[t].roof = (unsigned char)roof_at(c, axis, P(c, t, 0)[axis], s, -1);
+        c->tile[t].house = (unsigned char)house_at(c, axis, P(c, t, 0)[axis], s, -1);
+        c->tile[t].generic = other >= 0 && patch[t] >= GENERIC_MIN && patch[other] >= GENERIC_MIN;
+        int r = other >= 0 && patch[other] < patch[t] ? patch[other] : patch[t];
+        c->tile[t].reuse = (unsigned char)(r > 255 ? 255 : r);
     }
+    free(patch);
     return 0;
 }
 
@@ -476,14 +574,15 @@ static float outer_plane(const ctx *c, int axis, float s)
 }
 
 /* The existing side face pointing (axis, +1) whose paint best suits a piece
- * that wants `want`, within MATCH_RING cells along s; -1 if none. Among equals
- * it prefers tiles of the face at a-value like_plane (NaN: none), then of the
- * map's outer edge (its earth), then any wall; then the
- * nearest. A cliff stays the same cliff, rather than turning into a castle or
- * a house front. *cost gets its mismatch. */
+ * that wants `want`, within MATCH_RING cells along s, of the kinds in `pick`
+ * (PICK_*); -1 if none. Among equals it prefers tiles of the face at a-value
+ * like_plane (NaN: none), then of the map's outer edge (its earth), then any
+ * wall; then the nearest. A cliff stays the same cliff, rather than turning
+ * into a castle or a house front. With PICK_CASTLE it keeps to like_plane and
+ * prefers the most reused tiles. *cost gets its mismatch. */
 #define MATCH_RING 6
 static int matching_side(const ctx *c, int axis, float plane, float s, float y, edges want, float like_plane,
-                         int allow_roof, int *cost)
+                         int pick, int *cost)
 {
     float edge_plane = outer_plane(c, axis, s);
     const strip *st = &c->side[axis ? 1 : 0][0];
@@ -497,7 +596,10 @@ static int matching_side(const ctx *c, int axis, float plane, float s, float y, 
                 continue;
             for (int i = st->start[k]; i < st->start[k + 1]; i++) {
                 int t = st->idx[i];
-                if (!c->tile[t].full || (c->tile[t].roof && !allow_roof))
+                const edges *e = &c->tile[t];
+                if (!e->full || (e->roof && !(pick & PICK_STRUCTURE)) ||
+                    ((pick & PICK_CASTLE) &&
+                     (!castle_tile(e) || !e->generic || fabsf(P(c, t, 0)[axis] - like_plane) > EPS_PLANE)))
                     continue;
                 float cs = 0, cy = 0;
                 for (int j = 0; j < 3; j++)
@@ -507,6 +609,8 @@ static int matching_side(const ctx *c, int axis, float plane, float s, float y, 
                 float pa = P(c, t, 0)[axis];
                 if (like_plane == like_plane && fabsf(pa - like_plane) > EPS_PLANE)
                     score += fabsf(pa - edge_plane) <= EPS_PLANE ? 5e2f : 1e3f;
+                if (pick & PICK_CASTLE) /* the plainest masonry: the tiles the atlas reuses most */
+                    score += 200.0f / (float)e->reuse;
                 if (score < best_score)
                     best_score = score, best = t;
             }
@@ -519,8 +623,10 @@ static int matching_side(const ctx *c, int axis, float plane, float s, float y, 
 
 /* Tile t is a plain one (no edge paint) on some wall. Rather than repeat it
  * down the new face, wrap the wall's whole run of plain tiles at t's s, as a
- * texture repeats: the tile for band k. Returns t if there is no better one. */
-static int wrap_plain(const ctx *c, int axis, int t, int k)
+ * texture repeats: the tile for band k. With generic_only, a castle's, the run
+ * skips its one-off tiles, so the gate doesn't come back lower down. Returns t
+ * if there is no better one. */
+static int wrap_plain(const ctx *c, int axis, int t, int k, int generic_only)
 {
     const strip *st = &c->side[axis ? 1 : 0][0];
     float box[4], plane = P(c, t, 0)[axis];
@@ -539,7 +645,7 @@ static int wrap_plain(const ctx *c, int axis, int t, int k)
         for (int i = st->start[b]; i < st->start[b + 1]; i++) {
             int u = st->idx[i];
             if (!c->tile[u].full || c->tile[u].head != NO_EDGE || c->tile[u].foot != NO_EDGE ||
-                fabsf(P(c, u, 0)[axis] - plane) > EPS_PLANE)
+                (generic_only && !c->tile[u].generic) || fabsf(P(c, u, 0)[axis] - plane) > EPS_PLANE)
                 continue;
             float ub[4];
             tile_box(c, axis, u, ub);
@@ -862,6 +968,13 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
     edges seek = want;
     seek.foot = NO_EDGE;
     int cost = 0, laid = 0;
+    /* What this piece's own solid is: ground, a house (its back mirrors its
+     * front) or a castle (its back is its front's plain masonry). */
+    int pick = 0, castle = 0;
+    if (roof_at(c, axis, plane, cs, +1)) {
+        pick = PICK_STRUCTURE;
+        castle = (c->flags & HS_PLAIN_CASTLE) && !house_at(c, axis, plane, cs, +1);
+    }
 #ifdef HS_DEBUG
     int cat = src >= 0 ? 1 : 4; /* how the piece got its tile, for tools/hstest/render cat */
 #endif
@@ -872,7 +985,7 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
         int alt = matching_side(c, axis, plane, cs, cy, seek, outer_plane(c, axis, cs), 0, &cost);
         if (alt >= 0) {
             if (seek.head == NO_EDGE)
-                alt = wrap_plain(c, axis, alt, (int)floorf(cy / STEP));
+                alt = wrap_plain(c, axis, alt, (int)floorf(cy / STEP), 0);
             src = alt;
             lay_over(c, axis, src, cs, cy, &off_s, &off_y);
             laid = 1;
@@ -882,20 +995,38 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
         }
     } else if (src >= 0) {
         int have = mismatch(want, c->tile[src]);
-        if (have >= BAD && (c->flags & HS_MATCH_EDGES)) {
-            c->st.misfit++;
-            int alt = matching_side(c, axis, plane, cs, cy, seek, P(c, src, 0)[axis], roof_at(c, axis, plane, cs, +1),
-                                    &cost);
-            if (alt >= 0 && mismatch(want, c->tile[alt]) < have) {
+        /* A castle back keeps its front's tile only if that is plain masonry
+         * the atlas reuses: the gate, the banner and the torches' glow are
+         * painted once, for the front alone (ticket 14). */
+        int feature = castle && !c->tile[src].generic;
+        if ((have >= BAD || feature) && (c->flags & HS_MATCH_EDGES)) {
+            if (feature)
+                c->st.feature++;
+            else
+                c->st.misfit++;
+            /* A one-off tile takes the nearest plain masonry of the same front,
+             * painted for both its edges (they are its own wall's tiles, so a
+             * water line at the foot only where it stands in water). A front
+             * with none near (every tile painted once) keeps its mirror, as
+             * ticket 16 drew it. */
+            float like = P(c, src, 0)[axis];
+            int alt = feature ? matching_side(c, axis, plane, cs, cy, want, like, pick | PICK_CASTLE, &cost)
+                              : matching_side(c, axis, plane, cs, cy, seek, like, pick, &cost);
+            if (alt >= 0 && (feature || mismatch(want, c->tile[alt]) < have)) {
                 if (seek.head == NO_EDGE)
-                    alt = wrap_plain(c, axis, alt, (int)floorf(cy / STEP));
+                    alt = wrap_plain(c, axis, alt, (int)floorf(cy / STEP), feature);
                 src = alt, c->st.resourced++;
                 lay_over(c, axis, src, cs, cy, &off_s, &off_y);
                 laid = 1;
 #ifdef HS_DEBUG
-                cat = 2;
+                cat = feature ? 5 : 2;
 #endif
             }
+#ifdef HS_DEBUG
+            else
+                fprintf(stderr, "kept: %s axis %c plane %.3f s %.3f y %.2f steps\n", feature ? "feature" : "misfit",
+                        axis ? 'z' : 'x', plane, cs, cy / STEP);
+#endif
         }
     } else {
 #ifdef HS_DEBUG
@@ -904,8 +1035,8 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
         c->st.no_source++;
         if (!may_borrow)
             return 0;
-        if (((c->flags & HS_MATCH_EDGES) ? (src = matching_side(c, axis, plane, cs, cy, seek, NAN, roof_at(c, axis, plane, cs, +1), &cost)) : -1) < 0 &&
-            (src = nearest_side(c, axis, plane, cs, cy)) < 0)
+        src = (c->flags & HS_MATCH_EDGES) ? matching_side(c, axis, plane, cs, cy, seek, NAN, pick, &cost) : -1;
+        if (src < 0 && (src = nearest_side(c, axis, plane, cs, cy)) < 0)
             return 0;
         c->st.fallback++;
         lay_over(c, axis, src, cs, cy, &off_s, &off_y);

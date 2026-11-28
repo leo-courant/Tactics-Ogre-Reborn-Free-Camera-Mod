@@ -41,6 +41,8 @@ typedef struct {
     int misfit;      /* pieces whose far-side tile was painted for other edges */
     int resourced;   /* ... given the nearest tile that suits their own edges better */
     int earth;       /* pieces below the solid's own walls, given plain earth (the map's edge) */
+    int feature;     /* ticket 14: castle-back pieces whose front tile is a one-off (gate, torch,
+                        banner), given the front's plain masonry (counted in resourced if found) */
 } hs_stats;
 
 typedef struct {
@@ -54,6 +56,8 @@ typedef struct {
 /* hs_build flags. */
 #define HS_MATCH_EDGES 1 /* ticket 16: a piece whose far-side tile is painted for other edges (a
                             water line, a grass overhang) takes a tile that suits its own */
+#define HS_PLAIN_CASTLE 2 /* ticket 14: a castle back takes only its front's generic tiles (texture
+                             patches the atlas reuses), never its gate, banner or torch glow */
 
 /* Builds the missing -x and -z faces of a mesh (a non-indexed triangle list of
  * count vertices). Returns 0 on success, -1 if out of memory. On success *out

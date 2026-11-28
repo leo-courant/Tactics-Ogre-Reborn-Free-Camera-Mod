@@ -58,9 +58,11 @@ void hs_draw_stub(void);
 
 /* Analysis switch: memscan finds the marker and sets `on` to compare in one
  * session (tools/memscan/hs.py). Not a player setting. 0 = off, else bit 0 on;
- * HS_T13_TEXTURES and HS_FAR_LIGHT bring back ticket 13's choices. */
+ * HS_T13_TEXTURES and HS_FAR_LIGHT bring back ticket 13's choices,
+ * HS_T16_STRUCTURES ticket 16's castle backs (the whole front mirrored). */
 #define HS_T13_TEXTURES 2
 #define HS_FAR_LIGHT 4
+#define HS_T16_STRUCTURES 8
 static volatile struct {
     char marker[16];
     uint32_t on;
@@ -128,10 +130,10 @@ static mesh_entry *find_or_build(const hs_vertex *mesh, int count, int flags)
     }
     slot->built = 1;
     log_line("hidden sides: mesh %p (%d vertices, flags %d): %d new vertices, %d pieces (%d borrowed a "
-             "neighbour's texture, %d dropped with no face behind them, %d of %d far-side tiles painted "
-             "for other edges replaced), %.1f ms",
+             "neighbour's texture, %d dropped with no face behind them, %d of %d far-side tiles replaced: "
+             "%d painted for other edges, %d a castle front's one-off tiles), %.1f ms",
              (void *)mesh, count, flags, slot->faces.count, st->pieces, st->fallback, st->no_source - st->fallback,
-             st->resourced, st->misfit, ms);
+             st->resourced, st->misfit + st->feature, st->misfit, st->feature, ms);
     return slot;
 }
 
@@ -152,7 +154,8 @@ void hs_draw_hook(void *cmd, int topology, int count)
 
     if (first == 0) { /* the mesh's first group: once a frame */
         uint32_t mode = hs_switch.on;
-        current = find_or_build(mesh, (int)hdr[1], mode & HS_T13_TEXTURES ? 0 : HS_MATCH_EDGES);
+        int flags = mode & HS_T13_TEXTURES ? 0 : HS_MATCH_EDGES | (mode & HS_T16_STRUCTURES ? 0 : HS_PLAIN_CASTLE);
+        current = find_or_build(mesh, (int)hdr[1], flags);
         if (current && current->built)
             hs_update_colours(mesh, &current->faces, !(mode & HS_FAR_LIGHT));
     }

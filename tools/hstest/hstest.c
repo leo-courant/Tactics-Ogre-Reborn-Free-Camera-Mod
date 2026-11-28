@@ -4,8 +4,9 @@
  *   hstest VERTS.bin                 one line of stats
  *   hstest VERTS.bin NEW.bin [MODE]  also write the new vertices (same 36-byte layout)
  *
- * MODE: t16 (default) as the mod draws them; t13 with ticket 13's textures and
- * light; farlight with ticket 16's textures but the far side's light.
+ * MODE: on (default) as the mod draws them; t16 with ticket 16's structure backs
+ * (a castle back mirrors its whole front); t13 with ticket 13's textures and
+ * light; farlight with today's textures but the far side's light.
  *
  * Build and run with tools/hstest/run.sh. Analysis tool only. */
 
@@ -38,8 +39,9 @@ int main(int argc, char **argv)
     }
     fclose(f);
 
-    const char *mode = argc > 3 ? argv[3] : "t16";
-    int flags = strcmp(mode, "t13") ? HS_MATCH_EDGES : 0, lit_here = !strcmp(mode, "t16");
+    const char *mode = argc > 3 ? argv[3] : "on";
+    int flags = !strcmp(mode, "t13") ? 0 : !strcmp(mode, "t16") ? HS_MATCH_EDGES : HS_MATCH_EDGES | HS_PLAIN_CASTLE;
+    int lit_here = strcmp(mode, "t13") && strcmp(mode, "farlight");
     clock_t t0 = clock();
     hs_faces out;
     int rc = hs_build(v, count, flags, &out);
@@ -52,9 +54,9 @@ int main(int argc, char **argv)
     int gs, gn;
     hs_group_range(&out, 0, count, &gs, &gn);
     printf("%s vertices %d new %d (in group range %d) planes %d pieces %d covered %d no_source %d "
-           "fallback %d  misfit %d resourced %d earth %d  %.1f ms\n",
+           "fallback %d  misfit %d feature %d resourced %d earth %d  %.1f ms\n",
            argv[1], count, out.count, gn, out.stats.planes, out.stats.pieces, out.stats.covered,
-           out.stats.no_source, out.stats.fallback, out.stats.misfit, out.stats.resourced, out.stats.earth, ms);
+           out.stats.no_source, out.stats.fallback, out.stats.misfit, out.stats.feature, out.stats.resourced, out.stats.earth, ms);
     if (argc > 2) {
         FILE *o = fopen(argv[2], "wb");
         if (!o || fwrite(out.v, 36, (size_t)out.count, o) != (size_t)out.count) {
