@@ -1901,6 +1901,8 @@ int hs_parse_edits(const char *text, hs_edit **edits, int *mesh_count, uint32_t 
             *mesh_sum = (uint32_t)v;
             continue;
         }
+        if (!strcmp(tok[0], "done") && nt == 1)
+            continue; /* the editor's mark that the user finished this mesh; nothing to build */
         if (n == cap) {
             cap = cap ? 2 * cap : 64;
             hs_edit *grown = realloc(*edits, sizeof **edits * (size_t)cap);

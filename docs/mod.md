@@ -53,7 +53,7 @@ Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 ver
 
 ## Painted tiles (ticket 19)
 
-- The user's edits from `tools/editor` live in the repo as `mod/edits/<map>.txt`. The mod reads them from a folder `tor-free-camera-edits` next to the DLL: copy the files there. (Slice 5 of ticket 19 decides how the release ships them.)
+- The user's edits from `tools/editor` live in the repo as `mod/edits/*.txt`, one file per mesh. Variants of a map with the same mesh (`_t00`, `_t20`, ...) share one file, named after the first of them. The mod reads them from a folder `tor-free-camera-edits` next to the DLL: `make install` copies them there, after `tools/editor/meshes.py check`. (Slice 5 of ticket 19 decides how the release ships them.)
 - When a map's Hidden Sides are built (once per map), the mod reads every `*.txt` in that folder and applies the one whose `mesh` line matches the loaded mesh: its vertex count and `hs_mesh_sum`. The log says so: `hidden sides: bg003_01_c0_t00.txt: 23 painted tiles applied, 0 found no new face`. A malformed file is skipped with its line number in the log.
 - Edits apply on top of today's generator only. `tools/memscan/hs.py noedits` shows the generator alone, for before/after captures; `on` reads the folder again, so a changed file can be tried without restarting.
 - **The key holds in the game** (checked at Almorica, 2026-11-28): the mesh the game loads is the file's, positions, normals and UVs byte for byte; only the colours differ, because the game animates them, and `hs_mesh_sum` reads positions only.

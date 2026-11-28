@@ -11,17 +11,21 @@ decoded meshes and atlases it caches go to analysis/editor/cache/ (gitignored).
   serve.py [--port N] [--bg DIR] [--open]   (--open: open the page in the browser)
 
 The user's edits (ticket 19) are the one thing written into the repo: one text
-file per map in mod/edits/, coordinates only (tools/editor/README.md).
+file per mesh in mod/edits/, coordinates only (tools/editor/README.md). Variants of
+a map with the same mesh share that file (tools/editor/meshes.py); it is found by
+its mesh line, and a new one is named after the first map file of the mesh.
 
 Endpoints (NAME is a map file name without .dat, e.g. bg003_01_c0_t00):
   GET  /                          the editor page
-  GET  /api/maps                  the map files and how many tiles each has painted, as JSON
+  GET  /api/maps                  the map files, their mesh, the files sharing it, and what its
+                                  edits file holds (painted tiles, done), as JSON
   GET  /api/map/NAME/thumb.png    a picture of the map in the Default View (tools/hstest/render.c)
   GET  /api/map/NAME/info         header, grid and mesh key, as JSON
   GET  /api/map/NAME/mesh.bin     the map's vertex block (36-byte vertices)
   GET  /api/map/NAME/atlas.png    the map's colour atlas
-  GET  /api/map/NAME/edits        the map's saved edits (empty if none)
-  PUT  /api/map/NAME/edits        save them (a file with no edit lines is removed)
+  GET  /api/map/NAME/edits        the map's edits file, as JSON: its name, text ('' if none),
+                                  the variants sharing it, and why it can't be saved (if so)
+  PUT  /api/map/NAME/edits        save them (a file with no edit lines and no done mark is removed)
   POST /api/map/NAME/preview      run the generator with the edits in the body (?mode=on|t16|t13|farlight;
                                   edits apply in "on" only): JSON with the stats, the new vertices
                                   (base64, same layout) and, per new triangle, the tile it shows
@@ -43,6 +47,10 @@ ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'mapfile'))
 from bgmap import BgMap  # noqa: E402
 
+sys.path.insert(0, HERE)
+import meshes  # noqa: E402
+from meshes import mesh_sum  # noqa: E402
+
 CACHE = os.path.join(ROOT, 'analysis', 'editor', 'cache')
 EDITS = os.path.join(ROOT, 'mod', 'edits')
 HSTEST = os.path.join(ROOT, 'analysis', 'editor', 'hstest')
@@ -50,7 +58,6 @@ RENDER = os.path.join(ROOT, 'analysis', 'editor', 'render')
 DEFAULT_BG = os.path.expanduser('~/.local/share/Steam/steamapps/common/Tactics Ogre Reborn/Data/bg')
 MODES = ('on', 't16', 't13', 'farlight')  # tools/hstest's modes
 NAME_RE = re.compile(r'^[A-Za-z0-9_]+$')
-MAP_RE = re.compile(r'^bg\d{3}_[0-9A-F]{2}_.*\.dat$')  # battle maps (not bg_common.dat)
 STATIC = {'/': ('index.html', 'text/html; charset=utf-8'),
           '/editor.js': ('editor.js', 'text/javascript; charset=utf-8')}
 
@@ -80,17 +87,59 @@ def atlas_png(m, out):
 class Maps:
     def __init__(self, bg):
         self.bg = bg
+        self.keys = meshes.survey(bg)  # name -> mesh key and geometry hash
+        self.groups = meshes.groups_of(self.keys)  # key -> the map files with that mesh
+        self.clashes = meshes.clashes(self.keys, self.groups)
+        for line in meshes.problems(self.keys, self.groups, meshes.edit_files(EDITS)):
+            print('warning:', line, flush=True)
 
     def list(self):
-        return [{'name': n, 'edits': self.edit_count(n)}
-                for n in sorted(f[:-4] for f in os.listdir(self.bg) if MAP_RE.match(f))]
+        files = meshes.edit_files(EDITS)
+        by_key = meshes.files_by_key(files)
+        out = []
+        for name, k in sorted(self.keys.items()):
+            fs = by_key.get(k['key'], [])
+            e = files[fs[0]] if fs else {'edits': 0, 'done': False}
+            out.append({'name': name, 'key': k['key'], 'variants': self.groups[k['key']],
+                        'file': fs[0] if fs else None, 'edits': e['edits'], 'done': e['done']})
+        return out
 
-    def edit_count(self, name):
-        p = self.edits_path(name)
-        if not os.path.exists(p):
-            return 0
-        lines = (ln.split('#')[0].strip() for ln in open(p))
-        return sum(1 for ln in lines if ln and not ln.startswith('mesh'))
+    def edits(self, name):
+        """The map's edits file (found by its mesh line), and why it can't be saved, if so."""
+        key = self.keys[name]['key']
+        fs = meshes.files_by_key(meshes.edit_files(EDITS)).get(key, [])
+        variants = self.groups[key]
+        refuse = ''
+        if key in self.clashes:
+            refuse = (f'mesh key {key} is shared by different meshes ({" ".join(self.clashes[key])}): '
+                      'the mod could not tell them apart, so painting is off (tools/editor/meshes.py)')
+        elif len(fs) > 1:
+            refuse = (f'mesh {key} has {len(fs)} edits files in mod/edits ({" ".join(fs)}); '
+                      'the mod would take whichever it finds first. Merge them into one, then reload')
+        file = fs[0] if fs else variants[0] + '.txt'
+        p = os.path.join(EDITS, file)
+        text = open(p, encoding='utf-8').read() if fs else ''
+        return {'file': file, 'exists': bool(fs), 'text': text, 'key': key, 'variants': variants, 'refuse': refuse}
+
+    def save_edits(self, name, text):
+        e = self.edits(name)
+        if e['refuse']:
+            raise ValueError(e['refuse'])
+        key, n, done, bad = meshes.read_edits(text)
+        if key != e['key']:
+            raise ValueError(f'the text names mesh {key}, but {name} has mesh {e["key"]}')
+        self.preview(name, 'on', text)  # the generator's own parser refuses a malformed file
+        if bad:
+            raise ValueError(f'line {bad} is not an edit')
+        p = os.path.join(EDITS, e['file'])
+        if n or done:
+            os.makedirs(EDITS, exist_ok=True)
+            with open(p + '.tmp', 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.replace(p + '.tmp', p)
+        elif os.path.exists(p):
+            os.remove(p)
+        return e['file']
 
     def thumb(self, name):
         """The map in the Default View, without Hidden Sides (Yaw 0 hides them anyway)."""
@@ -146,17 +195,6 @@ class Maps:
                     'new': base64.b64encode(open(new_p, 'rb').read()).decode(),
                     'shows': open(shows_p).read()}
 
-    def edits_path(self, name):
-        return os.path.join(EDITS, name + '.txt')
-
-
-def mesh_sum(raw, count):
-    """hs_mesh_sum (mod/src/hidden_sides.c): FNV-1a over 64 sampled positions."""
-    h = 2166136261
-    for i in range(0, count, count // 64 + 1):
-        for b in raw[36 * i:36 * i + 12]:
-            h = ((h ^ b) * 16777619) & 0xffffffff
-    return h
 
 
 def build_tools():
@@ -214,17 +252,9 @@ def handler(maps):
             if not name or what != 'edits':
                 return self.send(404, b'not found', 'text/plain')
             try:
-                text = self.body()
-                maps.preview(name, 'on', text)  # refuses a malformed file before it is saved
-                p = maps.edits_path(name)
-                if any(ln.split('#')[0].strip() and not ln.startswith('mesh') for ln in text.splitlines()):
-                    os.makedirs(EDITS, exist_ok=True)
-                    with open(p + '.tmp', 'w') as f:
-                        f.write(text)
-                    os.replace(p + '.tmp', p)
-                elif os.path.exists(p):
-                    os.remove(p)
-                return self.send(200, b'saved', 'text/plain')
+                if name not in maps.keys:
+                    return self.send(404, b'not found', 'text/plain')
+                return self.send(200, maps.save_edits(name, self.body()).encode(), 'text/plain')
             except Exception as e:  # noqa: BLE001
                 return self.send(400, f'{type(e).__name__}: {e}'.encode(), 'text/plain')
 
@@ -264,9 +294,7 @@ def handler(maps):
                     if what == 'thumb.png':
                         return self.file(maps.thumb(name), 'image/png')
                     if what == 'edits':
-                        p = maps.edits_path(name)
-                        text = open(p).read() if os.path.exists(p) else ''
-                        return self.send(200, text.encode(), 'text/plain; charset=utf-8')
+                        return self.send(200, json.dumps(maps.edits(name)).encode(), 'application/json')
                 return self.send(404, b'not found', 'text/plain')
             except FileNotFoundError as e:
                 return self.send(404, str(e).encode(), 'text/plain')

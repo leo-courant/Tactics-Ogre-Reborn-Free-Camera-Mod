@@ -94,7 +94,9 @@ int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out);
 int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *edits, int nedits, hs_faces *out);
 
 /* A mesh's key: an FNV-1a hash of 64 sampled positions. The hook tells loaded
- * meshes apart by it and its vertex count, and an edits file names its mesh so. */
+ * meshes apart by it and its vertex count, and an edits file names its mesh so.
+ * Variants of a map with the same geometry get the same key and so share edits;
+ * tools/editor/meshes.py checks that no two different meshes share one. */
 uint32_t hs_mesh_sum(const hs_vertex *v, int count);
 
 /* Reads an edits file (the format is in tools/editor/README.md): fills *edits

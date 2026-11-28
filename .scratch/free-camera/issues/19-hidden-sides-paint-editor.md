@@ -118,11 +118,37 @@ Each slice ends with something the user can try.
 - Preview: https://claude.ai/artifact/X26jn9eE43dcwHUvowxe7e
 - `make editor` starts the editor and opens it in the browser; `make install` / `make uninstall` put the mod and `mod/edits/` into the game folder and take them out again (repo root `Makefile`).
 
+### Slice 4: Every map (2026-11-28, awaiting the user's review)
+
+- **The key holds; no widening.** The 394 map files hold 308 meshes. Under every key, all files have the same positions and normals, so no two different meshes share a key.
+  - 72 meshes are shared by 2 to 5 files (158 files). In 66 the variants have another atlas (night, season). In 22 they change a few UVs: Almorica `_t20` 5 triangles, `bg320_32` only float rounding.
+  - Some meshes span map numbers (`bg213_01`, `_02`, `_04`, `_05`, `_07` are one mesh).
+  - Sharing covers geometry only: an edit names a tile by position, so a variant with other UVs shows its own version of the painted tile.
+- **One edits file per mesh.** The editor and the mod both find it by its `mesh` line. A new file is named after the first map file of the mesh (`bg003_01_c0_t00.txt` serves `_t20`).
+  - The editor refuses to save in three cases: a second file for the same mesh, a `mesh` line that isn't the map's own, or a key shared by different meshes (none exists).
+- **Done mark:** a `done` line in the file, shared by the variants. Set with the Done checkbox (D) and saved with Ctrl+S. The C parser accepts and ignores it. A file with only `done` is kept.
+- **Map list:** one card per mesh, with a button per variant, a done/painted badge and an all / not done / done menu. This replaces ticket 20.
+- **`tools/editor/meshes.py`:** `groups` lists the shared meshes. `check` exits 1 on a key clash, a malformed edits file, a file naming no known mesh, or two files for one mesh. `make install` runs `check` first; slice 5's package check can reuse it.
+  - Its parse check is rough (line shapes only); the editor runs the C parser on every save.
+- **Checks:**
+  - Python and C keys agree on 167 cached maps.
+  - Driven in headless Chromium:
+    - painted 52 tiles on `bg003_01_c0_t20` and marked it done; it saved to `bg003_01_c0_t00.txt`;
+    - opening `_t00` loaded the same 52 tiles and the done mark;
+    - the list and the filters show it;
+    - a duplicate file turns painting and Done off.
+  - Through the API: wrong mesh, malformed line, done-only and empty saves.
+  - `hstest` applies the file to both Almorica meshes (52 of 52 each).
+  - The DLL builds.
+  - Not run in the game: the hook was unchanged.
+  - The test file was removed.
+- Preview: https://claude.ai/artifact/TZQBGK7gFrBN8sauzD7uj6
+
 ### Next (written 2026-11-28, end of the session that built slices 1-3)
 
 Work is on branch `ticket-19-editor` (not merged into master yet; ask the user before merging).
 
-1. **Slice 4: variants share edits.**
+1. **Slice 4: variants share edits.** Done 2026-11-28, see "Slice 4" above; kept here for the record.
    - Group the map files by mesh: same vertex count and `hs_mesh_sum`. Then check offline, over all 394 files, that no two different meshes share a key. If any do, widen the key (hash all positions) in `hs_mesh_sum`, the hook and the editor together.
    - In the editor, opening a variant whose mesh already has saved edits (under another file name) loads and saves those, and the map list shows variants grouped or marked as sharing.
    - The mod already matches by the `mesh` line, so one file serves every variant with that mesh. Two files for one mesh: the mod takes the first one it finds, so the editor must not create a second.

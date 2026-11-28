@@ -16,7 +16,8 @@ const ui = {
   map: $('map'), mode: $('mode'), hs: $('hs'), tint: $('tint'), cull: $('cull'), nearest: $('nearest'), persp: $('persp'),
   painted: $('painted'), stats: $('stats'), pick: $('pick'), mapname: $('mapname'), status: $('status'),
   swatch: $('swatch'), brush: $('brush'), side: $('side'), atlasCanvas: $('atlasCanvas'), save: $('save'),
-  tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'),
+  tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'), mapShow: $('mapShow'),
+  done: $('done'), shared: $('shared'),
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -99,7 +100,7 @@ async function fetchOk(url, how, opts) {
   return r[how]();
 }
 
-// ---- edits: the text format of mod/edits/NAME.txt (tools/editor/README.md), as hidden_sides.c reads it ----
+// ---- edits: the text format of mod/edits/*.txt (tools/editor/README.md), as hidden_sides.c reads it ----
 
 const num = (v) => {
   const t = (+v).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
@@ -154,27 +155,37 @@ function parseEdit(line) {
 
 const tileKey = (e) => `${e.axis} ${num(e.plane)} ${e.s} ${e.k}`;
 let edits = new Map(); // tile key -> edit
-let editsBroken = ''; // a saved file this page can't read: painting stays off, so it isn't overwritten
+let editsBroken = ''; // a saved file this page can't read or mustn't write: painting stays off, so it isn't overwritten
+let done = false; // the user's mark that this mesh is finished (a "done" line)
+let editsFile = null; // the server's word on this map's edits file: its name, the variants sharing it
 
 function editsText() {
   const list = [...edits.values()].sort((a, b) => a.axis - b.axis || a.plane - b.plane || a.s - b.s || a.k - b.k);
-  return `# Hidden Sides edits for ${info.name} (ticket 19), painted in tools/editor.\n` +
+  return `# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:\n` +
+    `#   ${editsFile.variants.join(' ')}\n` +
     `# Coordinates only: which of the game's own textures each new tile shows.\n` +
-    `mesh ${info.vertices} ${info.sum}\n` + list.map(formatEdit).join('\n') + (list.length ? '\n' : '');
+    `mesh ${info.vertices} ${info.sum}\n` + (done ? 'done\n' : '') + list.map(formatEdit).join('\n') + (list.length ? '\n' : '');
 }
 
 function readEdits(text) {
   const out = new Map();
-  let mesh = null, bad = 0;
+  let mesh = null, bad = 0, isDone = false;
   text.split('\n').forEach((line, i) => {
     const t = line.split('#')[0].trim();
     if (!t) return;
     if (t.startsWith('mesh ')) { mesh = t.split(/\s+/); return; }
+    if (t === 'done') { isDone = true; return; }
     const e = parseEdit(t);
     if (!e) bad = bad || i + 1;
     else out.set(tileKey(e), e);
   });
-  return { edits: out, mesh, bad };
+  return { edits: out, mesh, bad, done: isDone };
+}
+
+// The other map files that share this one's edits, as short names (_t20, or the whole name).
+function sharedWith(name, variants) {
+  const base = name.replace(/_t\d+$/, '');
+  return variants.filter((v) => v !== name).map((v) => (v.startsWith(base + '_t') ? v.slice(base.length + 1) : v));
 }
 
 // ---- the brush: which of the game's textures to paint, as the user saw it ----
@@ -302,11 +313,12 @@ function setDirty(d) {
   drawMaps();
 }
 const canPaint = () => ui.mode.value === 'on' && !editsBroken && info;
+const canSave = () => !editsBroken && info;
 
 // Opens a map, asking first if this one has unsaved painted tiles.
 function goMap(name) {
   if (info && name === info.name) { showMaps(false); return; }
-  if (dirty && !confirm(`${info.name} has unsaved painted tiles. Leave without saving?`)) {
+  if (dirty && !confirm(`${info.name} has unsaved changes. Leave without saving?`)) {
     ui.map.value = info.name;
     return;
   }
@@ -325,7 +337,7 @@ async function load(name, keepView) {
       fetchOk(`/api/map/${name}/info`, 'json'),
       fetchOk(`/api/map/${name}/mesh.bin`, 'arrayBuffer'),
       new THREE.TextureLoader().loadAsync(`/api/map/${name}/atlas.png`),
-      fetchOk(`/api/map/${name}/edits`, 'text'),
+      fetchOk(`/api/map/${name}/edits`, 'json'),
     ]);
     if (seq !== loadSeq) return;
     info = inf;
@@ -347,14 +359,21 @@ async function load(name, keepView) {
     mapMesh = new THREE.Mesh(geometry(mesh), material);
     scene.add(mapMesh);
 
-    const r = readEdits(saved);
+    editsFile = saved;
+    const r = readEdits(saved.text);
     edits = r.edits;
+    done = r.done;
+    ui.done.checked = done;
     setDirty(false);
-    editsBroken = r.bad ? `mod/edits/${name}.txt line ${r.bad} isn't an edit: painting is off until it's fixed` : '';
-    const other = r.mesh && (+r.mesh[1] !== info.vertices || r.mesh[2] !== info.sum);
-    status(editsBroken || (other ? `These edits were painted on another mesh (${r.mesh.slice(1).join(' ')}); check them.`
-      : edits.size ? `${edits.size} painted tiles loaded from mod/edits/${name}.txt` : 'No painted tiles yet.'));
+    const where = `mod/edits/${saved.file}`;
+    editsBroken = saved.refuse || (r.bad ? `${where} line ${r.bad} isn't an edit: painting is off until it's fixed` : '');
+    ui.done.disabled = !!editsBroken;
+    const others = sharedWith(name, saved.variants);
+    const also = others.length ? ` (shared with ${others.join(', ')})` : '';
+    status(editsBroken || (saved.exists ? `${edits.size} painted tiles${done ? ', marked done,' : ''} loaded from ${where}${also}`
+      : 'No painted tiles yet.'));
     ui.mapname.textContent = `${info.mapname}  ${info.width}×${info.depth}`;
+    ui.shared.textContent = others.length ? `Same mesh as ${others.join(', ')}: painted tiles and the done mark are shared.` : '';
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
     await preview(true);
     if (seq !== loadSeq) return;
@@ -399,13 +418,19 @@ async function preview(force) {
 }
 
 async function save() {
-  if (!canPaint() || !dirty) return;
+  if (!canSave() || !dirty) return;
   try {
-    await fetchOk(`/api/map/${info.name}/edits`, 'text', { method: 'PUT', body: editsText() });
-    const m = maps.find((x) => x.name === info.name);
-    if (m) m.edits = edits.size;
+    const file = await fetchOk(`/api/map/${info.name}/edits`, 'text', { method: 'PUT', body: editsText() });
+    const kept = edits.size || done;
+    editsFile = { ...editsFile, file, exists: !!kept };
+    for (const m of maps) {
+      if (m.key === editsFile.key) Object.assign(m, { edits: edits.size, done, file: kept ? file : null });
+    }
     setDirty(false);
-    status(edits.size ? `Saved ${edits.size} painted tiles to mod/edits/${info.name}.txt` : `No painted tiles: mod/edits/${info.name}.txt removed`);
+    const others = sharedWith(info.name, editsFile.variants);
+    const also = others.length ? ` (shared with ${others.join(', ')})` : '';
+    status(kept ? `Saved ${edits.size} painted tiles${done ? ', marked done,' : ''} to mod/edits/${file}${also}`
+      : `No painted tiles: mod/edits/${file} removed`);
   } catch (e) {
     status(`Not saved: ${e}`);
   }
@@ -691,7 +716,8 @@ function setTab(tab) {
   drawAtlas();
 }
 
-// ---- the map browser: every map, with a picture and whether it has painted tiles ----
+// ---- the map browser: one card per mesh (variants with the same mesh share it), with a picture,
+// its painted tiles and the done mark ----
 
 function showMaps(on) {
   ui.mapsPane.hidden = !on;
@@ -700,26 +726,52 @@ function showMaps(on) {
 
 function drawMaps() {
   if (ui.mapsPane.hidden) return;
-  const f = ui.mapFilter.value.trim().toLowerCase();
-  const shown = maps.filter((m) => m.name.toLowerCase().includes(f));
-  const painted = maps.filter((m) => m.edits).length;
-  $('mapCount').textContent = `${shown.length} of ${maps.length} maps; ${painted} with painted tiles`;
+  const f = ui.mapFilter.value.trim().toLowerCase(), want = ui.mapShow.value;
+  const meshes = new Map(); // key -> its map files, in order
+  for (const m of maps) meshes.set(m.key, [...(meshes.get(m.key) || []), m]);
+  const all = [...meshes.values()];
+  const shown = all.filter((g) => g.some((m) => m.name.toLowerCase().includes(f)) &&
+    (want === 'all' || (want === 'done') === g[0].done));
+  const isDone = all.filter((g) => g[0].done).length, painted = all.filter((g) => g[0].edits).length;
+  $('mapCount').textContent = `${shown.length} shown. ${all.length} meshes in ${maps.length} map files: ` +
+    `${isDone} done, ${painted} with painted tiles.`;
   ui.mapGrid.textContent = '';
-  for (const m of shown) {
-    const card = document.createElement('button');
-    card.className = 'card' + (info && m.name === info.name ? ' current' : '');
+  for (const g of shown) {
+    const here = info && g.find((m) => m.name === info.name);
+    const first = here || g[0];
+    const card = document.createElement('div');
+    card.className = 'card' + (here ? ' current' : '');
     const img = document.createElement('img');
     img.loading = 'lazy';
-    img.src = `/api/map/${m.name}/thumb.png`;
+    img.src = `/api/map/${first.name}/thumb.png`;
     img.alt = '';
     const name = document.createElement('div');
-    name.textContent = m.name;
+    name.className = 'cardName';
+    name.textContent = g[0].name;
+    card.append(img, name);
+    if (g.length > 1) {
+      const vs = document.createElement('div');
+      vs.className = 'variants';
+      vs.append('Same mesh: ');
+      const base = g[0].name.replace(/_t\d+$/, ''), short = g.every((m) => /_t\d+$/.test(m.name) && m.name.startsWith(base + '_t'));
+      for (const m of g) {
+        const b = document.createElement('button');
+        b.textContent = short ? m.name.slice(base.length + 1) : m.name;
+        b.title = `open ${m.name}`;
+        b.classList.toggle('on', m === here);
+        b.onclick = (ev) => { ev.stopPropagation(); goMap(m.name); };
+        vs.append(b);
+      }
+      card.append(vs);
+    }
     const badge = document.createElement('div');
-    const unsaved = dirty && info && m.name === info.name;
-    badge.className = 'badge ' + (unsaved ? 'unsaved' : m.edits ? 'saved' : 'none');
-    badge.textContent = unsaved ? 'unsaved changes' : m.edits ? `${m.edits} painted tiles saved` : 'not painted';
-    card.append(img, name, badge);
-    card.onclick = () => goMap(m.name);
+    const unsaved = dirty && here;
+    const m = g[0];
+    badge.className = 'badge ' + (unsaved ? 'unsaved' : m.done ? 'done' : m.edits ? 'saved' : 'none');
+    badge.textContent = unsaved ? 'unsaved changes' : (m.done ? 'done' : '') + (m.done && m.edits ? ', ' : '') +
+      (m.edits ? `${m.edits} painted tiles` : m.done ? '' : 'not painted');
+    card.append(badge);
+    card.onclick = () => goMap(first.name);
     ui.mapGrid.append(card);
   }
 }
@@ -861,7 +913,13 @@ async function init() {
   const step = (k) => { const i = names.indexOf(info ? info.name : start) + k; if (i >= 0 && i < names.length) goMap(names[i]); };
   $('mapsBtn').onclick = () => showMaps(true);
   $('mapsClose').onclick = () => showMaps(false);
-  ui.mapFilter.oninput = drawMaps;
+  ui.mapFilter.oninput = ui.mapShow.onchange = drawMaps;
+  const toggleDone = () => {
+    if (!canSave()) { status(editsBroken); ui.done.checked = done; return; }
+    done = ui.done.checked;
+    setDirty(true);
+  };
+  ui.done.onchange = toggleDone;
   ui.save.onclick = save;
   for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => setTab(b.dataset.tab);
   window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
@@ -900,6 +958,7 @@ async function init() {
       0: () => gameView(0), '[': () => step(-1), ']': () => step(1),
       v: () => setTool('view'), b: () => setTool('brush'), f: () => setTool('fill'), i: () => setTool('pick'),
       x: () => setTool('erase'), m: mirror, r: turn, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
+      d: () => { if (!ui.done.disabled) toggle(ui.done); },
     };
     if (keys[k]) keys[k]();
   });
@@ -918,4 +977,5 @@ window.editor = {
   load, goMap, gameView, quarterTurn, ui, applyToggles, render, setTool, setBrush, undo, redo, preview, save, showMaps, setTab,
   get tiles() { return tileList; },
   get camera() { return camera; }, controls, get edits() { return edits; }, get brush() { return brush; },
+  get maps() { return maps; }, get editsFile() { return editsFile; }, get done() { return done; },
 };

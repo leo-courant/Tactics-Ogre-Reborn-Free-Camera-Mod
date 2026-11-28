@@ -17,11 +17,12 @@ dll:
 	mod/build.sh
 
 install: dll
+	python3 tools/editor/meshes.py check
 	cp build/dinput8.dll "$(GAME)/"
 	rm -rf "$(GAME)/tor-free-camera-edits"
 	mkdir -p "$(GAME)/tor-free-camera-edits"
 	if [ -d mod/edits ]; then cp mod/edits/*.txt "$(GAME)/tor-free-camera-edits/" 2>/dev/null || true; fi
-	@echo "installed: dinput8.dll and $$(ls "$(GAME)/tor-free-camera-edits" | wc -l) painted maps"
+	@echo "installed: dinput8.dll and $$(ls "$(GAME)/tor-free-camera-edits" | wc -l) painted meshes"
 
 uninstall:
 	rm -rf "$(GAME)/dinput8.dll" "$(GAME)/tor-free-camera-edits" "$(GAME)/tor-free-camera.log" "$(GAME)/tor-free-camera.ini"

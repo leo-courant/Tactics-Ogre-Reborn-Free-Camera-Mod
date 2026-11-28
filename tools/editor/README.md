@@ -19,7 +19,9 @@ To see your painted tiles in the game, `make install` copies the mod and `mod/ed
 
 ## Using it
 
-- **Maps… (L)** lists every map with a picture of it in the Default View, and says whether it has painted tiles saved. Type in the box to filter by file name.
+- **Maps… (L)** lists every mesh with a picture of it in the Default View, how many painted tiles it has saved, and whether it is marked done. Type in the box to filter by file name; the menu beside it shows all, not done, or done.
+  - Variants of a map with the same mesh (`_t00`, `_t20`, and sometimes other map numbers) share one card. Its buttons open each variant: they show the same painted tiles in their own colours.
+- **Done (D)** marks the mesh as finished, for every variant that shares it. It is saved with Ctrl+S like the tiles.
 - **Tools:**
   - **View (V):** drag turns the view, right-drag pans, the wheel zooms.
   - **Eyedropper (I, or Alt+click):** takes the texture of any face, whether a map face, a top, or a new face.
@@ -36,7 +38,12 @@ To see your painted tiles in the game, `make install` copies the mod and `mod/ed
 
 ## The edits file
 
-Saving writes `mod/edits/<map file name>.txt`. A file with no painted tiles is removed. It holds coordinates only: which of the game's own textures each tile shows, never pixels (ADR 0001, 0003). `hs_parse_edits` in `mod/src/hidden_sides.c` reads it.
+There is one file per mesh in `mod/edits/`. It holds coordinates only: which of the game's own textures each tile shows, never pixels (ADR 0001, 0003). `hs_parse_edits` in `mod/src/hidden_sides.c` reads it.
+
+- **Variants share it.** Many map files are variants with the same mesh and another atlas (night, season) or a few other UVs: 394 files hold 308 meshes. An edit names a tile by where it sits, so every variant shows its own version of the painted tiles.
+- **Found by its `mesh` line**, not its name, by the editor and the mod alike. A new file is named after the first map file with that mesh (`bg003_01_c0_t00.txt` serves `bg003_01_c0_t20` too).
+- **Only one per mesh.** With two, the mod would take whichever it finds first, so the editor refuses to save until they are merged.
+- A file with no painted tiles and no done mark is removed.
 
 ```
 # comments start with #
@@ -44,6 +51,7 @@ mesh 9810 cc27940e                  the mesh it was painted on: vertex count, hs
 -x 1 5 18 side +x 2 5 18            a tile, then what it shows
 -x 1 5 17 top 5 5 r2
 -z 3 2 4 rect 0.5 0.25 0.52 0.29 m
+done                                the user marked this mesh finished (the mod ignores it)
 ```
 
 - **The tile:** the new face's direction (`-x` or `-z`), its plane (the x or z where it stands), its cell along the other axis, and its height step (whole steps of 1/√6 from 0).
@@ -63,5 +71,11 @@ mesh 9810 cc27940e                  the mesh it was painted on: vertex count, hs
   - Without edits the generator's output is unchanged byte for byte.
 
 ## For scripts
+
+`tools/editor/meshes.py` groups the map files by mesh key (`groups`) and checks everything above (`check`, exit 1 on a problem):
+- no key is shared by two meshes with different geometry (every position and normal compared);
+- every edits file has only mesh, done and edit lines (roughly checked: the editor runs the generator's own parser on save), names a mesh of some map file, and is the only one for its mesh.
+
+`make install` runs the check first. On the game's 394 files it finds no clash, so the 64-sample key is enough.
 
 `hstest VERTS NEW MODE EDITS SHOWS` applies an edits file. It also writes, per new triangle, a line in the same format that names the triangle's tile and what it shows, and that is how the eyedropper reads new faces. The stats line ends with the mesh key and how many edits applied.
