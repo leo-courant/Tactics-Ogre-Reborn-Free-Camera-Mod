@@ -23,7 +23,7 @@ mod/build.sh        # -> build/dinput8.dll
 ## Install and remove (Proton)
 
 - **Install:** copy `build/dinput8.dll` into the game folder, next to `Tactics Ogre Reborn.exe`.
-- **Remove:** delete `dinput8.dll` (and `tor-free-camera.log`) from the game folder. The game is then stock: Proton's log shows Wine's built-in `dinput8.dll` loading, and no mod log is written.
+- **Remove:** delete `dinput8.dll` (and `tor-free-camera.log`, `tor-free-camera.ini`) from the game folder. The game is then stock: Proton's log shows Wine's built-in `dinput8.dll` loading, and no mod log is written.
 - **The launch option `WINEDLLOVERRIDES="dinput8=n,b" %command%` isn't needed under Proton Experimental.** Wine loads a DLL found next to the exe before its own built-in one. Tested 2026-11-27: the mod loaded with no override set, and the prefix has no dinput8 override either. So removing the override does not uninstall the mod; deleting the file does. The option is harmless, and may matter on other Wine or Proton versions; ticket 11 decides what the install instructions say.
 - **With the test harness:** copy the file in, then run `tor.sh start` as usual. `TOR_ENV="WINEDLLOVERRIDES=dinput8=n,b"` works too and changes nothing.
 
@@ -32,38 +32,52 @@ mod/build.sh        # -> build/dinput8.dll
 Each start overwrites `tor-free-camera.log` in the game folder. A healthy start looks like this:
 
 ```
-tor-free-camera 0.0.6 (ticket 08: Controller Camera Mode) loaded as dinput8.dll into ...\Tactics Ogre Reborn.exe
+tor-free-camera 0.0.7 (ticket 10: settings file, keyboard and mouse Camera Mode) loaded as dinput8.dll into ...\Tactics Ogre Reborn.exe
 exe base ..., .text RVA 0x1000 size 0x6591ee
 in DllMain: pad poll pattern: 0 matches                       <- code still encrypted
 waiting for decryption: redirected the exe's _initterm_e import (slot RVA 0x65bbc0)
 game code running: first _initterm_e call from .text, return RVA 0x550b7b (analysis copy: 0x550b7b), ...
 after decryption: pad poll found at 000000014010A420 (RVA 0x10a420, analysis copy: 0x10a420), 1 match; pad table at RVA 0xfc5910 ...
+settings: read tor-free-camera.ini (0 problems): stick 120 deg/s, mouse 0.25 deg/px, settle 10 deg, ...
 hidden sides: group draw at RVA 0x37d6aa (analysis copy: 0x37d6aa) hooked; ... switch at ...
 facing: sprite bank at RVA 0xd69dd0 (analysis copy: 0xd69dd0), 25 slots
 placement: unit sprite offset at RVA 0x35fcc0 (analysis copy: 0x35fcc0); reference (1, 0, -1) at RVA 0x688db0 (0x688db0) now read from ...
-yaw: View build at RVA 0x28b200 (analysis copy: 0x28b200) hooked; battle camera at RVA 0xce1c30 (0xce1c30); offset at ...; keys ] +15, [ -15, \ Reset Camera
+yaw: View build at RVA 0x28b200 (analysis copy: 0x28b200) hooked; battle camera at RVA 0xce1c30 (0xce1c30); offset at ...
 cursor: cursor move at RVA 0x35f110 (analysis copy: 0x35f110) and facing choice at RVA 0x36bf50 (0x36bf50) hooked; directions at RVA 0xce1a2c (0xce1a2c), view controller RVA 0xd6abb0 (0xd6abb0)
-camera mode: camera input at RVA 0x3a7cc0 (analysis copy: 0x3a7cc0) hooked; XInputGetState import at RVA 0x65b9a0 (0x65b9a0) redirected; hold L2 while Awaiting Input
+kbm: PeekMessageW import at RVA 0x65b790 and GetCursorPos import at RVA 0x65b6a0 redirected
+camera mode: camera input at RVA 0x3a7cc0 (analysis copy: 0x3a7cc0) hooked, input word at RVA 0xce1a20 (0xce1a20); XInputGetState import at RVA 0x65b9a0 (0x65b9a0) redirected
 proxy: real dinput8.dll loaded ...
 ```
 
-Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, each time the Yaw Offset comes to rest at a new value adds `yaw offset: N degrees`, each Camera Mode event adds a `camera mode:` line (on, off and why, Quarter Turn, Free Turn let go, zoom, Reset Camera, L2 tap passed on), each new caller of the camera input adds `camera mode: camera input called from RVA ...: Awaiting Input`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, each time the Yaw Offset comes to rest at a new value adds `yaw offset: N degrees`, each Camera Mode event adds a `camera mode:` line (on, off and why, Quarter Turn, Free Turn let go, zoom, Reset Camera, tap passed on, each naming the device), each read of the settings file adds a `settings:` line with the values in effect and a line per problem, each new caller of the camera input adds `camera mode: camera input called from RVA ...: Awaiting Input`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
 
-## Camera Mode on the controller (ticket 08)
+## Camera Mode (tickets 08 and 10)
 
-Hold L2 while the game is Awaiting Input. Right stick left/right: a flick is a Quarter Turn, a hold is a Free Turn (settles onto a Quarter Angle within 10°). Right stick up/down: the game's zoom. L3: Reset Camera. Nothing else reaches the game. A quick L2 tap (under 0.25 s, nothing else touched) reaches the game as an L2 press when it's let go. How it works: the comment at the top of `mod/src/camera_mode.c`.
+Defaults; every binding, speed and invert is in the settings file below.
 
-## Debug keys (ticket 06)
-
-Until ticket 10 gives the keyboard its own Camera Mode, the Yaw Offset has keyboard keys, which the survey found free in a Battle ([camera-survey.md](camera-survey.md)):
-
-| Key | Does |
+| Device | Does |
 |---|---|
-| `]` | adds 15° of Yaw Offset |
-| `[` | takes 15° away |
-| `\` | Reset Camera (Yaw Offset 0) |
+| Controller | Hold L2 while the game is Awaiting Input. Right stick left/right: a flick is a Quarter Turn, a hold is a Free Turn (settles onto a Quarter Angle within 10°). Right stick up/down: the game's zoom. L3: Reset Camera. Nothing else reaches the game. A quick L2 tap (under 0.25 s, nothing else touched) reaches the game as an L2 press when it's let go. |
+| Keyboard and mouse | R / T: a Quarter Turn left / right while Awaiting Input. F: Reset Camera, at any time. Hold Tab while Awaiting Input: moving the mouse left/right is a Free Turn (it settles when the mouse stops for 0.25 s or Tab is let go), the wheel steps the game's zoom, and no key, button or mouse movement reaches the game. |
 
-They work at any time the battle camera is in use. The offset turns the battle camera and the action camera; story scenes stay in the Default View, Bird's-eye View turns by the nearest Quarter Angle, and each Battle starts at 0 (ticket 07, comment at the top of `mod/src/yaw.c`). The keys are read with `GetAsyncKeyState`, so with the harness: `tor.sh key bracketright`, `bracketleft`, `backslash`. The offset is a float right after the marker `TORFC-YAW-OFFST` in the DLL's data (its address is in the log), so an analysis tool can also set any angle directly.
+How it works: the comments at the top of `mod/src/camera_mode.c` (controller, Awaiting Input, zoom) and `mod/src/kbm.c` (keyboard and mouse). Ticket 06's debug keys (`[ ] \`) are gone. The Yaw Offset is still a float right after the marker `TORFC-YAW-OFFST` in the DLL's data (its address is in the log), so an analysis tool can set any angle directly. With the harness, keys go through `tor.sh key` (e.g. `tor.sh key r`, `tor.sh key t`; for a held key, `tor.sh xdo keydown Tab` ... `keyup Tab`), the mouse through `tor.sh xdo mousemove_relative -- DX 0` and `click 4` / `click 5` for the wheel.
+
+## Settings file
+
+`tor-free-camera.ini`, next to the DLL in the game folder. If it's missing, the mod writes it with the defaults and a comment on each entry. It's read again within a second of any change, so edits take effect in the running game. Each entry is checked on its own: a bad value, an unknown name or a line that isn't `name = value` keeps the default for that entry, and the log says which line and why. If two keyboard actions share a key, or the controller's two buttons are the same, those bindings go back to their defaults. Code: `mod/src/settings.c`.
+
+| Section | Entry | Default | |
+|---|---|---|---|
+| `[camera]` | `stick_turn_speed` | 120 | Free Turn with a stick, degrees a second at full tilt (1–1000) |
+| | `mouse_turn_speed` | 0.25 | Free Turn with the mouse, degrees per pixel (0.01–10) |
+| | `settle_degrees` | 10 | A Free Turn let go this near a Quarter Angle settles onto it; 0 never (0–45) |
+| | `invert_stick_turn`, `invert_mouse_turn`, `invert_stick_zoom`, `invert_wheel_zoom` | false | Reverse each direction |
+| `[controller]` | `camera_mode` | LT | Any of A B X Y LB RB LT RT Back Start L3 R3 Up Down Left Right |
+| | `reset_camera` | L3 | Same names |
+| | `camera_stick` | right | `right` or `left` |
+| `[keyboard]` | `camera_mode` | Tab | A–Z, 0–9, F1–F12, Tab, Space, Enter, Backspace, Insert, Delete, Home, End, PageUp, PageDown, arrows, Numpad0–9, symbol names (Minus, LeftBracket...), MouseMiddle, Mouse4, Mouse5, or None |
+| | `quarter_turn_left`, `quarter_turn_right` | R, T | Same names |
+| | `reset_camera` | F | Same names |
 
 ## How the mod finds the game's code
 
@@ -80,6 +94,7 @@ They work at any time the battle camera is in use. The offset turns the battle c
 | Cursor move, facing choice | `CURSOR_MOVE_PATTERN`, `FACING_CHOICE_PATTERN` in `cursor.c` | `0x35f110`, `0x36bf50` (entries; 7 and 6 bytes move to gateways) | The only readers of the cursor direction bits. While each runs, the mod turns the pressed direction by the quarter turns the view is turned, then puts the game's bits back (ticket 09, [camera-code.md](camera-code.md#cursor-directions)). |
 | Unit sprite offset | `SPRITE_OFFSET_PATTERN` in `placement.c` | `0x35fcc0` (the `movaps` at `+0x1f`, operand at `+0x22`) | Works out the world offset every unit and sprite prop is drawn with. The mod points its load of a reference direction at its own copy, turned by the Yaw Offset, so units and props stand on their cells (ticket 15, [camera-code.md](camera-code.md#unit-placement)). |
 | Sprite bank | `BANK_USER_PATTERN`, `BANK_LOADER_PATTERN` in `facing.c` | `0x3423b0` (`lea` at `+0x10`), `0x2d9ca0` (slot count at `+0x16`) | Only read: where the sprite data lives, so unit facing can turn with the camera ([ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md)). |
+| Window messages, pointer | `PeekMessageW`, `GetCursorPos` imports, by name | slots `0x65b790`, `0x65b6a0` | The game's main loop takes its keyboard and mouse messages with `PeekMessageW`; the mod turns those it takes into `WM_NULL`. In Camera Mode, `GetCursorPos` returns where the pointer was when it began (ticket 10). |
 | Pad read | `XInputGetState` import, found through the pad poll's `call` at `+0x44` | slot `0x65b9a0` | The only way the game reads the pad. The mod redirects the slot and filters the state for Camera Mode (ticket 08). |
-| Camera input | `CAMERA_INPUT_PATTERN` in `camera_mode.c` | `0x3a7cc0` (entry; 10 bytes move to a gateway) | The game's per-frame right-stick view step and zoom, run only while the player can move the camera. The mod counts its calls: that's Awaiting Input ([camera-code.md](camera-code.md#pad-input-and-awaiting-input)). |
+| Camera input | `CAMERA_INPUT_PATTERN` in `camera_mode.c` | `0x3a7cc0` (entry; 10 bytes move to a gateway) | The game's per-frame right-stick view step and zoom, run only while the player can move the camera. The mod counts its calls: that's Awaiting Input. Its `mov r14d,[input word]` at `+0x1c` gives the word whose zoom bits the mod sets for the wheel ([camera-code.md](camera-code.md#pad-input-and-awaiting-input)). |
 | Map group draw | `GROUP_DRAW_PATTERN` in `hidden_sides_hook.c` | `0x37d6aa` (the patched call at `+0x2c`) | Records the vertex pointer and draw for each group of the map mesh. The mod draws the Hidden Sides after it ([hidden-sides-build.md](hidden-sides-build.md)). |

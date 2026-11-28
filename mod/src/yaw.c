@@ -37,11 +37,9 @@
  * view, so on the frame camera's own call the hook tells placement.c how far
  * that view is turned (ticket 15).
  *
- * v0 controls are debug keys, read with GetAsyncKeyState each time View build
- * runs for the battle camera (several times a frame): ] adds 15 degrees,
- * [ takes 15 away, \ is Reset Camera. The controller's Camera Mode
- * (camera_mode.c, ticket 08) turns the offset through yaw_turn_by and the
- * eased yaw_animate_by/_to below; ticket 10 replaces the keys.
+ * The player turns the offset through Camera Mode (camera_mode.c, kbm.c),
+ * with yaw_turn_by and the eased yaw_animate_by/_to below. Ticket 06's debug
+ * keys ([ ] \) were removed in ticket 10.
  */
 
 #include <math.h>
@@ -93,8 +91,6 @@ static volatile struct {
     char marker[16];
     float degrees;
 } yaw = {"TORFC-YAW-OFFST", 0.0f};
-
-#define STEP_DEGREES 15.0f
 
 static float wrap360(float degrees)
 {
@@ -207,25 +203,6 @@ static void step_animation(float dt)
     if (u >= 1.0f)
         anim.on = 0;
     UNLOCK();
-}
-
-static int pressed(int vk, int *was_down)
-{
-    int down = (GetAsyncKeyState(vk) & 0x8000) != 0;
-    int edge = down && !*was_down;
-    *was_down = down;
-    return edge;
-}
-
-static void poll_keys(void)
-{
-    static int add_down, sub_down, reset_down;
-    if (pressed(VK_OEM_6, &add_down)) /* ] */
-        set_yaw(yaw.degrees + STEP_DEGREES);
-    if (pressed(VK_OEM_4, &sub_down)) /* [ */
-        set_yaw(yaw.degrees - STEP_DEGREES);
-    if (pressed(VK_OEM_5, &reset_down)) /* \ : Reset Camera */
-        set_yaw(0.0f);
 }
 
 /* Turn v about the vertical axis: the same sense as tools/memscan/turn.py. */
@@ -443,8 +420,6 @@ static void *view_build_hook(float *out, const uint8_t *cam)
     note_camera(cam);
     if (frame_view_return ? __builtin_return_address(0) == frame_view_return : cam == battle_camera)
         frame_view_started(cam);
-    if (cam == battle_camera)
-        poll_keys();
     float turn = turn_for(cam);
     if (turn == 0.0f)
         return view_build(out, cam);
@@ -505,7 +480,7 @@ void yaw_install(uint8_t *exe_base, code_range text)
         return;
     }
     log_line("yaw: View build at RVA %#llx (analysis copy: 0x28b200) hooked; battle camera at RVA %#llx "
-             "(0xce1c30); offset at %p; keys ] +15, [ -15, \\ Reset Camera",
+             "(0xce1c30); offset at %p",
              (unsigned long long)(entry - exe_base), (unsigned long long)(battle_camera - exe_base),
              (void *)&yaw.degrees);
 }

@@ -31,3 +31,11 @@ int hook_patch(uint8_t *at, const void *bytes, int n);
  * then a jump back after them. Returns the gateway, which calls the original
  * function, or NULL with *why set. */
 void *hook_entry(uint8_t *entry, int stolen, const void *hook, const char **why);
+
+/* The exe's import table slot for dll!func (by name, case-insensitive DLL),
+ * or NULL. */
+void **hook_import_slot(uint8_t *base, const char *dll, const char *func);
+
+/* Points an import slot at value; *old gets what was there. Returns 0 on
+ * failure. */
+int hook_write_slot(void **slot, void *value, void **old);

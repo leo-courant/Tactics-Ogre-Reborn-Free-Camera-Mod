@@ -5,6 +5,16 @@
 #include "log.h"
 
 static wchar_t log_path[MAX_PATH];
+static wchar_t mod_dir[MAX_PATH];
+
+int mod_file_path(const wchar_t *name, wchar_t *out, int size)
+{
+    if (!mod_dir[0] || lstrlenW(mod_dir) + lstrlenW(name) + 1 > size)
+        return 0;
+    lstrcpyW(out, mod_dir);
+    lstrcatW(out, name);
+    return 1;
+}
 
 void log_open(void *self_module)
 {
@@ -21,6 +31,7 @@ void log_open(void *self_module)
         log_path[0] = 0;
         return;
     }
+    lstrcpynW(mod_dir, log_path, (int)(slash - log_path) + 1);
     lstrcpyW(slash, L"tor-free-camera.log");
     HANDLE h = CreateFileW(log_path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);

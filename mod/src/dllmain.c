@@ -30,13 +30,16 @@
 #include "camera_mode.h"
 #include "cursor.h"
 #include "facing.h"
+#include "hook.h"
 #include "hidden_sides_hook.h"
+#include "kbm.h"
 #include "log.h"
 #include "placement.h"
 #include "scan.h"
+#include "settings.h"
 #include "yaw.h"
 
-#define MOD_VERSION "0.0.6 (ticket 08: Controller Camera Mode)"
+#define MOD_VERSION "0.0.7 (ticket 10: settings file, keyboard and mouse Camera Mode)"
 
 /* The game's XInput pad poll: reads pads 0-3 with XInputGetState into a table.
  * RVA 0x10a420 in the analysis copy. Wildcards cover the RIP-relative operands
@@ -63,29 +66,6 @@ static volatile LONG calls_before;
 static int in_text(const void *p)
 {
     return (const uint8_t *)p >= exe_text.start && (const uint8_t *)p < exe_text.start + exe_text.size;
-}
-
-/* The exe's import table slot for dll!func, or NULL. */
-static void **find_import_slot(uint8_t *base, const char *dll, const char *func)
-{
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    if (!dir.VirtualAddress)
-        return NULL;
-    for (IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); d->Name; d++) {
-        if (lstrcmpiA((const char *)(base + d->Name), dll) != 0 || !d->OriginalFirstThunk)
-            continue;
-        IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + d->OriginalFirstThunk);
-        void **slots = (void **)(base + d->FirstThunk);
-        for (size_t i = 0; names[i].u1.AddressOfData; i++) {
-            if (IMAGE_SNAP_BY_ORDINAL(names[i].u1.Ordinal))
-                continue;
-            IMAGE_IMPORT_BY_NAME *ibn = (IMAGE_IMPORT_BY_NAME *)(base + names[i].u1.AddressOfData);
-            if (lstrcmpA((const char *)ibn->Name, func) == 0)
-                return &slots[i];
-        }
-    }
-    return NULL;
 }
 
 static int write_slot(void **slot, void *value)
@@ -124,11 +104,13 @@ static void on_game_code_running(void *caller)
              "(analysis copy: 0x550b7b), after %ld calls from outside .text",
              (unsigned long long)((uint8_t *)caller - exe_base), calls_before);
     uint8_t *pad_poll = find_pad_poll("after decryption");
+    settings_load();
     hidden_sides_install(exe_base, exe_text);
     facing_install(exe_base, exe_text);
     placement_install(exe_base, exe_text);
     yaw_install(exe_base, exe_text);
     cursor_install(exe_base, exe_text);
+    kbm_install(exe_base);
     if (pad_poll)
         camera_mode_install(exe_base, exe_text, pad_poll);
     else
@@ -171,7 +153,7 @@ static void attach(HMODULE self)
     /* Reading .text is harmless here; this shows the code is still encrypted. */
     find_pad_poll("in DllMain");
 
-    wait_slot = find_import_slot(exe_base, WAIT_DLL, WAIT_FUNC);
+    wait_slot = hook_import_slot(exe_base, WAIT_DLL, WAIT_FUNC);
     if (!wait_slot) {
         log_line(WAIT_FUNC " import not found; doing nothing");
         return;

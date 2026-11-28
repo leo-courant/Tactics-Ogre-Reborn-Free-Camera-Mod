@@ -3,6 +3,29 @@
 
 #include "hook.h"
 
+/* The exe's import table slot for dll!func, or NULL. */
+void **hook_import_slot(uint8_t *base, const char *dll, const char *func)
+{
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!dir.VirtualAddress)
+        return NULL;
+    for (IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); d->Name; d++) {
+        if (lstrcmpiA((const char *)(base + d->Name), dll) != 0 || !d->OriginalFirstThunk)
+            continue;
+        IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + d->OriginalFirstThunk);
+        void **slots = (void **)(base + d->FirstThunk);
+        for (size_t i = 0; names[i].u1.AddressOfData; i++) {
+            if (IMAGE_SNAP_BY_ORDINAL(names[i].u1.Ordinal))
+                continue;
+            IMAGE_IMPORT_BY_NAME *ibn = (IMAGE_IMPORT_BY_NAME *)(base + names[i].u1.AddressOfData);
+            if (lstrcmpA((const char *)ibn->Name, func) == 0)
+                return &slots[i];
+        }
+    }
+    return NULL;
+}
+
 uint8_t *hook_alloc_near(uint8_t *target)
 {
     SYSTEM_INFO si;
@@ -80,4 +103,16 @@ void *hook_entry(uint8_t *entry, int stolen, const void *hook, const char **why)
         return NULL;
     }
     return gateway;
+}
+
+int hook_write_slot(void **slot, void *value, void **old)
+{
+    DWORD prot;
+    if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &prot))
+        return 0;
+    if (old)
+        *old = *slot;
+    *slot = value;
+    VirtualProtect(slot, sizeof *slot, prot, &prot);
+    return 1;
 }
