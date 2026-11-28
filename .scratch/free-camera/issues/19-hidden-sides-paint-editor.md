@@ -143,6 +143,10 @@ Each slice ends with something the user can try.
   - Not run in the game: the hook was unchanged.
   - The test file was removed.
 - Preview: https://claude.ai/artifact/TZQBGK7gFrBN8sauzD7uj6
+- **Not coupled: three night versions that add geometry** (`bg300_50`, `_53`, `_54`, `_t20` against `_t00`).
+  - Each night file adds 86 to 110 triangles: small objects scattered over the map, mostly flat tops with a few short walls. It removes at most 4 tops.
+  - The day mesh is otherwise untouched, so the day's edits would almost all apply at night.
+  - Left as separate meshes (user, 2026-11-28: only if really necessary). If repainting them gets tedious, the cheap fix is a "start from the day version's tiles" button in the editor, not a format change.
 
 ### Next (written 2026-11-28, end of the session that built slices 1-3)
 
