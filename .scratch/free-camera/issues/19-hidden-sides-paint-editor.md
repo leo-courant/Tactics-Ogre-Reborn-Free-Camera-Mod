@@ -97,6 +97,34 @@ Each slice ends with something the user can try.
   - Every change re-runs the generator through the server, so the view is what the mod builds.
 - Driven in headless Chromium on Almorica: a stroke painted 6 tiles, a fill painted 245, undo took the fill back, save wrote the file. Leaving with unsaved tiles asked first. The test file was then removed.
 - Format and keys: `tools/editor/README.md`.
-- **For slice 3:** the mesh key is taken from the map file. At Golyat the mesh the game loads differs slightly from the file (ticket 16), so the key may not match in the game. Find out before relying on it.
+- **For slice 3:** the mesh key is taken from the map file. At Golyat the mesh the game loads differs slightly from the file (ticket 16), so the key may not match in the game. Find out before relying on it. (Answered in slice 3: it matches; the difference was the build.)
 
 - Preview: https://claude.ai/artifact/NN9e8U1nDFzkvGMhPfbi76
+
+### Slice 3: In the game (2026-11-28, awaiting the user's review)
+
+- **The key holds.** At Almorica the game's mesh (dumped with `TORFC_DUMP_MESHES`) is the file's: positions, normals and UVs are identical, only the animated colours differ. Its key, `9810 cc27940e`, equals the file's.
+  - The old note that Golyat's loaded mesh differs was wrong. The offline tools were built for this CPU, and FMA rounds a few clips differently.
+  - Built for baseline x86-64, as the DLL is, `hstest` gives the game's own counts: Almorica 5094 new vertices, Golyat 384 pieces (as logged in the game in ticket 16).
+  - The editor and `tools/hstest/run.sh` now build that way, so the editor shows exactly the game's faces.
+  - Golyat itself was not loaded again; its 384 pieces offline match the game's log.
+- **The mod reads the edits:** `tor-free-camera-edits/*.txt` next to the DLL, matched by the `mesh` line, read again whenever a map is built. `hs.py noedits` gives the before picture. See docs/mod.md, "Painted tiles".
+- **Checked at Almorica:**
+  - 23 tiles painted in the editor (water and two bands across the castle back), saved, and copied into the game folder.
+  - The log said "23 painted tiles applied, 0 found no new face", and the game built 5226 new vertices, the same count the editor's build gives with those edits.
+  - Captures at Yaw 180 with and without the edits, and the same view in the editor, match.
+- The game ran muted (`tor.sh` now sends its audio to a silent null sink by default; the user's wish). It used save 001 only; the save files' hashes are unchanged. The game folder is stock again, and the test edits file was removed from the repo.
+
+- Preview: https://claude.ai/artifact/X26jn9eE43dcwHUvowxe7e
+- `make editor` starts the editor and opens it in the browser; `make install` / `make uninstall` put the mod and `mod/edits/` into the game folder and take them out again (repo root `Makefile`).
+
+### Next (written 2026-11-28, end of the session that built slices 1-3)
+
+Work is on branch `ticket-19-editor` (not merged into master yet; ask the user before merging).
+
+1. **Slice 4: variants share edits.**
+   - Group the map files by mesh: same vertex count and `hs_mesh_sum`. Then check offline, over all 394 files, that no two different meshes share a key. If any do, widen the key (hash all positions) in `hs_mesh_sum`, the hook and the editor together.
+   - In the editor, opening a variant whose mesh already has saved edits (under another file name) loads and saves those, and the map list shows variants grouped or marked as sharing.
+   - The mod already matches by the `mesh` line, so one file serves every variant with that mesh. Two files for one mesh: the mod takes the first one it finds, so the editor must not create a second.
+2. **Slice 5: shipping.** The release carries the edits: compiled into the DLL (a generated C table) or as `tor-free-camera-edits/` in the zip. `tools/package.sh` (ticket 11) gains a check that every edits file parses and names a known mesh. Ask the user which.
+3. Other open tickets waiting on the user's triage: 17 (DirectInput Camera Mode), 18 (map objects turn with the camera), 21 (brazier glow through walls). Tickets 01 and 11 still note a pending OK.

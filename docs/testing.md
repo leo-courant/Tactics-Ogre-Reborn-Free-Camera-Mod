@@ -4,7 +4,7 @@ How an agent runs Tactics Ogre Reborn, sees it and drives it, without help from 
 
 ## Rules
 
-- Tell the user before each test session. The game doesn't show on their desktop (it runs in a headless gamescope), but its audio does play.
+- Tell the user before each test session. The game doesn't show on their desktop (it runs in a headless gamescope), and it is muted: `start` sends its audio to a silent null sink (`tor_mute`), which `stop` removes. Keep it that way (the user's wish, 2026-11-28); `TOR_SOUND=1` on start plays it, only if the user asks.
 - Steam Cloud syncs saves. Never overwrite or delete a save that isn't the test save (see [The test save](#the-test-save)).
 
 ## Commands

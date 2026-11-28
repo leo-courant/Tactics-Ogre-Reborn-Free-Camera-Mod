@@ -23,7 +23,7 @@ mod/build.sh        # -> build/dinput8.dll
 ## Install and remove (Proton)
 
 - **Install:** copy `build/dinput8.dll` into the game folder, next to `Tactics Ogre Reborn.exe`.
-- **Remove:** delete `dinput8.dll` (and `tor-free-camera.log`, `tor-free-camera.ini`) from the game folder. The game is then stock: Proton's log shows Wine's built-in `dinput8.dll` loading, and no mod log is written.
+- **Remove:** delete `dinput8.dll` (and `tor-free-camera.log`, `tor-free-camera.ini`, the `tor-free-camera-edits` folder) from the game folder. The game is then stock: Proton's log shows Wine's built-in `dinput8.dll` loading, and no mod log is written.
 - **The launch option `WINEDLLOVERRIDES="dinput8=n,b" %command%` isn't needed under Proton Experimental.** Wine loads a DLL found next to the exe before its own built-in one. Tested 2026-11-27: the mod loaded with no override set, and the prefix has no dinput8 override either. So removing the override does not uninstall the mod; deleting the file does. The option is harmless, and may matter on other Wine or Proton versions; ticket 11 decides what the install instructions say.
 - **With the test harness:** copy the file in, then run `tor.sh start` as usual. `TOR_ENV="WINEDLLOVERRIDES=dinput8=n,b"` works too and changes nothing.
 
@@ -50,6 +50,14 @@ proxy: real dinput8.dll loaded ...
 ```
 
 Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, each time the Yaw Offset comes to rest at a new value adds `yaw offset: N degrees`, each Camera Mode event adds a `camera mode:` line (on, off and why, Quarter Turn, Free Turn let go, zoom, Reset Camera, tap passed on, each naming the device), each read of the settings file adds a `settings:` line with the values in effect and a line per problem, each new caller of the camera input adds `camera mode: camera input called from RVA ...: Awaiting Input`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+
+## Painted tiles (ticket 19)
+
+- The user's edits from `tools/editor` live in the repo as `mod/edits/<map>.txt`. The mod reads them from a folder `tor-free-camera-edits` next to the DLL: copy the files there. (Slice 5 of ticket 19 decides how the release ships them.)
+- When a map's Hidden Sides are built (once per map), the mod reads every `*.txt` in that folder and applies the one whose `mesh` line matches the loaded mesh: its vertex count and `hs_mesh_sum`. The log says so: `hidden sides: bg003_01_c0_t00.txt: 23 painted tiles applied, 0 found no new face`. A malformed file is skipped with its line number in the log.
+- Edits apply on top of today's generator only. `tools/memscan/hs.py noedits` shows the generator alone, for before/after captures; `on` reads the folder again, so a changed file can be tried without restarting.
+- **The key holds in the game** (checked at Almorica, 2026-11-28): the mesh the game loads is the file's, positions, normals and UVs byte for byte; only the colours differ, because the game animates them, and `hs_mesh_sum` reads positions only.
+- **Analysis:** with `TOR_ENV="TORFC_DUMP_MESHES=1"` on `tor.sh start`, each mesh built is also written next to the DLL as `tor-free-camera-mesh-COUNT-SUM.bin` (36-byte vertices), to compare with the map files offline. The log line of each mesh shows its key (`key 9810 cc27940e`).
 
 ## Camera Mode (tickets 08 and 10)
 

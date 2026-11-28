@@ -8,7 +8,7 @@ that shows a map with its new faces. Start it with tools/editor/run.sh.
 Game data stays on this machine: the server listens on 127.0.0.1 only, and the
 decoded meshes and atlases it caches go to analysis/editor/cache/ (gitignored).
 
-  serve.py [--port N] [--bg DIR]
+  serve.py [--port N] [--bg DIR] [--open]   (--open: open the page in the browser)
 
 The user's edits (ticket 19) are the one thing written into the repo: one text
 file per map in mod/edits/, coordinates only (tools/editor/README.md).
@@ -177,7 +177,8 @@ def build_hstest(zig):
             os.path.join(ROOT, 'mod', 'src', 'hidden_sides.h')]
     if os.path.exists(HSTEST) and os.path.getmtime(HSTEST) >= max(map(os.path.getmtime, srcs)):
         return
-    cmd = [zig, 'cc', '-O2', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-o', HSTEST] + srcs[:2] + ['-lm']
+    # baseline x86-64, as the DLL is built: this CPU's FMA would round a few clips differently
+    cmd = [zig, 'cc', '-O2', '-mcpu=baseline', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-o', HSTEST] + srcs[:2] + ['-lm']
     print('building', HSTEST, flush=True)
     subprocess.run(cmd, check=True)
 
@@ -278,11 +279,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--bg', default=DEFAULT_BG, help='the game\'s Data/bg folder')
+    ap.add_argument('--open', action='store_true', help='open the page in the browser')
     a = ap.parse_args()
     os.makedirs(CACHE, exist_ok=True)
     build_tools()
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), handler(Maps(a.bg)))
-    print(f'Hidden Sides editor: http://127.0.0.1:{a.port}/', flush=True)
+    url = f'http://127.0.0.1:{a.port}/'
+    print(f'Hidden Sides editor: {url}  (Ctrl+C stops it)', flush=True)
+    if a.open:
+        import webbrowser
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
     srv.serve_forever()
 
 

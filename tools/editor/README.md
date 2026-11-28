@@ -5,8 +5,11 @@ Ticket 19. A local web page for finishing each battle map's Hidden Sides by hand
 ## Running it
 
 ```sh
-tools/editor/run.sh          # then open http://127.0.0.1:8765/
+make editor                  # starts it and opens http://127.0.0.1:8765/ in the browser
+tools/editor/run.sh          # the same without opening the browser
 ```
+
+To see your painted tiles in the game, `make install` copies the mod and `mod/edits/` into the game folder; `make uninstall` makes the game stock again.
 
 - The first run makes a Python venv with Pillow in `analysis/editor/venv`. Pillow decodes the BC7 atlas.
 - The server reads the maps from the game folder (`--bg DIR` to point elsewhere) and listens on this machine only.
