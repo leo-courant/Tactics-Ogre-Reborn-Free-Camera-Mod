@@ -8,7 +8,7 @@ Before that (same day, during ticket 14) the user asked: "would it be better to 
 
 **Blocked by:** none
 
-**Status:** awaiting the user's review (2026-11-28): slices 1 to 5 built on branch `ticket-19-editor`, not merged. The painting itself is the user's.
+**Status:** done (2026-11-28): slices 1 to 5 merged into master at the user's request. The painting itself is the user's (`make editor`).
 
 ## Decisions (user, 2026-11-28)
 
