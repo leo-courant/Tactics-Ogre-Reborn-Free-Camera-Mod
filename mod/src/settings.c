@@ -33,49 +33,14 @@ const settings *settings_get(void)
     return loaded ? &current : &DEFAULTS;
 }
 
-static const char DEFAULT_FILE[] =
-    "; Tactics Ogre Reborn Free Camera: settings.\r\n"
-    "; Lines starting with ; are comments. Changes take effect in the running game\r\n"
-    "; within a second. A bad entry keeps its default; tor-free-camera.log says why.\r\n"
-    "; Delete this file to get the defaults back.\r\n"
-    "\r\n"
-    "[camera]\r\n"
-    "; Free Turn speed with a stick, in degrees a second at full tilt.\r\n"
-    "stick_turn_speed = 120\r\n"
-    "; Free Turn speed with the mouse, in degrees per pixel moved.\r\n"
-    "mouse_turn_speed = 0.25\r\n"
-    "; Settling: a Free Turn let go within this many degrees of a quarter turn\r\n"
-    "; (0, 90, 180, 270) settles onto it. 0 turns settling off; at most 45.\r\n"
-    "settle_degrees = 10\r\n"
-    "; true reverses the direction.\r\n"
-    "invert_stick_turn = false\r\n"
-    "invert_mouse_turn = false\r\n"
-    "invert_stick_zoom = false\r\n"
-    "invert_wheel_zoom = false\r\n"
-    "\r\n"
-    "[controller]\r\n"
-    "; Hold to enter Camera Mode while the game waits on you. A quick tap still\r\n"
-    "; reaches the game. Buttons: A B X Y LB RB LT RT Back Start L3 R3 Up Down Left Right\r\n"
-    "camera_mode = LT\r\n"
-    "; In Camera Mode: Reset Camera.\r\n"
-    "reset_camera = L3\r\n"
-    "; The stick that turns (left/right) and zooms (up/down) in Camera Mode: right or left.\r\n"
-    "camera_stick = right\r\n"
-    "\r\n"
-    "[keyboard]\r\n"
-    "; Keys: A-Z, 0-9, F1-F12, Tab Space Enter Backspace Insert Delete Home End PageUp\r\n"
-    "; PageDown Up Down Left Right Numpad0-Numpad9 Minus Equals LeftBracket RightBracket\r\n"
-    "; Semicolon Apostrophe Comma Period Slash Backslash Backtick, the mouse buttons\r\n"
-    "; MouseMiddle Mouse4 Mouse5, or None. Pick keys the game doesn't use: the game\r\n"
-    "; still gets the others.\r\n"
-    "; Hold to enter Camera Mode while the game waits on you: move the mouse left\r\n"
-    "; and right to turn, roll the wheel to zoom.\r\n"
-    "camera_mode = Tab\r\n"
-    "; One quarter turn each way, while the game waits on you.\r\n"
-    "quarter_turn_left = R\r\n"
-    "quarter_turn_right = T\r\n"
-    "; Reset Camera, at any time.\r\n"
-    "reset_camera = F\r\n";
+/* The default file: mod/tor-free-camera.ini, the same file the release zip
+ * ships (tools/package.sh). */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const char DEFAULT_FILE[] = {
+#embed "../tor-free-camera.ini"
+    , 0};
+#pragma clang diagnostic pop
 
 typedef struct {
     const char *name;

@@ -85,6 +85,7 @@ The full survey, with keyboard and mouse, is in [camera-survey.md](camera-survey
 - **`/dev/uinput` needed no permission change.** It is already writable by the user through a seat ACL.
 - **The pad must exist before the game starts.** `start` creates it first, so Wine registers it at boot.
 - **Saving is limited.** A Battle can't be saved: its System Menu has only Options and Exit Game. Saving works on the world map and on stronghold screens.
+- **Blind A presses at the stronghold can make a save.** On the stronghold screen, Start opens the menu, and repeated A goes Data › Save › Create New Save. Ticket 11 created `GAME-00000002.SAV` this way, when one press too many on the title shifted every later press by one step. Take a screenshot of the stronghold screen before pressing `left`, `a`, then `start`. Only run the long A loop once the Battle's objective banner has shown. Hash the save folder before and after every session.
 - **Don't quit during the save icon.** The game warns against shutting down while the save icon shows. Don't run `stop` straight after saving; wait a few seconds.
 - **Screenshots can't go in a subfolder.** `--shot NAME` must be a plain name: `tor.sh shot` fails if `analysis/harness/NAME` points into a folder that doesn't exist.
 - **The title screen times out.** Left idle on the title for a while, the game replays the intro movie. Press `a` to skip back to the title.

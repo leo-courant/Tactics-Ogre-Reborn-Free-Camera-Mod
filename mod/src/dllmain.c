@@ -39,7 +39,9 @@
 #include "settings.h"
 #include "yaw.h"
 
-#define MOD_VERSION "0.0.7 (ticket 10: settings file, keyboard and mouse Camera Mode)"
+#ifndef MOD_VERSION
+#define MOD_VERSION "dev" /* mod/build.sh passes mod/VERSION */
+#endif
 
 /* The game's XInput pad poll: reads pads 0-3 with XInputGetState into a table.
  * RVA 0x10a420 in the analysis copy. Wildcards cover the RIP-relative operands
