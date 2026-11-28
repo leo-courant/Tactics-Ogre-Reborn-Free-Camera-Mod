@@ -6,7 +6,7 @@ Reported by the user on 2026-11-27 (ticket 13 review): on Golyat, a new stone ri
 
 **Blocked by:** 13
 
-**Status:** done (2026-11-28), review round 2 pending
+**Status:** done (2026-11-28); review round 2 accepted for the earth sides, the gate wall moved to 14, the map objects to 17
 
 - [x] Find the cases: a census with `tools/hstest` of pieces whose source face stands on a different footing than the new face. That means a different foot height, or water. Find out how to tell water from the mesh: a separate group, the rewritten vertex alpha (2 to 30 in memory, purpose unknown, [battle-maps.md](../../../docs/battle-maps.md)), or the atlas.
 - [x] Pick a better source for those pieces. Candidates: the same cell's own visible side, or the nearest visible riser with the same footing, falling back to the far side.
@@ -60,6 +60,12 @@ What changed (docs/hidden-sides-build.md, step 8, "Earth below the solid's own w
   - Saves unchanged; game folder stock again.
   - Captures: `t16a4-*`, `t16g4-*`; clips `t16a-spin-{t13,on}.mp4`, `t16g-spin-t13b.mp4`, `t16g-spin-on2.mp4`.
 - Review page updated (version 2): https://claude.ai/artifact/NpKTRXKojtaJfBZoTRf7sm
+
+### Review round 2 (user, 2026-11-28)
+
+"its much better … the earth sides look a lot better." Two things were left, and both became their own tickets at the user's request:
+- **The gate wall is off.** The castle back mirrors its front's gate, torches and carvings. Ticket 14 now carries a proposal: structure backs take only generic tiles (texture patches the atlas reuses) of their own front. Screenshot: `analysis/harness/t16-review2-gate.png`.
+- **Crates don't turn.** Map objects are single pre-drawn isometric pictures, the same at every angle. New ticket 17. Screenshot: `analysis/harness/t16-review2-crates.png`.
 
 ### Open
 
