@@ -20,9 +20,14 @@
  *     the other side: the nearest existing +a face beyond the plane that covers
  *     the piece's centre. Its UVs are taken at the same (s, height), so the
  *     pattern runs on unbroken from tile to tile (seen from behind it reads
- *     mirrored, as the far side of the same solid). Its colours are a blend of
- *     that face's vertex colours, refreshed every frame.
- *  5. The new faces point -a. Back-face culling hides them from the stock
+ *     mirrored, as the far side of the same solid).
+ *  5. Riser tiles are painted for where they sit: a top tile shows the edge of
+ *     the top above it (grass, the side of a pool), a bottom tile what it stands
+ *     on (a water line). A piece whose far-side tile carries edges it doesn't
+ *     have takes the nearest tile painted for its own instead (ticket 16).
+ *  6. Its colours blend the tops above and in front of it, where it stands,
+ *     darkened as the map's sides are; refreshed every frame (ticket 16).
+ *  7. The new faces point -a. Back-face culling hides them from the stock
  *     camera, so the Default View is unchanged.
  */
 
@@ -56,6 +61,17 @@ typedef struct {
     int *idx;
 } strip;
 
+/* What a riser tile (one cell by one step) is painted for. The artists paint a
+ * riser's top tile with the edge of the top above it (a grass overhang, the side
+ * of a pool of water) and its bottom tile with what it stands on (a water line,
+ * a grass fringe). Each is the material of that top, or NO_EDGE for a tile in
+ * between (or a foot on nothing: off the map, or a hole). */
+#define NO_EDGE (-1)
+typedef struct {
+    short head, foot;
+    int full; /* the tile is a whole cell by one step, both triangles there: it can stand in for another */
+} edges;
+
 typedef struct {
     const hs_vertex *v;
     int tris;
@@ -63,6 +79,9 @@ typedef struct {
     grid tops;
     strip side[2][2]; /* [axis 0=x 1=z][0 = +a, 1 = -a] */
     int winding;      /* +1 if the game's front faces wind counter-clockwise about their normal */
+    edges *tile;      /* per triangle, for the +x/+z side faces: the paint its tile carries */
+    float light[3];   /* per axis (0 = x, 2 = z): how much darker the map's +a sides are than its tops */
+    int flags;        /* HS_* */
     /* output under construction */
     hs_vertex *ov;
     hs_colour_src *ocs;
@@ -203,14 +222,15 @@ static int build_strip(ctx *c, strip *st, int axis, int sign)
 
 /* ---- queries ---- */
 
-/* Height of the top surface at (x, z): the highest top triangle over it. */
-static int top_at(const ctx *c, float x, float z, float *y)
+/* The top surface at (x, z): the highest top triangle over it, or -1; *y gets
+ * its height there. */
+static int top_tri(const ctx *c, float x, float z, float *y)
 {
     const grid *g = &c->tops;
     int cx = (int)floorf(x - g->x0), cz = (int)floorf(z - g->z0);
     if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
-        return 0;
-    int cell = cz * g->w + cx, found = 0;
+        return -1;
+    int cell = cz * g->w + cx, found = -1;
     float q[2] = {x, z}, best = -1e30f;
     for (int k = g->start[cell]; k < g->start[cell + 1]; k++) {
         int t = g->idx[k];
@@ -220,11 +240,115 @@ static int top_at(const ctx *c, float x, float z, float *y)
             continue;
         float h = w[0] * P(c, t, 0)[1] + w[1] * P(c, t, 1)[1] + w[2] * P(c, t, 2)[1];
         if (h > best)
-            best = h;
-        found = 1;
+            best = h, found = t;
     }
     *y = best;
     return found;
+}
+
+static int top_at(const ctx *c, float x, float z, float *y) { return top_tri(c, x, z, y) >= 0; }
+
+/* The material of the top at (x, z), as the atlas column (1/16 of its width)
+ * of the top triangle there: each map's atlas keeps one material per column
+ * (water in one, grass in another; which column varies by map). NO_EDGE when
+ * there is no top (off the map, or a hole) or it is the mesh's lowest point. *y
+ * gets its height, or the ground. */
+static int material_at(const ctx *c, float x, float z, float *y)
+{
+    int t = top_tri(c, x, z, y);
+    if (t < 0 || *y < c->ground + MIN_DROP) {
+        *y = c->ground;
+        return NO_EDGE;
+    }
+    float u = (c->v[3 * t].uv[0] + c->v[3 * t + 1].uv[0] + c->v[3 * t + 2].uv[0]) / 3;
+    return (int)floorf(u * 16.0f);
+}
+
+/* The paint a tile at height band k should carry, on a face at plane (axis,
+ * a-value) that rises from the top on its `low` side (-1 or +1) to the top on
+ * the other side. */
+static edges edges_at(const ctx *c, int axis, float plane, float s, int k, int low)
+{
+    float lx = axis == 0 ? plane + (float)low * EPS_PLANE : s, lz = axis == 0 ? s : plane + (float)low * EPS_PLANE;
+    float hx = axis == 0 ? plane - (float)low * EPS_PLANE : s, hz = axis == 0 ? s : plane - (float)low * EPS_PLANE;
+    float foot, top;
+    int fm = material_at(c, lx, lz, &foot), tm = material_at(c, hx, hz, &top);
+    edges e = {NO_EDGE, NO_EDGE, 0};
+    if (k >= (int)floorf(top / STEP + 0.5f) - 1)
+        e.head = (short)tm;
+    if (k <= (int)floorf(foot / STEP + 0.5f))
+        e.foot = (short)fm;
+    return e;
+}
+
+/* How badly a tile painted for `have` suits a place that wants `want`: 0 if
+ * it fits, 1 if an edge is merely missing, 4 for edge paint where there is no
+ * such edge, or of another material. */
+static int edge_cost(int want, int have)
+{
+    if (want == have)
+        return 0;
+    return have == NO_EDGE ? 1 : 4;
+}
+static int mismatch(edges want, edges have) { return edge_cost(want.head, have.head) + edge_cost(want.foot, have.foot); }
+#define BAD 4
+
+/* The bounds of triangle t in (s, y); 1 if they are one whole cell by one step. */
+static int tile_box(const ctx *c, int axis, int t, float box[4])
+{
+    int sa = axis == 0 ? 2 : 0;
+    box[0] = box[2] = 1e30f, box[1] = box[3] = -1e30f;
+    for (int i = 0; i < 3; i++) {
+        const float *p = P(c, t, i);
+        box[0] = fminf(box[0], p[sa]), box[1] = fmaxf(box[1], p[sa]);
+        box[2] = fminf(box[2], p[1]), box[3] = fmaxf(box[3], p[1]);
+    }
+    float k = floorf(box[2] / STEP + 0.5f);
+    return fabsf(box[1] - box[0] - 1) < 1e-3f && fabsf(box[0] - roundf(box[0])) < 1e-3f &&
+           fabsf(box[2] - k * STEP) < 1e-3f && fabsf(box[3] - (k + 1) * STEP) < 1e-3f;
+}
+
+/* Whether side triangle t (pointing +a) is half of a whole tile whose other
+ * half is there too. */
+static int whole_tile(const ctx *c, int axis, int t)
+{
+    float box[4], other[4];
+    if (!tile_box(c, axis, t, box))
+        return 0;
+    const strip *st = &c->side[axis ? 1 : 0][0];
+    int k = (int)floorf((box[0] + box[1]) / 2 - st->s0);
+    if (k < 0 || k >= st->n)
+        return 0;
+    for (int i = st->start[k]; i < st->start[k + 1]; i++) {
+        int u = st->idx[i];
+        if (u == t || fabsf(P(c, u, 0)[axis] - P(c, t, 0)[axis]) > EPS_PLANE || !tile_box(c, axis, u, other))
+            continue;
+        if (fabsf(other[0] - box[0]) < 1e-3f && fabsf(other[2] - box[2]) < 1e-3f)
+            return 1;
+    }
+    return 0;
+}
+
+/* Fills tile for every side face pointing +x or +z. */
+static int build_tiles(ctx *c)
+{
+    c->tile = malloc(sizeof *c->tile * ((size_t)c->tris + 1));
+    if (!c->tile)
+        return -1;
+    for (int t = 0; t < c->tris; t++) {
+        c->tile[t].head = c->tile[t].foot = NO_EDGE;
+        const float *n = N(c, t);
+        int axis = n[0] >= SIDE_MIN ? 0 : n[2] >= SIDE_MIN ? 2 : -1;
+        if (axis < 0)
+            continue;
+        int sa = axis == 0 ? 2 : 0;
+        float s = 0, y = 0;
+        for (int i = 0; i < 3; i++)
+            s += P(c, t, i)[sa] / 3, y += P(c, t, i)[1] / 3;
+        c->tile[t] = edges_at(c, axis, P(c, t, 0)[axis], s, (int)floorf(y / STEP), +1);
+        c->tile[t].full = whole_tile(c, axis, t);
+    }
+    return 0;
 }
 
 /* The side face pointing (axis, sign) that contains (s, y), searched among
@@ -289,6 +413,102 @@ static int nearest_side(const ctx *c, int axis, float plane, float s, float y)
     return best;
 }
 
+/* The a-value of the map's outer edge pointing (axis, +1) at s: the furthest
+ * such face, the side of the map's earth. NaN if none. */
+static float outer_plane(const ctx *c, int axis, float s)
+{
+    const strip *st = &c->side[axis ? 1 : 0][0];
+    int k = (int)floorf(s - st->s0);
+    float best = NAN;
+    if (k < 0 || k >= st->n)
+        return best;
+    for (int i = st->start[k]; i < st->start[k + 1]; i++) {
+        float a = P(c, st->idx[i], 0)[axis];
+        if (!(a <= best))
+            best = a;
+    }
+    return best;
+}
+
+/* The existing side face pointing (axis, +1) whose paint best suits a piece
+ * that wants `want`, within MATCH_RING cells along s; -1 if none. Among equals
+ * it prefers what stands at that height on the far side: tiles of the same face
+ * as `like`, then of the map's outer edge (its earth), then any wall; then the
+ * nearest. A cliff stays the same cliff, rather than turning into a castle or
+ * a house front. *cost gets its mismatch. */
+#define MATCH_RING 6
+static int matching_side(const ctx *c, int axis, float plane, float s, float y, edges want, int like, int *cost)
+{
+    float like_plane = like >= 0 ? P(c, like, 0)[axis] : NAN, edge_plane = outer_plane(c, axis, s);
+    const strip *st = &c->side[axis ? 1 : 0][0];
+    int sa = axis == 0 ? 2 : 0;
+    int best = -1;
+    float best_score = 1e30f;
+    for (int ring = 0; ring <= MATCH_RING && ring < st->n; ring++) {
+        for (int dir = -1; dir <= 1; dir += 2) {
+            int k = (int)floorf(s - st->s0) + dir * ring;
+            if (k < 0 || k >= st->n || (ring == 0 && dir > 0))
+                continue;
+            for (int i = st->start[k]; i < st->start[k + 1]; i++) {
+                int t = st->idx[i];
+                if (!c->tile[t].full)
+                    continue;
+                float cs = 0, cy = 0;
+                for (int j = 0; j < 3; j++)
+                    cs += P(c, t, j)[sa] / 3, cy += P(c, t, j)[1] / 3;
+                float da = P(c, t, 0)[axis] - plane, ds = cs - s, dy = cy - y;
+                float score = 1e4f * (float)mismatch(want, c->tile[t]) + da * da + ds * ds + dy * dy;
+                float pa = P(c, t, 0)[axis];
+                if (like >= 0 && fabsf(pa - like_plane) > EPS_PLANE)
+                    score += fabsf(pa - edge_plane) <= EPS_PLANE ? 5e2f : 1e3f;
+                if (score < best_score)
+                    best_score = score, best = t;
+            }
+        }
+    }
+    if (best >= 0)
+        *cost = mismatch(want, c->tile[best]);
+    return best;
+}
+
+/* Tile t is a plain one (no edge paint) on some wall. Rather than repeat it
+ * down the new face, wrap the wall's whole run of plain tiles at t's s, as a
+ * texture repeats: the tile for band k. Returns t if there is no better one. */
+static int wrap_plain(const ctx *c, int axis, int t, int k)
+{
+    const strip *st = &c->side[axis ? 1 : 0][0];
+    float box[4], plane = P(c, t, 0)[axis];
+    tile_box(c, axis, t, box);
+    int b = (int)floorf((box[0] + box[1]) / 2 - st->s0), lo = 1 << 30, hi = -(1 << 30);
+    if (b < 0 || b >= st->n)
+        return t;
+    for (int pass = 0; pass < 2; pass++) {
+        int want = 0;
+        if (pass == 1) {
+            if (hi < lo)
+                return t;
+            int n = hi - lo + 1;
+            want = lo + (((k - lo) % n) + n) % n;
+        }
+        for (int i = st->start[b]; i < st->start[b + 1]; i++) {
+            int u = st->idx[i];
+            if (!c->tile[u].full || c->tile[u].head != NO_EDGE || c->tile[u].foot != NO_EDGE ||
+                fabsf(P(c, u, 0)[axis] - plane) > EPS_PLANE)
+                continue;
+            float ub[4];
+            tile_box(c, axis, u, ub);
+            if (fabsf(ub[0] - box[0]) > 1e-3f)
+                continue;
+            int band = (int)floorf(ub[2] / STEP + 0.5f);
+            if (pass == 0)
+                lo = band < lo ? band : lo, hi = band > hi ? band : hi;
+            else if (band == want)
+                return u;
+        }
+    }
+    return t;
+}
+
 /* ---- output ---- */
 
 static int grow(ctx *c, int more)
@@ -313,6 +533,54 @@ static int grow(ctx *c, int more)
     }
     c->ocap = cap;
     return 1;
+}
+
+/* Adds the weights of the top triangle at (x, z) to cs's near-light sources,
+ * scaled by k. Returns 0 if there is no top there. */
+static int add_top(const ctx *c, float x, float z, float k, hs_colour_src *cs, int slot)
+{
+    float y;
+    int t = top_tri(c, x, z, &y);
+    if (t < 0)
+        return 0;
+    float a[2] = {P(c, t, 0)[0], P(c, t, 0)[2]}, b[2] = {P(c, t, 1)[0], P(c, t, 1)[2]},
+          d[2] = {P(c, t, 2)[0], P(c, t, 2)[2]}, q[2] = {x, z}, w[3] = {1, 0, 0};
+    bary(a, b, d, q, w);
+    float sum = 0;
+    for (int i = 0; i < 3; i++)
+        w[i] = w[i] < 0 ? 0 : w[i], sum += w[i];
+    for (int i = 0; i < 3; i++) {
+        cs->lit[slot + i] = (uint32_t)(3 * t + i);
+        cs->lw[slot + i] = k * (sum > 0 ? w[i] / sum : (i == 0));
+    }
+    return 1;
+}
+
+/* Lights the new vertex at (s, y) from where it stands, not from its far side,
+ * whose shadows are those of another place: the solid's own top at the face's
+ * upper edge, blended towards the top in front of its foot by height, as the
+ * stock sides are lit. The RGB is then darkened by how much darker the map's
+ * sides are than its tops (the baked light comes from one side). */
+static void near_light(const ctx *c, int axis, float plane, float s, float y, hs_colour_src *cs)
+{
+    memset(cs->lit, 0, sizeof cs->lit);
+    memset(cs->lw, 0, sizeof cs->lw);
+    cs->scale = c->light[axis];
+    float ux = axis == 0 ? plane + EPS_PLANE : s, uz = axis == 0 ? s : plane + EPS_PLANE;
+    float lx = axis == 0 ? plane - EPS_PLANE : s, lz = axis == 0 ? s : plane - EPS_PLANE;
+    float U, L;
+    if (!top_at(c, ux, uz, &U)) {
+        cs->scale = 0; /* no top above: keep the far side's light */
+        return;
+    }
+    float f = 1;
+    if (top_at(c, lx, lz, &L) && L >= c->ground + MIN_DROP && U - L > MIN_DROP) {
+        f = (y - L) / (U - L);
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+    }
+    add_top(c, ux, uz, f, cs, 0);
+    if (f < 1)
+        add_top(c, lx, lz, 1 - f, cs, 3);
 }
 
 /* Fills vertex out at (s, y) on the plane, borrowing texture and colour from
@@ -341,6 +609,7 @@ static void make_vertex(ctx *c, int axis, float plane, float s, float y, int t, 
     }
     for (int i = 0; i < 3; i++)
         cs->w[i] = sum > 0 ? cs->w[i] / sum : (i == 0);
+    near_light(c, axis, plane, s, y, cs);
     out->colour = c->v[3 * t].colour;
 }
 
@@ -373,7 +642,15 @@ static float poly_area(const float (*poly)[2], int n)
 
 /* Emits poly (on the new face, in (s, y)) as a fan textured by source triangle t,
  * where poly shifted by (off_s, off_y) lies on t. */
-static void emit_fan(ctx *c, int axis, float plane, const float (*poly)[2], int n, int t, float off_s, float off_y)
+/* A piece laid over another tile than the one behind it samples that tile's
+ * texture right up to its edge, and the filtering then picks up a sliver of
+ * whatever the atlas paints next to it: a light hairline between rows. Its UVs
+ * are therefore pulled in towards the tile's centre by about a texel (a tile is
+ * some 45 texels across). */
+#define INSET 0.95f
+
+static void emit_fan(ctx *c, int axis, float plane, const float (*poly)[2], int n, int t, float off_s, float off_y,
+                     const float *centre)
 {
     float pts[16][2];
     int m = 0;
@@ -387,9 +664,12 @@ static void emit_fan(ctx *c, int axis, float plane, const float (*poly)[2], int 
         return;
     hs_vertex fan[16];
     hs_colour_src fcs[16];
-    for (int i = 0; i < n; i++)
-        make_vertex(c, axis, plane, poly[i][0], poly[i][1], t, poly[i][0] + off_s, poly[i][1] + off_y, &fan[i],
-                    &fcs[i]);
+    for (int i = 0; i < n; i++) {
+        float ts = poly[i][0] + off_s, ty = poly[i][1] + off_y;
+        if (centre)
+            ts = centre[0] + (ts - centre[0]) * INSET, ty = centre[1] + (ty - centre[1]) * INSET;
+        make_vertex(c, axis, plane, poly[i][0], poly[i][1], t, ts, ty, &fan[i], &fcs[i]);
+    }
     float nrm[3] = {0, 0, 0};
     nrm[axis] = -1;
     for (int i = 1; i + 1 < n; i++) {
@@ -421,6 +701,17 @@ static void emit_fan(ctx *c, int axis, float plane, const float (*poly)[2], int 
  * quad sit in unrelated places, and a quad has no single UV mapping. So the
  * piece is cut along the source face's own triangles, and each part is mapped
  * through the triangle it lies on. */
+/* Lays a piece at (cs, cy) over source triangle t's own cell and step. */
+static void lay_over(const ctx *c, int axis, int t, float cs, float cy, float *off_s, float *off_y)
+{
+    int sa = axis == 0 ? 2 : 0;
+    float ss = 0, sy = 1e30f;
+    for (int j = 0; j < 3; j++)
+        ss += P(c, t, j)[sa] / 3, sy = fminf(sy, P(c, t, j)[1]);
+    *off_s = floorf(ss) - floorf(cs);
+    *off_y = floorf(sy / STEP + 0.5f) * STEP - floorf(cy / STEP) * STEP;
+}
+
 static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, int may_borrow)
 {
     float area = 0, cs = 0, cy = 0;
@@ -443,22 +734,43 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
     int src = side_at(c, axis, +1, cs, cy, plane, NAN, w), own = src >= 0;
     float off_s = 0, off_y = 0; /* where the piece sits on its source, relative to itself */
     int sa = axis == 0 ? 2 : 0;
-    if (src < 0) {
+
+    /* The far side's tile can be painted for other edges than this piece has:
+     * the side of a pool of water, a grass overhang or a water line, carried
+     * onto a face on dry ground or onto the middle of a wall. Such a piece takes
+     * the nearest tile painted for its own edges instead, if one fits better. */
+    edges want = edges_at(c, axis, plane, cs, (int)floorf(cy / STEP), -1);
+    int cost = 0, laid = 0;
+    if (src >= 0) {
+        int have = mismatch(want, c->tile[src]);
+        if (have >= BAD && (c->flags & HS_MATCH_EDGES)) {
+            c->st.misfit++;
+            int alt = matching_side(c, axis, plane, cs, cy, want, src, &cost);
+            if (alt >= 0 && cost < have) {
+                if (want.head == NO_EDGE && want.foot == NO_EDGE)
+                    alt = wrap_plain(c, axis, alt, (int)floorf(cy / STEP));
+                src = alt, c->st.resourced++;
+                lay_over(c, axis, src, cs, cy, &off_s, &off_y);
+                laid = 1;
+            }
+        }
+    } else {
 #ifdef HS_DEBUG
         fprintf(stderr, "no source: axis %c plane %.3f s %.3f y %.2f steps\n", axis ? 'z' : 'x', plane, cs, cy / STEP);
 #endif
         c->st.no_source++;
-        if (!may_borrow || (src = nearest_side(c, axis, plane, cs, cy)) < 0)
+        if (!may_borrow)
+            return 0;
+        if (((c->flags & HS_MATCH_EDGES) ? (src = matching_side(c, axis, plane, cs, cy, want, -1, &cost)) : -1) < 0 &&
+            (src = nearest_side(c, axis, plane, cs, cy)) < 0)
             return 0;
         c->st.fallback++;
-        /* Lay the piece over the source's own cell and step. */
-        float ss = 0, sy = 1e30f;
-        for (int j = 0; j < 3; j++)
-            ss += P(c, src, j)[sa] / 3, sy = fminf(sy, P(c, src, j)[1]);
-        off_s = floorf(ss) - floorf(cs);
-        off_y = floorf(sy / STEP + 0.5f) * STEP - floorf(cy / STEP) * STEP;
+        lay_over(c, axis, src, cs, cy, &off_s, &off_y);
+        laid = (c->flags & HS_MATCH_EDGES) != 0;
     }
     c->st.pieces++;
+
+    float centre[2] = {floorf(cs + off_s) + 0.5f, (floorf((cy + off_y) / STEP) + 0.5f) * STEP};
 
     /* Every source triangle on the source's plane that the (shifted) piece
      * overlaps. The piece lies within one whole s, so one bucket holds them. */
@@ -491,7 +803,7 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
             continue;
         for (int j = 0; j < m; j++) /* back onto the new face */
             a[j][0] -= off_s, a[j][1] -= off_y;
-        emit_fan(c, axis, plane, (const float (*)[2])a, m, t, off_s, off_y);
+        emit_fan(c, axis, plane, (const float (*)[2])a, m, t, off_s, off_y, laid ? centre : NULL);
     }
     return own;
 }
@@ -518,6 +830,7 @@ static int clip_y(const float (*in)[2], int n, float lim, int keep_above, float 
 static void emit_span(ctx *c, int axis, float plane, float s0, float s1, float L0, float L1, float U0, float U1)
 {
     float quad[4][2] = {{s0, L0}, {s1, L1}, {s1, U1}, {s0, U0}};
+
     int sourced = 0; /* bottom-up: has a piece below found a source? */
     int k0 = (int)floorf(fminf(L0, L1) / STEP + 1e-3f), k1 = (int)ceilf(fmaxf(U0, U1) / STEP - 1e-3f);
     for (int k = k0; k < k1; k++) {
@@ -629,6 +942,56 @@ static int build_axis(ctx *c, int axis, const int *ups, int nups)
     return c->oom ? -1 : 0;
 }
 
+static uint32_t blend(const hs_vertex *mesh, const hs_colour_src *cs, int lit_here);
+static float luminance(uint32_t col);
+
+/* Near light keeps where each vertex stands, but its level follows the solid's
+ * top, and a sunlit castle top is far brighter than the castle's own walls; at
+ * a map edge nothing darkens it towards the foot either. So each new wall (one
+ * plane) is levelled, height step by height step, to the mean brightness its
+ * far side gave it there: the far side's blotches along the wall go, its level
+ * and its darkening towards the foot stay. */
+static void level_light(ctx *c)
+{
+    int slots = 1;
+    while (slots < 2 * c->on + 16)
+        slots *= 2;
+    long long *key = malloc(sizeof *key * (size_t)slots);
+    double *far_sum = calloc((size_t)slots, sizeof *far_sum), *near_sum = calloc((size_t)slots, sizeof *near_sum);
+    int *slot = malloc(sizeof(int) * (size_t)(c->on + 1));
+    if (!key || !far_sum || !near_sum || !slot) {
+        free(key), free(far_sum), free(near_sum), free(slot);
+        return;
+    }
+    for (int i = 0; i < slots; i++)
+        key[i] = -1;
+    for (int i = 0; i < c->on; i++) {
+        slot[i] = -1;
+        if (c->ocs[i].scale <= 0)
+            continue;
+        const hs_vertex *v = &c->ov[i];
+        int axis = v->nrm[0] != 0 ? 0 : 2;
+        long long k = ((long long)lroundf(v->pos[axis] * 64.0f) + (1 << 20)) * 4096 * 2 +
+                      ((long long)lroundf(v->pos[1] / STEP) + 2048) * 2 + (axis ? 1 : 0);
+        unsigned long long h = ((unsigned long long)k * 11400714819323198485ull) >> 20;
+        int at = (int)(h & (unsigned long long)(slots - 1));
+        while (key[at] != -1 && key[at] != k)
+            at = (at + 1) & (slots - 1);
+        key[at] = k;
+        slot[i] = at;
+        far_sum[at] += luminance(blend(c->v, &c->ocs[i], 0));
+        near_sum[at] += luminance(blend(c->v, &c->ocs[i], 1));
+    }
+    for (int i = 0; i < c->on; i++) {
+        int at = slot[i];
+        if (at < 0 || near_sum[at] <= 0)
+            continue;
+        float k = (float)(far_sum[at] / near_sum[at]);
+        c->ocs[i].scale *= k < 0.5f ? 0.5f : k > 2.0f ? 2.0f : k;
+    }
+    free(key), free(far_sum), free(near_sum), free(slot);
+}
+
 /* ---- sorting the output by source, so each group draws a contiguous run ---- */
 
 static const uint32_t *sort_keys;
@@ -667,12 +1030,18 @@ static int sort_output(ctx *c)
 
 /* ---- public ---- */
 
-int hs_build(const hs_vertex *mesh, int count, hs_faces *out)
+static float luminance(uint32_t col)
+{
+    return 0.30f * (float)((col >> 16) & 0xff) + 0.59f * (float)((col >> 8) & 0xff) + 0.11f * (float)(col & 0xff);
+}
+
+int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out)
 {
     memset(out, 0, sizeof *out);
     ctx c;
     memset(&c, 0, sizeof c);
     c.v = mesh;
+    c.flags = flags;
     c.tris = count / 3;
     if (c.tris < 1)
         return 0;
@@ -696,6 +1065,23 @@ int hs_build(const hs_vertex *mesh, int count, hs_faces *out)
     }
     c.winding = wind >= 0 ? 1 : -1;
 
+    /* How the baked light falls: the mean brightness of +x and +z sides
+     * against the tops'. */
+    double lum[3] = {0, 0, 0}, num[3] = {0, 0, 0};
+    for (int t = 0; t < c.tris; t++) {
+        const float *n = N(&c, t);
+        int k = n[1] > UP_MIN ? 1 : n[0] >= SIDE_MIN ? 0 : n[2] >= SIDE_MIN ? 2 : -1;
+        if (k < 0)
+            continue;
+        for (int i = 0; i < 3; i++)
+            lum[k] += luminance(mesh[3 * t + i].colour), num[k]++;
+    }
+    for (int k = 0; k < 3; k += 2) {
+        c.light[k] = num[k] > 0 && num[1] > 0 && lum[1] > 0 ? (float)((lum[k] / num[k]) / (lum[1] / num[1])) : 1.0f;
+        if (c.light[k] > 1.5f)
+            c.light[k] = 1.5f;
+    }
+
     int rc = -1;
     if (build_grid(&c, ups, nups) < 0)
         goto done;
@@ -703,8 +1089,11 @@ int hs_build(const hs_vertex *mesh, int count, hs_faces *out)
         for (int s = 0; s < 2; s++)
             if (build_strip(&c, &c.side[a][s], a == 0 ? 0 : 2, s == 0 ? 1 : -1) < 0)
                 goto done;
+    if (build_tiles(&c) < 0)
+        goto done;
     if (build_axis(&c, 0, ups, nups) < 0 || build_axis(&c, 2, ups, nups) < 0)
         goto done;
+    level_light(&c);
     if (sort_output(&c) < 0)
         goto done;
     out->v = c.ov, out->cs = c.ocs, out->src_first = c.osrc, out->count = c.on;
@@ -714,6 +1103,7 @@ done:
     out->stats = c.st;
     free(ups);
     free(c.tops.start), free(c.tops.idx);
+    free(c.tile);
     for (int a = 0; a < 2; a++)
         for (int s = 0; s < 2; s++)
             free(c.side[a][s].start), free(c.side[a][s].idx);
@@ -721,13 +1111,25 @@ done:
     return rc;
 }
 
-static uint32_t blend(const hs_vertex *mesh, const hs_colour_src *cs)
+static uint32_t blend(const hs_vertex *mesh, const hs_colour_src *cs, int lit_here)
 {
     float ch[4] = {0, 0, 0, 0};
-    for (int i = 0; i < 3; i++) {
-        uint32_t col = mesh[cs->src[i]].colour;
-        for (int k = 0; k < 4; k++)
-            ch[k] += cs->w[i] * (float)((col >> (8 * k)) & 0xff);
+    if (lit_here && cs->scale > 0) {
+        for (int i = 0; i < 6; i++) {
+            if (cs->lw[i] <= 0)
+                continue;
+            uint32_t col = mesh[cs->lit[i]].colour;
+            for (int k = 0; k < 4; k++)
+                ch[k] += cs->lw[i] * (float)((col >> (8 * k)) & 0xff);
+        }
+        for (int k = 0; k < 3; k++) /* BGR darkened; alpha (it tracks height) as it is */
+            ch[k] *= cs->scale;
+    } else {
+        for (int i = 0; i < 3; i++) {
+            uint32_t col = mesh[cs->src[i]].colour;
+            for (int k = 0; k < 4; k++)
+                ch[k] += cs->w[i] * (float)((col >> (8 * k)) & 0xff);
+        }
     }
     uint32_t out = 0;
     for (int k = 0; k < 4; k++) {
@@ -737,10 +1139,10 @@ static uint32_t blend(const hs_vertex *mesh, const hs_colour_src *cs)
     return out;
 }
 
-void hs_update_colours(const hs_vertex *mesh, hs_faces *f)
+void hs_update_colours(const hs_vertex *mesh, hs_faces *f, int lit_here)
 {
     for (int i = 0; i < f->count; i++)
-        f->v[i].colour = blend(mesh, &f->cs[i]);
+        f->v[i].colour = blend(mesh, &f->cs[i], lit_here);
 }
 
 void hs_group_range(const hs_faces *f, int first, int count, int *start, int *n)

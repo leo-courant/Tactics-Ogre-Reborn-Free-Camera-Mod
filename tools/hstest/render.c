@@ -2,11 +2,14 @@
  * turned camera, untextured, with back-face culling as the game does it. A quick
  * offline look at the generator's geometry before testing in the game.
  *
- *   render VERTS.bin NEW.bin|- YAW OUT.ppm [tint]
+ *   render VERTS.bin NEW.bin|- YAW OUT.ppm [tint | ATLAS.rgba [ZOOM CX CZ]]
  *
  * YAW is a Yaw Offset in degrees, as in tools/memscan/turn.py (0 = Default View).
  * Colours are the vertices' baked colours; with "tint", new faces are drawn
- * magenta so they stand out. Analysis tool only. */
+ * magenta so they stand out. With ATLAS.rgba (the map's 2048x1024 colour atlas
+ * as raw RGBA, from tools/hstest/atlas.py), faces are textured and lit by their
+ * vertex colours, roughly as the game draws them; ZOOM (1 = whole map) and the
+ * map point (CX, CZ) to centre on frame a close-up. Analysis tool only. */
 
 #include <math.h>
 #include <stdint.h>
@@ -16,8 +19,10 @@
 
 #include "../../mod/src/hidden_sides.h"
 
-#define W 960
-#define H 540
+#define W 1920
+#define H 1080
+#define AW 2048
+#define AH 1024
 
 static hs_vertex *load(const char *path, int *n)
 {
@@ -70,6 +75,18 @@ int main(int argc, char **argv)
     hs_vertex *m = load(argv[1], &nm), *nv = load(argv[2], &nn);
     float yaw = strtof(argv[3], NULL);
     int tint = argc > 5 && !strcmp(argv[5], "tint");
+    uint8_t *atlas = NULL;
+    float zoom = argc > 6 ? strtof(argv[6], NULL) : 1, fx = argc > 8 ? strtof(argv[7], NULL) : NAN,
+          fz = argc > 8 ? strtof(argv[8], NULL) : NAN;
+    if (argc > 5 && !tint) {
+        FILE *af = fopen(argv[5], "rb");
+        atlas = malloc((size_t)AW * AH * 4);
+        if (!af || fread(atlas, 4, (size_t)AW * AH, af) != (size_t)AW * AH) {
+            fprintf(stderr, "can't read atlas %s\n", argv[5]);
+            return 1;
+        }
+        fclose(af);
+    }
 
     /* Default View: forward and up from docs/camera-code.md, turned by yaw. */
     float f0[3] = {-0.612f, -0.5f, -0.612f}, u0[3] = {-0.354f, 0.866f, -0.354f}, f[3], up[3], right[3];
@@ -95,8 +112,18 @@ int main(int argc, char **argv)
         float sx = dot(m[i].pos, right), sy = dot(m[i].pos, up);
         x0 = fminf(x0, sx), x1 = fmaxf(x1, sx), y0 = fminf(y0, sy), y1 = fmaxf(y1, sy);
     }
-    float scale = fminf((W - 40) / (x1 - x0), (H - 40) / (y1 - y0));
+    float scale = fminf((W - 40) / (x1 - x0), (H - 40) / (y1 - y0)) * zoom;
     float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (fx == fx) { /* centre on a map point, at the height of the top there */
+        float py = 0, best = 1e30f;
+        for (int i = 0; i < nm; i++) {
+            float d = (m[i].pos[0] - fx) * (m[i].pos[0] - fx) + (m[i].pos[2] - fz) * (m[i].pos[2] - fz);
+            if (d < best)
+                best = d, py = m[i].pos[1];
+        }
+        float p[3] = {fx, py, fz};
+        cx = dot(p, right), cy = dot(p, up);
+    }
 
     for (int i = 0; i < W * H; i++) {
         zbuf[i] = 1e30f;
@@ -150,8 +177,26 @@ int main(int argc, char **argv)
                     if (z >= zbuf[i] - 1e-4f)
                         continue;
                     zbuf[i] = z;
-                    for (int k = 0; k < 3; k++)
-                        img[3 * i + k] = (uint8_t)fminf(255, col[k] * lit);
+                    if (atlas && !(pass && tint)) {
+                        /* texel times vertex colour; the game's bg shader does about this */
+                        float tu = b0 * a[0].uv[0] + b1 * a[1].uv[0] + b2 * a[2].uv[0];
+                        float tv = b0 * a[0].uv[1] + b1 * a[1].uv[1] + b2 * a[2].uv[1];
+                        int ux = (int)floorf(tu * AW), vy = (int)floorf(tv * AH);
+                        ux = ux < 0 ? 0 : ux >= AW ? AW - 1 : ux, vy = vy < 0 ? 0 : vy >= AH ? AH - 1 : vy;
+                        const uint8_t *tx = &atlas[4 * ((size_t)vy * AW + ux)];
+                        float vc[3] = {0, 0, 0}; /* per-pixel vertex colour */
+                        for (int k = 0; k < 3; k++) {
+                            uint32_t c0 = a[0].colour, c1 = a[1].colour, c2 = a[2].colour;
+                            int sh = 16 - 8 * k;
+                            vc[k] = b0 * (float)((c0 >> sh) & 0xff) + b1 * (float)((c1 >> sh) & 0xff) +
+                                    b2 * (float)((c2 >> sh) & 0xff);
+                        }
+                        for (int k = 0; k < 3; k++)
+                            img[3 * i + k] = (uint8_t)fminf(255, (float)tx[k] * vc[k] / 128.0f);
+                    } else {
+                        for (int k = 0; k < 3; k++)
+                            img[3 * i + k] = (uint8_t)fminf(255, col[k] * lit);
+                    }
                 }
         }
     }

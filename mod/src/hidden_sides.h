@@ -18,11 +18,14 @@ typedef struct {
 
 _Static_assert(sizeof(hs_vertex) == 36, "hs_vertex must match the game's 36-byte vertex");
 
-/* Where a new vertex takes its colour from: a blend of one source triangle's
- * three vertices, so the game's lighting animation carries over. */
+/* Where a new vertex takes its colour from, as blends of mesh vertices, so the
+ * game's lighting animation carries over. */
 typedef struct {
-    uint32_t src[3];
+    uint32_t src[3]; /* far light: the source triangle the texture comes from */
     float w[3];
+    uint32_t lit[6];  /* near light: the tops at the face's upper edge and foot */
+    float lw[6];
+    float scale;      /* near light: RGB factor, sides against tops; 0 = none, use far */
 } hs_colour_src;
 
 typedef struct {
@@ -33,6 +36,10 @@ typedef struct {
     int fallback;    /* ... of which were built anyway (the solid is there: a piece
                         below them had a source), with the nearest riser's texture;
                         the rest were dropped */
+    /* Ticket 16: a riser tile is painted for its edges (the top above it, what
+       it stands on). */
+    int misfit;      /* pieces whose far-side tile was painted for other edges */
+    int resourced;   /* ... given the nearest tile that suits their own edges better */
 } hs_stats;
 
 typedef struct {
@@ -43,13 +50,18 @@ typedef struct {
     hs_stats stats;
 } hs_faces;
 
+/* hs_build flags. */
+#define HS_MATCH_EDGES 1 /* ticket 16: a piece whose far-side tile is painted for other edges (a
+                            water line, a grass overhang) takes a tile that suits its own */
+
 /* Builds the missing -x and -z faces of a mesh (a non-indexed triangle list of
  * count vertices). Returns 0 on success, -1 if out of memory. On success *out
  * owns its arrays; release them with hs_free. */
-int hs_build(const hs_vertex *mesh, int count, hs_faces *out);
+int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out);
 
-/* Copies the source colours into the new vertices (once a frame). */
-void hs_update_colours(const hs_vertex *mesh, hs_faces *f);
+/* Copies the source colours into the new vertices (once a frame): lit where they
+ * stand if lit_here (ticket 16), else as their far side is. */
+void hs_update_colours(const hs_vertex *mesh, hs_faces *f, int lit_here);
 
 /* The new vertices whose texture comes from mesh vertices [first, first+count):
  * the ones to draw with that group of the mesh. */

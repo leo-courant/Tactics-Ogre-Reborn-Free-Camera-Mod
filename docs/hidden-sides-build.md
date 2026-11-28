@@ -1,6 +1,6 @@
 # How the mod builds Hidden Sides
 
-How the mod fills the maps' missing faces, as decided in [ADR 0003](adr/0003-hidden-sides-generated-from-the-loaded-map.md) and built in ticket 13 (2026-11-27). Code: `mod/src/hidden_sides.c` (the generator, platform-neutral) and `mod/src/hidden_sides_hook.c` (the hook in the game). Why the faces are missing: [battle-maps.md](battle-maps.md).
+How the mod fills the maps' missing faces, as decided in [ADR 0003](adr/0003-hidden-sides-generated-from-the-loaded-map.md) and built in ticket 13 (2026-11-27). Ticket 16 (2026-11-28) changed which tile a piece copies (step 8) and how it is lit (step 9). Code: `mod/src/hidden_sides.c` (the generator, platform-neutral) and `mod/src/hidden_sides_hook.c` (the hook in the game). Why the faces are missing: [battle-maps.md](battle-maps.md).
 
 ## The generator
 
@@ -13,18 +13,40 @@ It reads only the map mesh: a triangle list of 36-byte vertices. It doesn't use 
 5. **Source face.** Each piece takes its texture from the face that closes the same solid on the other side: the nearest existing +a face beyond the plane that covers the piece's centre. For a step that's the step's own front. For the Almorica castle it's the castle front, three cells away. For the map's −x edge it's usually the +x edge across the map.
 6. **No source, no face.** A piece with no +a face behind it is dropped: nothing shows the solid reaches that deep. This stops the void floor of interior maps (e.g. `bg112_01`) growing skirts. A piece is kept if a piece below it in the same stretch had a source, because the solid is clearly there. Golyat's gable tips are such pieces; they borrow the nearest riser's texture.
 7. **Texture.** The atlas paints each triangle on its own: the two triangles of one riser quad map to unrelated, sheared places in the atlas. So a piece is cut along its source face's own triangles, and each part takes the UVs of its source triangle at the same (s, height). The pattern runs on unbroken from tile to tile. Seen from behind, it's the front's pattern mirrored.
-8. **Colour.** Each new vertex blends its source triangle's three vertex colours (alpha included). The blend is redone every frame, so the game's colour animation (`BgColorMimeAnime`) carries over.
-9. **Winding.** New triangles are wound like the map's own side faces, with their normal pointing −a. Back-face culling therefore hides them from the stock camera, and Yaw 0 draws exactly what the stock game draws.
+8. **Edge paint (ticket 16).** The artists paint each riser tile (one cell by one step) for where it sits:
+   - its top tile with the edge of the top above it: a grass overhang, or the side of a pool of water;
+   - its bottom tile with what it stands on: a water line, a grass fringe.
+
+   A far-side tile can carry edges the new piece doesn't have, such as the water's side halfway up a cliff, or a water line on dry ground.
+   - **Telling materials apart.** Each map's atlas keeps one top material per column, 1/16 of its width (water in one, grass in another; which column varies by map). So a top's material is its atlas column. Every tile is tagged with the material of its top edge and of its bottom edge, or none for a tile in between. A foot on nothing (off the map, a hole) counts as none: map edges are plain to the bottom.
+   - **Misfits.** A piece wants the edges of its own place: the solid's top above its upper edge, the top in front of its foot. Wrong paint (water where there's none, or another material) costs 4; a missing edge costs 1. A piece whose far-side tile costs 4 or more is a misfit.
+   - **Re-sourcing.** A misfit takes the best whole tile within 6 cells along the face, laid over that tile's own cell and step. Among equals it prefers:
+     1. the far-side tile's own face, so a cliff stays the same cliff;
+     2. then the map's outer edge at that point, the side of the map's earth;
+     3. then any wall;
+     4. then the nearest.
+   - **Wrapping.** A plain tile on a tall face would repeat one tile down the wall. Instead, the piece takes that face's run of plain tiles, wrapped downward as a texture repeats.
+   - **Inset.** A piece laid over another tile samples that tile right up to its edge, and texture filtering then picks up a sliver of whatever the atlas paints next to it: a light hairline between rows (seen in the game). Its UVs are pulled 5% towards the tile's centre, about a texel.
+   - Pieces with no source of their own (step 6) use the same search before falling back to the nearest riser.
+9. **Colour (ticket 16).** A new vertex is lit where it stands, at its far side's level. The far side's own shadows belong to another place: copied, they made dark blotches across Golyat's walls.
+   - It blends the solid's own top at the face's upper edge with the top in front of its foot, by height. Alpha, which the game rewrites with something that tracks height, follows the same blend.
+   - RGB is darkened by how much darker the map's sides are than its tops (the baked light comes from one side): from 0.76 (Golyat's −x faces) to 1.0 (Almorica's −z faces).
+   - That alone came out too bright in the game wherever the top is sunlit and the walls aren't (Almorica's castle back), and at map edges nothing darkens it towards the foot. So each new wall (one plane) is then levelled, height step by height step, to the mean brightness its far side gave it there. Blotches along the wall go, while its level and its darkening towards the foot stay.
+   - Where there is no top above, it keeps its far side's colours.
+   - The blend is redone every frame, so the game's colour animation (`BgColorMimeAnime`) carries over; the levelling factor is fixed at build.
+10. **Winding.** New triangles are wound like the map's own side faces, with their normal pointing −a. Back-face culling therefore hides them from the stock camera, and Yaw 0 draws exactly what the stock game draws.
 
 The output is sorted by source vertex, so each group of the mesh draws the new faces whose texture it holds as one contiguous run.
 
 ### Numbers
 
-| Map | Pieces | Borrowed texture | Dropped | Build time in the game |
-|---|---|---|---|---|
-| Almorica gates (`bg003_01_c0_t00`) | 849, every missing riser cell-step | 0 | 0 | 2–4 ms |
-| Golyat (`bg000_01_c1_t00`) | 384 | 9 | 7 | 2 ms |
-| All 394 files (offline) | 372,637 | 7,772 | 20,211 | slowest 61 ms |
+| Map | Pieces | Borrowed texture | Dropped | Misfits re-sourced (ticket 16) | Build time (offline, no sanitisers) |
+|---|---|---|---|---|---|
+| Almorica gates (`bg003_01_c0_t00`) | 849, every missing riser cell-step | 0 | 0 | 293 | 9 ms |
+| Golyat (`bg000_01_c1_t00`) | 387 | 12 | 5 | 239 | 6 ms |
+| All 394 files (offline) | 372,637 | 7,772 | 20,211 | 104,747 of 104,812 | slowest 36 ms (`bg300_50`) |
+
+In the game (ticket 16): Golyat 3.2 ms (384 pieces, 240 re-sourced; the loaded mesh differs slightly from the file), Almorica 6.2 ms; ticket 13's build took 2.9 and 5.3 ms there. It runs once per map.
 
 ## The hook
 
@@ -43,11 +65,13 @@ Story-scene maps go through the same path and get Hidden Sides too.
 ## Testing it
 
 - **Offline:**
-  - `tools/hstest/run.sh [MAP.dat ...]` builds the generator natively with AddressSanitizer and UBSan. It runs it on the given maps (default: the two test maps) and prints one line of stats per map.
-  - `analysis/hstest/render` draws a mesh with or without its new faces from any Yaw, untextured, with the game's culling. New faces are tinted magenta with `tint`.
+  - `tools/hstest/run.sh [MAP.dat ...]` builds the generator natively with AddressSanitizer and UBSan. It runs it on the given maps (default: the two test maps) and prints one line of stats per map. `hstest VERTS NEW t13|farlight` writes ticket 13's output (byte for byte) or ticket 16's textures with the far side's light.
+  - `tools/hstest/render.c` (build it into `analysis/hstest/render`) draws a mesh with or without its new faces from any Yaw, with the game's culling.
+    - Untextured by default; new faces are tinted magenta with `tint`.
+    - Given the map's atlas (`tools/hstest/atlas.py MAP.dat OUT.rgba`, which needs Pillow), it textures every face, lit by its vertex colours. Optional arguments zoom in on a map point. The light is a guess (texel × colour / 128), so judge brightness in the game.
   - Dumps and renders stay in `analysis/hstest/` (gitignored).
 - **In the game:**
-  - `tools/memscan/hs.py off|on` flips an analysis switch in the running mod. It finds the switch from the address in the mod log. Before/after captures can then come from one session and one camera.
+  - `tools/memscan/hs.py off|on|t13|farlight` sets an analysis switch in the running mod. It finds the switch from the address in the mod log. `t13` brings back ticket 13's textures and light, and `farlight` only its light. Before/after captures can then come from one session and one camera. Changing textures rebuilds the map's faces (a few ms).
   - `tools/memscan/turn.py look X Z` frames a map before turning.
 
 ## Known limits
@@ -56,5 +80,7 @@ Story-scene maps go through the same path and get Hidden Sides too.
 - **Off-axis walls** (e.g. `bg006_01`) get no new faces. Their planes aren't along x or z.
 - **House backs** (Golyat): the back roof slopes run down to the map edge in the mesh itself, so a house seen from behind is still a long roof over the closed edge. Ticket 14.
 - **Structure backs copy the front:** gate, banner and torch glow included. ADR 0003 asks for plain stretches: ticket 14.
-- **Far-side painting carries over:** a face whose far side stands in water gets a water strip at its foot, and one whose far side is in shadow comes out dark. Ticket 16.
+- **Edge paint is judged by material only.** Two tops in the same atlas column count as the same material. A map that keeps two materials in one column, or draws in several groups with different atlases, may let a wrong edge through.
+- **Re-sourced tiles break the far side's pattern.** A misfit piece's tile no longer continues its neighbours' pattern, and a wrapped wall repeats.
+- **Structure backs still copy the front** below and above the re-sourced pieces. Under Golyat's houses a few window tiles remain in the cliff. Wrapping a castle front can repeat its gate lower down. Ticket 14.
 - **Walls in front of the battlefield are accepted:** from behind, a solid castle hides the fight (user's decision, ticket 13).
