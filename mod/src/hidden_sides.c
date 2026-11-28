@@ -953,6 +953,18 @@ static void lay_over(const ctx *c, int axis, int t, float cs, float cy, float *o
     *off_y = floorf(sy / STEP + 0.5f) * STEP - floorf(cy / STEP) * STEP;
 }
 
+/* Convex parts of a piece, on the new face. */
+#define MAX_PARTS 24
+#define MIN_REST 1e-4f /* smaller leftovers of a piece are rounding along an edge */
+typedef struct {
+    int n, m[MAX_PARTS];
+    float p[MAX_PARTS][16][2];
+} poly_set;
+static void emit_from(ctx *c, int axis, float plane, const float (*poly)[2], int n, float src_plane, float off_s,
+                      float off_y, const float *centre, int cat, poly_set *got);
+static void fill_rest(ctx *c, int axis, float plane, const float (*poly)[2], int n, float behind, const poly_set *got,
+                      edges seek, int pick, int cat, int depth);
+
 static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, int may_borrow, float floor_y)
 {
     float area = 0, cs = 0, cy = 0;
@@ -974,7 +986,6 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
     }
     int src = side_at(c, axis, +1, cs, cy, plane, NAN, w), own = src >= 0;
     float off_s = 0, off_y = 0; /* where the piece sits on its source, relative to itself */
-    int sa = axis == 0 ? 2 : 0;
 
     /* The far side's tile can be painted for other edges than this piece has:
      * the side of a pool of water, a grass overhang or a water line, carried
@@ -1072,16 +1083,34 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
         e->src_s = (int)floorf(cs + off_s), e->src_k = (int)floorf((cy + off_y) / STEP);
     }
 
-    /* Every source triangle on the source's plane that the (shifted) piece
-     * overlaps. The piece lies within one whole s, so one bucket holds them. */
+#ifndef HS_DEBUG
+    int cat = 0;
+#endif
     float src_plane = P(c, src, 0)[axis];
-    float shifted[16][2];
+    poly_set got;
+    emit_from(c, axis, plane, poly, n, src_plane, off_s, off_y, laid ? centre : NULL, cat, &got);
+    if (!laid)
+        fill_rest(c, axis, plane, poly, n, src_plane, &got, seek, pick, cat, 0);
+    return own;
+}
+
+/* Emits the part of piece poly that the source faces on src_plane cover, the
+ * piece shifted by (off_s, off_y) onto them: every source triangle on that
+ * plane the shifted piece overlaps, each part mapped through its own triangle.
+ * The piece lies within one whole s, so one bucket holds them. The covered
+ * parts (on the new face) go into got. */
+static void emit_from(ctx *c, int axis, float plane, const float (*poly)[2], int n, float src_plane, float off_s,
+                      float off_y, const float *centre, int cat, poly_set *got)
+{
+    int sa = axis == 0 ? 2 : 0;
+    got->n = 0;
+    float shifted[16][2], cs = 0;
     for (int i = 0; i < n; i++)
-        shifted[i][0] = poly[i][0] + off_s, shifted[i][1] = poly[i][1] + off_y;
+        shifted[i][0] = poly[i][0] + off_s, shifted[i][1] = poly[i][1] + off_y, cs += shifted[i][0] / (float)n;
     const strip *st = &c->side[axis ? 1 : 0][0];
-    int k = (int)floorf(cs + off_s - st->s0);
+    int k = (int)floorf(cs - st->s0);
     if (k < 0 || k >= st->n)
-        return own;
+        return;
     for (int i = st->start[k]; i < st->start[k + 1]; i++) {
         int t = st->idx[i];
         if (fabsf(P(c, t, 0)[axis] - src_plane) > EPS_PLANE)
@@ -1103,16 +1132,93 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
             continue;
         for (int j = 0; j < m; j++) /* back onto the new face */
             a[j][0] -= off_s, a[j][1] -= off_y;
+        if (got->n < MAX_PARTS) {
+            memcpy(got->p[got->n], a, sizeof(float[2]) * (size_t)m);
+            got->m[got->n++] = m;
+        }
         int before = c->on;
-        emit_fan(c, axis, plane, (const float (*)[2])a, m, t, off_s, off_y, laid ? centre : NULL);
+        emit_fan(c, axis, plane, (const float (*)[2])a, m, t, off_s, off_y, centre);
 #ifdef HS_DEBUG
         for (int j = before; j < c->on; j++)
             c->ov[j].nrm[1] = 0.001f * (float)cat;
 #else
-        (void)before;
+        (void)before, (void)cat;
 #endif
     }
-    return own;
+}
+
+/* Convex poly minus convex cut: the parts of poly outside cut, appended to out. */
+static void subtract(const float (*poly)[2], int n, const float (*cut)[2], int m, poly_set *out)
+{
+    float orient = poly_area(cut, m) > 0 ? 1.0f : -1.0f;
+    float in[16][2], o[18][2], rest[18][2];
+    int k = n;
+    memcpy(in, poly, sizeof(float[2]) * (size_t)n);
+    for (int e = 0; e < m && k >= 3; e++) {
+        int no = clip_line((const float (*)[2])in, k, cut[e], cut[(e + 1) % m], -orient, o);
+        if (no >= 3 && no <= 16 && fabsf(poly_area((const float (*)[2])o, no)) >= MIN_REST && out->n < MAX_PARTS) {
+            memcpy(out->p[out->n], o, sizeof(float[2]) * (size_t)no);
+            out->m[out->n++] = no;
+        }
+        k = clip_line((const float (*)[2])in, k, cut[e], cut[(e + 1) % m], orient, rest);
+        if (k > 16)
+            return;
+        memcpy(in, rest, sizeof(float[2]) * (size_t)k);
+    }
+}
+
+/* The face behind a piece can cover only part of it: a chimney or a dormer
+ * standing in front of a house's wall, its outline cutting through the piece.
+ * The rest is then textured by the next face further back, or, with none (a
+ * gable sloping away), laid over a whole tile as a piece with no source of its
+ * own is: the solid is there, since part of the piece found a face behind it
+ * (bg000_05: the wall above a chimney was left open). A piece the faces
+ * behind cover whole is unchanged. */
+static void fill_rest(ctx *c, int axis, float plane, const float (*poly)[2], int n, float behind, const poly_set *got,
+                      edges seek, int pick, int cat, int depth)
+{
+    float covered = 0;
+    for (int i = 0; i < got->n; i++)
+        covered += fabsf(poly_area((const float (*)[2])got->p[i], got->m[i]));
+    if (fabsf(poly_area(poly, n)) - covered < MIN_REST || depth >= 3)
+        return;
+    poly_set rest, next; /* the piece minus every covered part */
+    rest.n = 1, rest.m[0] = n;
+    memcpy(rest.p[0], poly, sizeof(float[2]) * (size_t)n);
+    for (int i = 0; i < got->n; i++) {
+        next.n = 0;
+        for (int j = 0; j < rest.n; j++)
+            subtract((const float (*)[2])rest.p[j], rest.m[j], (const float (*)[2])got->p[i], got->m[i], &next);
+        rest = next;
+    }
+    for (int j = 0; j < rest.n; j++) {
+        const float (*f)[2] = (const float (*)[2])rest.p[j];
+        float a = poly_area(f, rest.m[j]), fs = 0, fy = 0, w[3];
+        if (fabsf(a) < MIN_REST)
+            continue;
+        for (int i = 0; i < rest.m[j]; i++) {
+            const float *p = f[i], *q = f[(i + 1) % rest.m[j]];
+            float cr = p[0] * q[1] - q[0] * p[1];
+            fs += (p[0] + q[0]) * cr, fy += (p[1] + q[1]) * cr;
+        }
+        fs /= 6 * a, fy /= 6 * a;
+        int t = side_at(c, axis, +1, fs, fy, behind, NAN, w);
+        poly_set more;
+        if (t >= 0) {
+            emit_from(c, axis, plane, f, rest.m[j], P(c, t, 0)[axis], 0, 0, NULL, cat, &more);
+            fill_rest(c, axis, plane, f, rest.m[j], P(c, t, 0)[axis], &more, seek, pick, cat, depth + 1);
+            continue;
+        }
+        int cost = 0;
+        t = (c->flags & HS_MATCH_EDGES) ? matching_side(c, axis, plane, fs, fy, seek, NAN, pick, &cost) : -1;
+        if (t < 0 && (t = nearest_side(c, axis, plane, fs, fy)) < 0)
+            continue;
+        float off_s, off_y;
+        lay_over(c, axis, t, fs, fy, &off_s, &off_y);
+        float centre[2] = {floorf(fs + off_s) + 0.5f, (floorf((fy + off_y) / STEP) + 0.5f) * STEP};
+        emit_from(c, axis, plane, f, rest.m[j], P(c, t, 0)[axis], off_s, off_y,
+                  (c->flags & HS_MATCH_EDGES) ? centre : NULL, cat, &more);
+    }
 }
 
 /* Clips a convex polygon to y >= lo (keep_above) or y <= hi. */
