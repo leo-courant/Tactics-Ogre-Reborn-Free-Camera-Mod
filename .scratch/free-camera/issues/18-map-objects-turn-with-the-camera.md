@@ -1,4 +1,4 @@
-# 17: Map objects turn with the camera
+# 18: Map objects turn with the camera
 
 **What to build:** Crates, barrels, signs and other map objects look right at every Yaw Offset. Today they are flat pictures drawn for the Default View: they show the same face whatever the angle, so a crate looks pasted on once the map turns. Bushes and rocks suffer less, being roughly round.
 

@@ -1,6 +1,6 @@
 # 14: Hidden Sides for structures
 
-**What to build:** Buildings, walls and other structures look solid from every Yaw Offset. The Almorica castle back reads as the back of a castle wall, not a copy of its front: no second gate, no torches, no banner. House backs look like house backs. The approach comes from 12 and 16 (below). Props (crates, barrels) are ticket 17.
+**What to build:** Buildings, walls and other structures look solid from every Yaw Offset. The Almorica castle back reads as the back of a castle wall, not a copy of its front: no second gate, no torches, no banner. House backs look like house backs. The approach comes from 12 and 16 (below). Props (crates, barrels) are ticket 18.
 
 **Blocked by:** 16 (the generator's tile roles: edge paint, earth, structures)
 
