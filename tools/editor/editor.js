@@ -1,18 +1,22 @@
-// Hidden Sides editor, slice 1 (ticket 19): view a map with its Hidden Sides.
-// The server (serve.py) hands over the map's vertex block, the generator's new
-// vertices (same 36-byte layout) and the colour atlas.
+// Hidden Sides editor (ticket 19): view a map with its Hidden Sides, and paint
+// the game's own tiles onto the new faces. The server (serve.py) hands over the
+// map's vertex block and colour atlas, and runs the generator with the edits on
+// top (the same C as the mod), so what shows here is what the mod builds.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const STEP = 1 / Math.sqrt(6); // one height step, in world units
 const STRIDE = 9; // floats per 36-byte vertex: pos 3, nrm 3, colour (BGRA bytes) 1, uv 2
+const AW = 2048, AH = 1024; // the atlas, on every map
 // The Default View's forward vector (docs/camera-code.md, tools/hstest/render.c).
 const F0 = new THREE.Vector3(-0.612, -0.5, -0.612).normalize();
 
 const $ = (id) => document.getElementById(id);
 const ui = {
   map: $('map'), mode: $('mode'), hs: $('hs'), tint: $('tint'), cull: $('cull'), nearest: $('nearest'), persp: $('persp'),
-  stats: $('stats'), pick: $('pick'), mapname: $('mapname'),
+  painted: $('painted'), stats: $('stats'), pick: $('pick'), mapname: $('mapname'), status: $('status'),
+  swatch: $('swatch'), brush: $('brush'), side: $('side'), atlasCanvas: $('atlasCanvas'), save: $('save'),
+  tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'),
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -54,10 +58,15 @@ const material = new THREE.ShaderMaterial({
 const newMaterial = material.clone();
 
 let mapMesh = null, newMesh = null, info = null, side = THREE.FrontSide, maps = [];
+let meshF32 = null; // the map's vertices, for the eyedropper and the swatch
+let atlasData = null, atlasImage = null; // the atlas's pixels, for the swatch and the atlas picker
+let shows = []; // per new triangle: its tile and what it shows (an edit), from the generator
 const outline = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffff00, depthTest: false }));
-outline.renderOrder = 1;
+outline.renderOrder = 2;
 outline.visible = false;
-scene.add(outline);
+const paintedLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x40e0ff }));
+paintedLines.renderOrder = 1;
+scene.add(outline, paintedLines);
 
 function geometry(buf) {
   const g = new THREE.BufferGeometry();
@@ -84,45 +93,638 @@ function winding(buf) {
   return w >= 0 ? THREE.FrontSide : THREE.BackSide;
 }
 
-async function fetchOk(url, how) {
-  const r = await fetch(url);
+async function fetchOk(url, how, opts) {
+  const r = await fetch(url, opts);
   if (!r.ok) throw new Error(`${url}: ${r.status} ${await r.text()}`);
   return r[how]();
 }
 
+// ---- edits: the text format of mod/edits/NAME.txt (tools/editor/README.md), as hidden_sides.c reads it ----
+
+const num = (v) => {
+  const t = (+v).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  return t === '-0' ? '0' : t;
+};
+const faceName = (axis, sign) => (sign > 0 ? '+' : '-') + (axis === 0 ? 'x' : 'z');
+function readFace(t) {
+  const m = /^([+-])([xz])$/.exec(t);
+  return m && { axis: m[2] === 'x' ? 0 : 2, sign: m[1] === '+' ? 1 : -1 };
+}
+const isNum = (t) => /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t);
+const isInt = (t) => /^[+-]?\d+$/.test(t);
+
+function formatEdit(e) {
+  let t = `${faceName(e.axis, -1)} ${num(e.plane)} ${e.s} ${e.k} `;
+  if (e.kind === 'side') t += `side ${faceName(e.src_axis, e.src_sign)} ${num(e.src_plane)} ${e.src_s} ${e.src_k}`;
+  else if (e.kind === 'top') t += `top ${e.src_s} ${e.src_k}`;
+  else t += `rect ${e.rect.map(num).join(' ')}`;
+  if (e.mirror) t += ' m';
+  if (e.turns & 3) t += ` r${e.turns & 3}`;
+  return t;
+}
+
+// One line of the format, or null if it isn't one.
+function parseEdit(line) {
+  const tok = line.split('#')[0].trim().split(/\s+/);
+  const f = readFace(tok[0]);
+  if (!f || f.sign !== -1 || tok.length < 5 || !isNum(tok[1]) || !isInt(tok[2]) || !isInt(tok[3])) return null;
+  const e = { axis: f.axis, plane: +tok[1], s: +tok[2], k: +tok[3], kind: tok[4], mirror: 0, turns: 0 };
+  let i;
+  if (e.kind === 'side') {
+    const g = readFace(tok[5]);
+    if (!g || !isNum(tok[6]) || !isInt(tok[7]) || !isInt(tok[8])) return null;
+    Object.assign(e, { src_axis: g.axis, src_sign: g.sign, src_plane: +tok[6], src_s: +tok[7], src_k: +tok[8] });
+    i = 9;
+  } else if (e.kind === 'top') {
+    if (!isInt(tok[5]) || !isInt(tok[6])) return null;
+    Object.assign(e, { src_s: +tok[5], src_k: +tok[6] });
+    i = 7;
+  } else if (e.kind === 'rect') {
+    if (!tok.slice(5, 9).every(isNum) || tok.length < 9) return null;
+    e.rect = tok.slice(5, 9).map(Number);
+    i = 9;
+  } else return null;
+  for (; i < tok.length; i++) {
+    if (tok[i] === 'm') e.mirror = 1;
+    else if (/^r[123]$/.test(tok[i])) e.turns = +tok[i][1];
+    else return null;
+  }
+  return e;
+}
+
+const tileKey = (e) => `${e.axis} ${num(e.plane)} ${e.s} ${e.k}`;
+let edits = new Map(); // tile key -> edit
+let editsBroken = ''; // a saved file this page can't read: painting stays off, so it isn't overwritten
+
+function editsText() {
+  const list = [...edits.values()].sort((a, b) => a.axis - b.axis || a.plane - b.plane || a.s - b.s || a.k - b.k);
+  return `# Hidden Sides edits for ${info.name} (ticket 19), painted in tools/editor.\n` +
+    `# Coordinates only: which of the game's own textures each new tile shows.\n` +
+    `mesh ${info.vertices} ${info.sum}\n` + list.map(formatEdit).join('\n') + (list.length ? '\n' : '');
+}
+
+function readEdits(text) {
+  const out = new Map();
+  let mesh = null, bad = 0;
+  text.split('\n').forEach((line, i) => {
+    const t = line.split('#')[0].trim();
+    if (!t) return;
+    if (t.startsWith('mesh ')) { mesh = t.split(/\s+/); return; }
+    const e = parseEdit(t);
+    if (!e) bad = bad || i + 1;
+    else out.set(tileKey(e), e);
+  });
+  return { edits: out, mesh, bad };
+}
+
+// ---- the brush: which of the game's textures to paint, as the user saw it ----
+// A brush maps the tile as seen on screen (u to the right, v up) to its source:
+// mirrored first if ms, then turned. The same convention as hs_edit (mirror,
+// then (u, v) becomes (v, 1 - u) per turn), but on screen: a side face's s axis
+// runs to the screen's right on -x and +z faces, to its left on +x and -z faces.
+const rightSign = (axis, sign) => (axis === 0 ? -sign : sign);
+let brush = null; // {kind, src_*, rect, ms, turns, label}
+let tool = 'view';
+
+function brushFromEdit(e) { // what a painted or generated new tile shows
+  const b = { kind: e.kind, ms: (e.mirror ? 1 : 0) ^ (rightSign(e.axis, -1) < 0 ? 1 : 0), turns: e.turns & 3 };
+  for (const k of ['src_axis', 'src_sign', 'src_plane', 'src_s', 'src_k']) b[k] = e[k];
+  if (e.rect) b.rect = [...e.rect];
+  return b;
+}
+
+function stamp(tile) { // the edit that paints brush onto a new tile
+  const e = { axis: tile.axis, plane: tile.plane, s: tile.s, k: tile.k, kind: brush.kind,
+    mirror: brush.ms ^ (rightSign(tile.axis, -1) < 0 ? 1 : 0), turns: brush.turns & 3 };
+  for (const k of ['src_axis', 'src_sign', 'src_plane', 'src_s', 'src_k']) if (brush[k] !== undefined) e[k] = brush[k];
+  if (brush.rect) e.rect = [...brush.rect];
+  return e;
+}
+
+function brushLabel(b) {
+  if (!b) return 'none: pick one (I, or Alt+click), or from the atlas (A)';
+  const src = b.kind === 'side' ? `side ${faceName(b.src_axis, b.src_sign)} ${num(b.src_plane)}, cell ${b.src_s}, step ${b.src_k}`
+    : b.kind === 'top' ? `top of cell ${b.src_s},${b.src_k}`
+      : `atlas ${Math.round(b.rect[0] * AW)},${Math.round(b.rect[1] * AH)} to ${Math.round(b.rect[2] * AW)},${Math.round(b.rect[3] * AH)}`;
+  return src + (b.ms ? ', mirrored' : '') + (b.turns ? `, turned ${b.turns * 90}°` : '');
+}
+
+// A mesh point in a source tile's own (u, v), as src_local in hidden_sides.c.
+function srcLocal(src, v, o) {
+  if (src.kind === 'top') return [v[o] - src.src_s, v[o + 2] - src.src_k];
+  const sa = src.src_axis === 0 ? 2 : 0;
+  return [v[o + sa] - src.src_s, v[o + 1] / STEP - src.src_k];
+}
+
+// The mesh triangles that paint a source tile (edit_sources in hidden_sides.c).
+function sourceTris(src) {
+  const v = meshF32, out = [];
+  for (let t = 0; t < v.length / (3 * STRIDE); t++) {
+    const o = t * 3 * STRIDE, n = [v[o + 3], v[o + 4], v[o + 5]];
+    if (src.kind === 'top' ? n[1] <= 0.3
+      : n[src.src_axis] * src.src_sign < 0.95 || Math.abs(v[o + src.src_axis] - src.src_plane) > 2e-3) continue;
+    const l = [0, 1, 2].map((i) => srcLocal(src, v, o + i * STRIDE));
+    const lo = [Math.min(...l.map((p) => p[0])), Math.min(...l.map((p) => p[1]))];
+    const hi = [Math.max(...l.map((p) => p[0])), Math.max(...l.map((p) => p[1]))];
+    if (hi[0] <= 1e-4 || lo[0] >= 1 - 1e-4 || hi[1] <= 1e-4 || lo[1] >= 1 - 1e-4) continue;
+    out.push({ l, uv: [0, 1, 2].map((i) => [v[o + i * STRIDE + 7], v[o + i * STRIDE + 8]]),
+      cy: (v[o + 1] + v[o + STRIDE + 1] + v[o + 2 * STRIDE + 1]) / 3 });
+  }
+  if (src.kind !== 'top') return out;
+  const top = Math.max(...out.map((t) => t.cy));
+  return out.filter((t) => t.cy > top - 1.5 * STEP);
+}
+
+function bary(a, b, c, q) {
+  const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+  if (Math.abs(d) < 1e-12) return null;
+  const w0 = ((b[1] - c[1]) * (q[0] - c[0]) + (c[0] - b[0]) * (q[1] - c[1])) / d;
+  const w1 = ((c[1] - a[1]) * (q[0] - c[0]) + (a[0] - c[0]) * (q[1] - c[1])) / d;
+  return [w0, w1, 1 - w0 - w1];
+}
+
+// Screen (u, v) of the tile to the source's own (u, v): mirror, then turns.
+function brushMap(b, u, v) {
+  if (b.ms) u = 1 - u;
+  for (let i = 0; i < (b.turns & 3); i++) [u, v] = [v, 1 - u];
+  return [u, v];
+}
+
+// The brush drawn into the swatch, as it will look on a face.
+function drawSwatch() {
+  ui.brush.textContent = brushLabel(brush);
+  drawSource(ui.swatch, brush);
+}
+
+// A texture source drawn into a canvas, as it looks on a face (tris: its triangles, if known).
+function drawSource(cv, brush, tris) {
+  const g = cv.getContext('2d'), N = cv.width;
+  g.clearRect(0, 0, N, N);
+  if (!brush || !atlasData) return;
+  tris = tris || (brush.kind === 'rect' ? null : sourceTris(brush));
+  const img = g.createImageData(N, N);
+  for (let py = 0; py < N; py++) {
+    for (let px = 0; px < N; px++) {
+      const [u, v] = brushMap(brush, (px + 0.5) / N, 1 - (py + 0.5) / N);
+      let uv = null;
+      if (brush.kind === 'rect') uv = [brush.rect[0] + u * (brush.rect[2] - brush.rect[0]), brush.rect[3] - v * (brush.rect[3] - brush.rect[1])];
+      else {
+        for (const t of tris) {
+          const w = bary(t.l[0], t.l[1], t.l[2], [u, v]);
+          if (w && w.every((x) => x >= -1e-4)) { uv = [0, 1].map((k) => w[0] * t.uv[0][k] + w[1] * t.uv[1][k] + w[2] * t.uv[2][k]); break; }
+        }
+      }
+      const o = 4 * (py * N + px);
+      if (!uv) { img.data[o + 3] = 0; continue; }
+      const ax = Math.min(AW - 1, Math.max(0, Math.floor(uv[0] * AW))), ay = Math.min(AH - 1, Math.max(0, Math.floor(uv[1] * AH)));
+      const a = 4 * (ay * AW + ax);
+      img.data[o] = atlasData[a], img.data[o + 1] = atlasData[a + 1], img.data[o + 2] = atlasData[a + 2], img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
+
+function setBrush(b) {
+  brush = b;
+  drawSwatch();
+  drawAtlas();
+  for (const el of ui.tiles.querySelectorAll('canvas')) el.classList.toggle('on', !!b && el.dataset.key === sourceKey(b));
+}
+
+// ---- loading, previewing, saving ----
+
+let loadSeq = 0, dirty = false;
+const status = (t) => { ui.status.textContent = t; };
+function setDirty(d) {
+  dirty = d;
+  ui.save.textContent = d ? 'Save ● (Ctrl+S)' : 'Saved';
+  ui.save.classList.toggle('on', d);
+  drawMaps();
+}
+const canPaint = () => ui.mode.value === 'on' && !editsBroken && info;
+
+// Opens a map, asking first if this one has unsaved painted tiles.
+function goMap(name) {
+  if (info && name === info.name) { showMaps(false); return; }
+  if (dirty && !confirm(`${info.name} has unsaved painted tiles. Leave without saving?`)) {
+    ui.map.value = info.name;
+    return;
+  }
+  ui.map.value = name;
+  showMaps(false);
+  load(name);
+}
+
 async function load(name, keepView) {
+  const seq = ++loadSeq;
   ui.stats.textContent = `loading ${name} ...`;
   ui.pick.textContent = '';
-  const mode = ui.mode.value;
+  undoStack.length = redoStack.length = 0;
   try {
-    info = await fetchOk(`/api/map/${name}/info?mode=${mode}`, 'json');
-    const [mesh, nv, tex] = await Promise.all([
+    const [inf, mesh, tex, saved] = await Promise.all([
+      fetchOk(`/api/map/${name}/info`, 'json'),
       fetchOk(`/api/map/${name}/mesh.bin`, 'arrayBuffer'),
-      fetchOk(`/api/map/${name}/new.bin?mode=${mode}`, 'arrayBuffer'),
       new THREE.TextureLoader().loadAsync(`/api/map/${name}/atlas.png`),
+      fetchOk(`/api/map/${name}/edits`, 'text'),
     ]);
+    if (seq !== loadSeq) return;
+    info = inf;
     tex.flipY = false; // uv (0,0) is the atlas's first row
     tex.colorSpace = THREE.NoColorSpace;
     tex.generateMipmaps = false;
     setFilter(tex);
-    for (const m of [mapMesh, newMesh]) if (m) { scene.remove(m); m.geometry.dispose(); }
+    if (mapMesh) { scene.remove(mapMesh); mapMesh.geometry.dispose(); }
     material.uniforms.atlas.value?.dispose();
     material.uniforms.atlas.value = newMaterial.uniforms.atlas.value = tex;
+    atlasImage = tex.image;
+    const cv = document.createElement('canvas');
+    cv.width = AW, cv.height = AH;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(atlasImage, 0, 0);
+    atlasData = g.getImageData(0, 0, AW, AH).data;
     side = winding(mesh);
+    meshF32 = new Float32Array(mesh);
     mapMesh = new THREE.Mesh(geometry(mesh), material);
-    newMesh = new THREE.Mesh(geometry(nv), newMaterial);
-    newMesh.userData.isNew = true;
-    scene.add(mapMesh, newMesh);
-    applyToggles();
+    scene.add(mapMesh);
+
+    const r = readEdits(saved);
+    edits = r.edits;
+    setDirty(false);
+    editsBroken = r.bad ? `mod/edits/${name}.txt line ${r.bad} isn't an edit: painting is off until it's fixed` : '';
+    const other = r.mesh && (+r.mesh[1] !== info.vertices || r.mesh[2] !== info.sum);
+    status(editsBroken || (other ? `These edits were painted on another mesh (${r.mesh.slice(1).join(' ')}); check them.`
+      : edits.size ? `${edits.size} painted tiles loaded from mod/edits/${name}.txt` : 'No painted tiles yet.'));
     ui.mapname.textContent = `${info.mapname}  ${info.width}×${info.depth}`;
-    ui.stats.textContent = `${info.vertices / 3} map triangles, ${nv.byteLength / 108} new\n${info.stats}`;
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
+    await preview(true);
+    if (seq !== loadSeq) return;
     if (!keepView) gameView(0);
+    buildTiles();
+    drawSwatch();
+    drawAtlas();
     render();
   } catch (e) {
     ui.stats.textContent = String(e);
   }
 }
+
+// Runs the generator with the current edits; one request at a time, the latest wins.
+let inflight = false, again = false;
+async function preview(force) {
+  if (inflight && !force) { again = true; return; }
+  inflight = true;
+  const seq = loadSeq, name = info.name;
+  try {
+    do {
+      again = false;
+      const mode = ui.mode.value;
+      const r = await fetchOk(`/api/map/${name}/preview?mode=${mode}`, 'json',
+        { method: 'POST', body: mode === 'on' ? editsText() : '' });
+      if (seq !== loadSeq) return;
+      const bin = Uint8Array.from(atob(r.new), (ch) => ch.charCodeAt(0)).buffer;
+      if (newMesh) { scene.remove(newMesh); newMesh.geometry.dispose(); }
+      newMesh = new THREE.Mesh(geometry(bin), newMaterial);
+      newMesh.userData.isNew = true;
+      scene.add(newMesh);
+      shows = r.shows.split('\n').filter(Boolean).map(parseEdit);
+      ui.stats.textContent = `${info.vertices / 3} map triangles, ${bin.byteLength / 108} new\n${r.stats}` + (r.warning ? `\n${r.warning}` : '');
+      applyToggles();
+      drawPainted();
+    } while (again);
+  } catch (e) {
+    status(String(e));
+  } finally {
+    inflight = false;
+  }
+}
+
+async function save() {
+  if (!canPaint() || !dirty) return;
+  try {
+    await fetchOk(`/api/map/${info.name}/edits`, 'text', { method: 'PUT', body: editsText() });
+    const m = maps.find((x) => x.name === info.name);
+    if (m) m.edits = edits.size;
+    setDirty(false);
+    status(edits.size ? `Saved ${edits.size} painted tiles to mod/edits/${info.name}.txt` : `No painted tiles: mod/edits/${info.name}.txt removed`);
+  } catch (e) {
+    status(`Not saved: ${e}`);
+  }
+}
+
+// ---- undo ----
+
+const undoStack = [], redoStack = [];
+const snapshot = () => [...edits.values()].map(formatEdit).sort().join('\n');
+function restore(text) {
+  edits = new Map(text.split('\n').filter(Boolean).map(parseEdit).map((e) => [tileKey(e), e]));
+  preview();
+  drawPainted();
+  setDirty(true);
+}
+function undo() {
+  if (!undoStack.length || !canPaint()) return;
+  redoStack.push(snapshot());
+  restore(undoStack.pop());
+}
+function redo() {
+  if (!redoStack.length || !canPaint()) return;
+  undoStack.push(snapshot());
+  restore(redoStack.pop());
+}
+
+// ---- painting ----
+
+// What the pointer is over: the first face it hits, map or new.
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+function hitAt(ev) {
+  if (!mapMesh) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  return ray.intersectObjects([mapMesh, newMesh].filter((m) => m && m.visible), false)[0] || null;
+}
+
+function facing(n) {
+  if (n.y > 0.9) return 'up';
+  if (n.y < -0.9) return 'down';
+  const d = [['+x', n.x], ['-x', -n.x], ['+z', n.z], ['-z', -n.z]].find(([, v]) => v > 0.9);
+  return d ? d[0] : 'other';
+}
+
+// The brush the eyedropper takes from a hit face, or a reason it can't.
+function pickBrush(hit) {
+  if (hit.object.userData.isNew) {
+    const e = shows[hit.faceIndex];
+    return e ? brushFromEdit(e) : 'no tile recorded for this face';
+  }
+  const v = meshF32, o = hit.faceIndex * 3 * STRIDE, n = new THREE.Vector3(v[o + 3], v[o + 4], v[o + 5]), p = hit.point;
+  if (n.y > 0.3) return { kind: 'top', src_s: Math.floor(p.x + 1e-4), src_k: Math.floor(p.z + 1e-4), ms: 0, turns: 0 };
+  const d = facing(n);
+  if (d.length !== 2) return 'this face is neither a top nor a side along x or z';
+  const axis = d[1] === 'x' ? 0 : 2, sign = d[0] === '+' ? 1 : -1;
+  const sv = axis === 0 ? p.z : p.x;
+  return { kind: 'side', src_axis: axis, src_sign: sign, src_plane: Math.round(v[o + axis] * 1024) / 1024,
+    src_s: Math.floor(sv + 1e-4), src_k: Math.floor(p.y / STEP + 1e-4), ms: rightSign(axis, sign) < 0 ? 1 : 0, turns: 0 };
+}
+
+// The new tile under the pointer, if the first face hit is a new one.
+function tileAt(ev) {
+  const hit = hitAt(ev);
+  if (!hit || !hit.object.userData.isNew) return null;
+  const e = shows[hit.faceIndex];
+  return e && { axis: e.axis, plane: e.plane, s: e.s, k: e.k };
+}
+
+function setEdit(tile, e) { // e null erases; returns whether anything changed
+  const key = tileKey(tile), old = edits.get(key);
+  if (!e) return edits.delete(key);
+  if (old && formatEdit(old) === formatEdit(e)) return false;
+  edits.set(key, e);
+  return true;
+}
+
+// Every new tile of the same wall (axis and plane) joined to this one by an edge.
+function wallOf(tile) {
+  const on = new Map();
+  for (const e of shows) if (e && e.axis === tile.axis && Math.abs(e.plane - tile.plane) < 2e-3) on.set(`${e.s} ${e.k}`, e);
+  const seen = new Set([`${tile.s} ${tile.k}`]), todo = [tile], out = [];
+  while (todo.length) {
+    const t = todo.pop();
+    out.push({ axis: tile.axis, plane: tile.plane, s: t.s, k: t.k });
+    for (const [ds, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const key = `${t.s + ds} ${t.k + dk}`;
+      if (on.has(key) && !seen.has(key)) { seen.add(key); todo.push(on.get(key)); }
+    }
+  }
+  return out;
+}
+
+let stroke = null; // the undo snapshot taken when a stroke began
+function beginStroke() { stroke = snapshot(); }
+function endStroke() {
+  if (stroke === null) return;
+  if (stroke !== snapshot()) { undoStack.push(stroke); redoStack.length = 0; setDirty(true); }
+  stroke = null;
+}
+
+function paintAt(ev) {
+  const tile = tileAt(ev);
+  if (!tile) return;
+  if (tool === 'brush' && !brush) { status('Pick a texture first: I (or Alt+click) on any face, or A for the atlas.'); return; }
+  if (setEdit(tile, tool === 'erase' ? null : stamp(tile))) { preview(); drawPainted(); }
+}
+
+function fillAt(ev, onlyUnpainted) {
+  const tile = tileAt(ev);
+  if (!tile) return;
+  if (!brush) { status('Pick a texture first: I (or Alt+click) on any face, or A for the atlas.'); return; }
+  beginStroke();
+  let n = 0;
+  for (const t of wallOf(tile)) if (!(onlyUnpainted && edits.has(tileKey(t))) && setEdit(t, stamp(t))) n++;
+  endStroke();
+  if (n) { preview(); drawPainted(); }
+  status(`Filled ${n} tiles of this wall.`);
+}
+
+function eyedrop(ev) {
+  const hit = hitAt(ev);
+  if (!hit) return;
+  const b = pickBrush(hit);
+  if (typeof b === 'string') { status(`Can't pick: ${b}.`); return; }
+  setBrush(b);
+  const whole = b.kind === 'rect' || isWhole(sourceTris(b));
+  status(whole ? 'Picked. B to paint, F to fill a wall.'
+    : 'Picked, but this tile isn\'t a whole cell by one step: tiles painted with it may show gaps.');
+  if (tool === 'pick') setTool('brush');
+}
+
+// Painted tiles outlined (G), on the face side of each tile.
+function tileCorners(t, lift) {
+  const sa = t.axis === 0 ? 2 : 0, out = [];
+  for (const [s, k] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+    const p = [0, 0, 0];
+    p[t.axis] = t.plane - lift, p[sa] = t.s + s, p[1] = (t.k + k) * STEP;
+    out.push(new THREE.Vector3(...p));
+  }
+  return out;
+}
+function drawPainted() {
+  const pts = [];
+  for (const e of edits.values()) {
+    const c = tileCorners(e, 0.004);
+    for (let i = 0; i < 4; i++) pts.push(c[i], c[(i + 1) % 4]);
+  }
+  paintedLines.geometry.dispose();
+  paintedLines.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+  paintedLines.visible = ui.painted.checked && ui.hs.checked;
+  render();
+}
+
+function setTool(t) {
+  if (t !== 'view' && !canPaint()) {
+    status(editsBroken || 'Painting works on today\'s generator only (Rules).');
+    t = 'view';
+  }
+  tool = t;
+  for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
+  // painting tools take the left button; then the right button turns (Shift+right pans)
+  controls.mouseButtons = t === 'view' ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
+    : { LEFT: -1, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+  renderer.domElement.style.cursor = t === 'view' ? '' : 'crosshair';
+}
+
+// ---- the atlas picker: drag a rectangle of the map's texture sheet ----
+
+let atlasZoom = 0.25, atlasDrag = null;
+function drawAtlas() {
+  const cv = ui.atlasCanvas;
+  if (!atlasImage || ui.side.dataset.tab !== 'atlas') return;
+  cv.style.width = `${AW * atlasZoom}px`;
+  const g = cv.getContext('2d');
+  g.drawImage(atlasImage, 0, 0);
+  const r = atlasDrag || (brush && brush.kind === 'rect' ? brush.rect.map((x, i) => x * (i % 2 ? AH : AW)) : null);
+  if (r) {
+    g.lineWidth = 3 / atlasZoom;
+    g.strokeStyle = '#ff0';
+    g.strokeRect(Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.abs(r[2] - r[0]), Math.abs(r[3] - r[1]));
+  }
+}
+function atlasTexel(ev) {
+  const b = ui.atlasCanvas.getBoundingClientRect();
+  return [Math.round((ev.clientX - b.left) / b.width * AW), Math.round((ev.clientY - b.top) / b.height * AH)];
+}
+ui.atlasCanvas.addEventListener('pointerdown', (ev) => {
+  const p = atlasTexel(ev);
+  atlasDrag = [p[0], p[1], p[0], p[1]];
+  ui.atlasCanvas.setPointerCapture(ev.pointerId);
+});
+ui.atlasCanvas.addEventListener('pointermove', (ev) => {
+  const p = atlasTexel(ev);
+  ui.pick.textContent = `atlas texel ${p[0]}, ${p[1]}`;
+  if (!atlasDrag) return;
+  atlasDrag[2] = p[0], atlasDrag[3] = p[1];
+  drawAtlas();
+});
+ui.atlasCanvas.addEventListener('pointerup', () => {
+  if (!atlasDrag) return;
+  const [x0, y0, x1, y1] = atlasDrag;
+  atlasDrag = null;
+  if (Math.abs(x1 - x0) < 2 || Math.abs(y1 - y0) < 2) { drawAtlas(); return; }
+  setBrush({ kind: 'rect', rect: [Math.min(x0, x1) / AW, Math.min(y0, y1) / AH, Math.max(x0, x1) / AW, Math.max(y0, y1) / AH], ms: 0, turns: 0 });
+  if (tool === 'view' || tool === 'pick' || tool === 'erase') setTool('brush');
+  status('Atlas rectangle picked. B to paint, F to fill a wall.');
+});
+
+// ---- the tile pane: every whole tile of the map, one per distinct texture ----
+
+// A source's identity, for marking the picked tile in the pane.
+const sourceKey = (b) => b.kind === 'rect' ? `rect ${b.rect.map(num).join(' ')}`
+  : b.kind === 'top' ? `top ${b.src_s} ${b.src_k}` : `side ${faceName(b.src_axis, b.src_sign)} ${num(b.src_plane)} ${b.src_s} ${b.src_k}`;
+
+// A tile is whole if its triangles stay inside its cell and step and cover it.
+function isWhole(tris) {
+  let area = 0;
+  for (const t of tris) {
+    const [a, b, c] = t.l;
+    if (t.l.some((p) => p[0] < -1e-3 || p[0] > 1 + 1e-3 || p[1] < -1e-3 || p[1] > 1 + 1e-3)) return false;
+    area += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+  }
+  return Math.abs(area - 1) < 0.01;
+}
+
+let tileList = [];
+function buildTiles() {
+  const v = meshF32, groups = new Map();
+  for (let t = 0; t < v.length / (3 * STRIDE); t++) {
+    const o = t * 3 * STRIDE, n = new THREE.Vector3(v[o + 3], v[o + 4], v[o + 5]);
+    const c = [0, 1, 2].map((k) => (v[o + k] + v[o + STRIDE + k] + v[o + 2 * STRIDE + k]) / 3);
+    let b;
+    if (n.y > 0.3) b = { kind: 'top', src_s: Math.floor(c[0]), src_k: Math.floor(c[2]), ms: 0, turns: 0 };
+    else {
+      const d = facing(n);
+      if (d.length !== 2) continue;
+      const axis = d[1] === 'x' ? 0 : 2, sign = d[0] === '+' ? 1 : -1;
+      b = { kind: 'side', src_axis: axis, src_sign: sign, src_plane: Math.round(v[o + axis] * 1024) / 1024,
+        src_s: Math.floor(axis === 0 ? c[2] : c[0]), src_k: Math.floor(c[1] / STEP), ms: rightSign(axis, sign) < 0 ? 1 : 0, turns: 0 };
+    }
+    const key = sourceKey(b);
+    if (!groups.has(key)) groups.set(key, b);
+  }
+  // one entry per distinct look: the texture patches and where they lie on the tile
+  const looks = new Map();
+  for (const b of groups.values()) {
+    const tris = sourceTris(b);
+    if (!isWhole(tris)) continue;
+    const look = b.kind + ' ' + tris.map((t) => t.l.map((p, i) => `${p.map((x) => Math.round(x * 20)).join(',')}:${t.uv[i].map((x) => Math.round(x * 8192)).join(',')}`).sort().join(';')).sort().join('|');
+    const had = looks.get(look);
+    if (had) had.count++;
+    else looks.set(look, { b, tris, count: 1 });
+  }
+  tileList = [...looks.values()].sort((a, b) => (a.b.kind === b.b.kind ? 0 : a.b.kind === 'side' ? -1 : 1) || b.count - a.count);
+  ui.tiles.textContent = '';
+  for (const kind of ['side', 'top']) {
+    const list = tileList.filter((t) => t.b.kind === kind);
+    const h = document.createElement('div');
+    h.className = 'group';
+    h.textContent = `${kind === 'side' ? 'Sides' : 'Tops'} (${list.length}), most used first`;
+    ui.tiles.append(h);
+    for (const t of list) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 40;
+      cv.dataset.key = sourceKey(t.b);
+      cv.title = `${brushLabel(t.b)}; on ${t.count} tile${t.count > 1 ? 's' : ''} of the map`;
+      drawSource(cv, t.b, t.tris);
+      cv.onclick = () => {
+        setBrush({ ...t.b });
+        if (tool !== 'brush' && tool !== 'fill') setTool('brush');
+        status('Tile picked. Paint with the brush (B) or fill a wall (F).');
+      };
+      ui.tiles.append(cv);
+    }
+  }
+  setBrush(brush);
+}
+
+function setTab(tab) {
+  ui.side.dataset.tab = tab;
+  for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
+  drawAtlas();
+}
+
+// ---- the map browser: every map, with a picture and whether it has painted tiles ----
+
+function showMaps(on) {
+  ui.mapsPane.hidden = !on;
+  if (on) { drawMaps(); ui.mapFilter.focus(); }
+}
+
+function drawMaps() {
+  if (ui.mapsPane.hidden) return;
+  const f = ui.mapFilter.value.trim().toLowerCase();
+  const shown = maps.filter((m) => m.name.toLowerCase().includes(f));
+  const painted = maps.filter((m) => m.edits).length;
+  $('mapCount').textContent = `${shown.length} of ${maps.length} maps; ${painted} with painted tiles`;
+  ui.mapGrid.textContent = '';
+  for (const m of shown) {
+    const card = document.createElement('button');
+    card.className = 'card' + (info && m.name === info.name ? ' current' : '');
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.src = `/api/map/${m.name}/thumb.png`;
+    img.alt = '';
+    const name = document.createElement('div');
+    name.textContent = m.name;
+    const badge = document.createElement('div');
+    const unsaved = dirty && info && m.name === info.name;
+    badge.className = 'badge ' + (unsaved ? 'unsaved' : m.edits ? 'saved' : 'none');
+    badge.textContent = unsaved ? 'unsaved changes' : m.edits ? `${m.edits} painted tiles saved` : 'not painted';
+    card.append(img, name, badge);
+    card.onclick = () => goMap(m.name);
+    ui.mapGrid.append(card);
+  }
+}
+
+// ---- view ----
 
 function setFilter(tex) {
   tex.minFilter = tex.magFilter = ui.nearest.checked ? THREE.NearestFilter : THREE.LinearFilter;
@@ -130,10 +732,11 @@ function setFilter(tex) {
 }
 
 function applyToggles() {
-  if (!mapMesh) return;
+  if (!mapMesh || !newMesh) return;
   material.side = newMaterial.side = ui.cull.checked ? side : THREE.DoubleSide;
   material.needsUpdate = newMaterial.needsUpdate = true;
   newMesh.visible = ui.hs.checked;
+  paintedLines.visible = ui.painted.checked && ui.hs.checked;
   newMaterial.uniforms.tint.value = ui.tint.checked ? 0.55 : 0;
   render();
 }
@@ -184,27 +787,17 @@ function render() {
 
 let frame = 10; // half the height the ortho camera shows at zoom 1
 function resize() {
-  const a = window.innerWidth / window.innerHeight;
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  const w = $('view').clientWidth, h = $('view').clientHeight, a = w / h;
+  renderer.setSize(w, h);
   persp.aspect = a;
   ortho.top = frame, ortho.bottom = -frame, ortho.left = -frame * a, ortho.right = frame * a;
   for (const c of [ortho, persp]) c.updateProjectionMatrix();
   render();
 }
 
-// What the mouse is over: the tile key slice 2's edits will use (facing, plane, cell, step).
-const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
-function facing(n) {
-  if (n.y > 0.9) return 'up';
-  if (n.y < -0.9) return 'down';
-  const d = [['+x', n.x], ['-x', -n.x], ['+z', n.z], ['-z', -n.z]].find(([, v]) => v > 0.9);
-  return d ? d[0] : 'other';
-}
-function pick(ev) {
-  if (!mapMesh) return;
-  mouse.set(ev.clientX / window.innerWidth * 2 - 1, -ev.clientY / window.innerHeight * 2 + 1);
-  ray.setFromCamera(mouse, camera);
-  const hit = ray.intersectObjects([mapMesh, newMesh].filter((m) => m.visible), false)[0];
+// The hover readout: what is under the pointer, and the tile a brush would paint.
+function hover(ev) {
+  const hit = hitAt(ev);
   if (!hit) {
     ui.pick.textContent = '';
     if (outline.visible) { outline.visible = false; render(); }
@@ -212,53 +805,117 @@ function pick(ev) {
   }
   const g = hit.object.geometry, pos = g.attributes.position, nrm = g.attributes.normal;
   const t = hit.faceIndex, n = new THREE.Vector3().fromBufferAttribute(nrm, 3 * t), p = hit.point;
-  const d = facing(n);
-  let where;
-  if (d === '+x' || d === '-x') where = `plane x=${(Math.round(p.x * 8) / 8)}  cell z ${Math.floor(p.z)}  step ${Math.floor(p.y / STEP + 1e-4)}`;
-  else if (d === '+z' || d === '-z') where = `plane z=${(Math.round(p.z * 8) / 8)}  cell x ${Math.floor(p.x)}  step ${Math.floor(p.y / STEP + 1e-4)}`;
-  else where = `cell ${Math.floor(p.x)},${Math.floor(p.z)}  height ${(p.y / STEP).toFixed(2)} steps`;
-  ui.pick.textContent = `${hit.object.userData.isNew ? 'new face' : 'map face'} ${t}, facing ${d}\n${where}\nuv ${hit.uv.x.toFixed(4)} ${hit.uv.y.toFixed(4)}  (texel ${Math.floor(hit.uv.x * 2048)}, ${Math.floor(hit.uv.y * 1024)})`;
-  const pts = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(pos, 3 * t + i).addScaledVector(n, 0.005));
-  outline.geometry.setFromPoints(pts);
+  let text, pts;
+  if (hit.object.userData.isNew) {
+    const e = shows[t];
+    const painted = e && edits.get(tileKey(e));
+    text = `new face, tile -${e.axis ? 'z' : 'x'} plane ${num(e.plane)}, cell ${e.s}, step ${e.k}\n` +
+      `${painted ? 'painted' : 'generator'}: ${formatEdit(e).split(' ').slice(4).join(' ')}`;
+    pts = tileCorners(e, 0.006);
+  } else {
+    const d = facing(n);
+    let where;
+    if (d === '+x' || d === '-x') where = `plane x=${num(p.x)}  cell z ${Math.floor(p.z)}  step ${Math.floor(p.y / STEP + 1e-4)}`;
+    else if (d === '+z' || d === '-z') where = `plane z=${num(p.z)}  cell x ${Math.floor(p.x)}  step ${Math.floor(p.y / STEP + 1e-4)}`;
+    else where = `cell ${Math.floor(p.x)},${Math.floor(p.z)}  height ${(p.y / STEP).toFixed(2)} steps`;
+    text = `map face ${t}, facing ${d}\n${where}`;
+    pts = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(pos, 3 * t + i).addScaledVector(n, 0.005));
+  }
+  ui.pick.textContent = `${text}\nuv ${hit.uv.x.toFixed(4)} ${hit.uv.y.toFixed(4)}  (texel ${Math.floor(hit.uv.x * AW)}, ${Math.floor(hit.uv.y * AH)})`;
+  outline.geometry.dispose(); // setFromPoints reuses a buffer of the old length: a tile has 4 corners, a triangle 3
+  outline.geometry = new THREE.BufferGeometry().setFromPoints(pts);
   outline.visible = true;
   render();
 }
 
+// ---- input ----
+
+let painting = false;
+renderer.domElement.addEventListener('pointerdown', (ev) => {
+  if (ev.button !== 0 || tool === 'view') return;
+  if (tool === 'pick' || ev.altKey) { eyedrop(ev); return; }
+  if (tool === 'fill') { fillAt(ev, ev.shiftKey); return; }
+  beginStroke();
+  painting = true;
+  renderer.domElement.setPointerCapture(ev.pointerId);
+  paintAt(ev);
+});
+renderer.domElement.addEventListener('pointermove', (ev) => {
+  if (painting) paintAt(ev);
+  hover(ev);
+});
+window.addEventListener('pointerup', () => {
+  if (!painting) return;
+  painting = false;
+  endStroke();
+});
+
 async function init() {
   maps = await fetchOk('/api/maps', 'json');
-  for (const m of maps) ui.map.add(new Option(m, m));
-  const start = maps.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bg003_01_c0_t00';
+  for (const m of maps) ui.map.add(new Option(m.name, m.name));
+  const names = maps.map((m) => m.name);
+  const asked = names.includes(location.hash.slice(1));
+  const start = asked ? location.hash.slice(1) : 'bg003_01_c0_t00';
   ui.map.value = start;
-  ui.map.onchange = () => load(ui.map.value);
-  const step = (k) => { const i = maps.indexOf(ui.map.value) + k; if (i >= 0 && i < maps.length) { ui.map.value = maps[i]; load(maps[i]); } };
+  ui.map.onchange = () => goMap(ui.map.value);
+  const step = (k) => { const i = names.indexOf(info ? info.name : start) + k; if (i >= 0 && i < names.length) goMap(names[i]); };
+  $('mapsBtn').onclick = () => showMaps(true);
+  $('mapsClose').onclick = () => showMaps(false);
+  ui.mapFilter.oninput = drawMaps;
+  ui.save.onclick = save;
+  for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => setTab(b.dataset.tab);
+  window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
   $('prev').onclick = () => step(-1);
   $('next').onclick = () => step(1);
-  ui.mode.onchange = () => load(ui.map.value, true);
-  for (const el of [ui.hs, ui.tint, ui.cull]) el.onchange = applyToggles;
+  ui.mode.onchange = () => { if (!canPaint()) setTool('view'); preview(); };
+  for (const el of [ui.hs, ui.tint, ui.cull, ui.painted]) el.onchange = applyToggles;
   ui.persp.onchange = () => setCamera(ui.persp.checked);
   ui.nearest.onchange = () => { if (material.uniforms.atlas.value) setFilter(material.uniforms.atlas.value); render(); };
   for (const b of document.querySelectorAll('[data-yaw]')) b.onclick = () => gameView(+b.dataset.yaw);
+  for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
+  const mirror = () => { if (brush) { brush.ms ^= 1; setBrush(brush); } };
+  const turn = () => { if (brush) { brush.turns = (brush.turns + 1) & 3; setBrush(brush); } };
+  const atlas = () => setTab(ui.side.dataset.tab === 'atlas' ? 'tiles' : 'atlas');
+  $('mirror').onclick = mirror;
+  $('turn').onclick = turn;
+  $('undo').onclick = undo;
+  $('redo').onclick = redo;
+  for (const b of document.querySelectorAll('[data-zoom]')) b.onclick = () => { atlasZoom = +b.dataset.zoom; drawAtlas(); };
   const toggle = (el) => { el.checked = !el.checked; el.onchange(); };
   window.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape' && !ui.mapsPane.hidden) { showMaps(false); return; }
+    if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' && e.target.type === 'text' || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === 'h') toggle(ui.hs);
-    else if (k === 't') toggle(ui.tint);
-    else if (k === 'c') toggle(ui.cull);
-    else if (k === 'n') toggle(ui.nearest);
-    else if (k === 'p') toggle(ui.persp);
-    else if (k === 'q') quarterTurn(-1);
-    else if (k === 'e') quarterTurn(1);
-    else if (k === '0') gameView(0);
-    else if (k === '[') step(-1);
-    else if (k === ']') step(1);
+    if (e.ctrlKey) {
+      if (k === 's') save();
+      else if (k === 'z' && !e.shiftKey) undo();
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) redo();
+      else return;
+      e.preventDefault();
+      return;
+    }
+    const keys = {
+      h: () => toggle(ui.hs), t: () => toggle(ui.tint), c: () => toggle(ui.cull), n: () => toggle(ui.nearest),
+      p: () => toggle(ui.persp), g: () => toggle(ui.painted), q: () => quarterTurn(-1), e: () => quarterTurn(1),
+      0: () => gameView(0), '[': () => step(-1), ']': () => step(1),
+      v: () => setTool('view'), b: () => setTool('brush'), f: () => setTool('fill'), i: () => setTool('pick'),
+      x: () => setTool('erase'), m: mirror, r: turn, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
+    };
+    if (keys[k]) keys[k]();
   });
-  renderer.domElement.addEventListener('pointermove', pick);
   window.addEventListener('resize', resize);
+  setTool('view');
+  setTab('tiles');
+  setDirty(false);
   resize();
   await load(start);
+  if (!asked) showMaps(true);
 }
 
 init();
 // for scripted captures (a headless browser drives the page through this)
-window.editor = { load, gameView, quarterTurn, ui, applyToggles, render, get camera() { return camera; }, controls };
+window.editor = {
+  load, goMap, gameView, quarterTurn, ui, applyToggles, render, setTool, setBrush, undo, redo, preview, save, showMaps, setTab,
+  get tiles() { return tileList; },
+  get camera() { return camera; }, controls, get edits() { return edits; }, get brush() { return brush; },
+};

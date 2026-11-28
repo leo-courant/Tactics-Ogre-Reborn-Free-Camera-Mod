@@ -85,21 +85,9 @@ typedef struct {
 static mesh_entry meshes[MAX_MESHES];
 static mesh_entry *current;
 
-static uint32_t mesh_sum(const hs_vertex *v, int count)
-{
-    uint32_t h = 2166136261u;
-    int step = count / 64 + 1;
-    for (int i = 0; i < count; i += step) {
-        const uint8_t *p = (const uint8_t *)v[i].pos;
-        for (int k = 0; k < 12; k++)
-            h = (h ^ p[k]) * 16777619u;
-    }
-    return h;
-}
-
 static mesh_entry *find_or_build(const hs_vertex *mesh, int count, int flags)
 {
-    uint32_t sum = mesh_sum(mesh, count);
+    uint32_t sum = hs_mesh_sum(mesh, count);
     ULONGLONG now = GetTickCount64();
     for (int i = 0; i < MAX_MESHES; i++)
         if (meshes[i].mesh == mesh && meshes[i].count == count && meshes[i].sum == sum && meshes[i].flags == flags) {

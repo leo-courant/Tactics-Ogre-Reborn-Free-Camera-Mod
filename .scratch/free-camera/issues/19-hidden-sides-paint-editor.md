@@ -17,6 +17,14 @@ Before that (same day, during ticket 14) the user asked: "would it be better to 
 - **Runs as a local web page.** A small local script reads the game files and serves a browser page (three.js). Game textures never leave the machine.
 - **Variants share edits when their meshes match.** Paint once; a variant with an identical mesh gets the same edits, one that differs gets its own.
 
+- **Tile pane, like Aseprite's tileset panel** (user, slice 2). Tiles have no names to type, so the editor lists every whole tile of the map (sides and tops, one per distinct texture, most used first) as pictures. Click one to paint with it. The eyedropper and the atlas picker stay.
+- **Fill repeats the chosen tile over the wall** (the tiles of one plane joined by an edge; Shift: only the unpainted ones). A picked tile keeps the look it had where it was picked (not mirrored), whichever wall it goes on.
+- **Explicit save** (Ctrl+S). Unsaved changes are marked, and leaving a map or the page with unsaved changes asks first.
+- **Partial tiles:** the tile pane offers only whole tiles (one cell by one step). The eyedropper still takes a partial one, with a warning that painted tiles may show gaps.
+- **Only new faces are painted**, never the map's own.
+- **The atlas picker** drags a free rectangle, snapped to whole texels.
+- **A clear map list with pictures** (user, slice 2): a browser of every map with a picture of it in the Default View, its file name and whether it has saved edits. It replaces paging with ◀ ▶ (those stay as shortcuts). This brings slice 4's map list forward.
+
 Still open: geometry edits (later, if ever) and a brightness control.
 
 ## Constraints
@@ -73,3 +81,22 @@ Each slice ends with something the user can try.
   - Hover outlines the triangle and shows map or new face, its facing, plane, cell, height step and UV: the key slice 2 will store edits under.
 - Not handled: atlas alpha (about 20% of Almorica's atlas is alpha 0; it looks unused). Brightness is the offline guess.
 - Preview: https://claude.ai/artifact/Fr4aEjcwLoRZVP7CEQLCQS
+
+### Slice 2: Paint (2026-11-28, awaiting the user's review)
+
+- **Generator** (`mod/src/hidden_sides.c`): `hs_build_edited` applies a map's edits before the light levelling. Each edited tile is cut again along the chosen source tile (a side or top of the map), or only re-mapped (an atlas rectangle). With `HS_RECORD_TILES` it also records which tile each new triangle shows, for the eyedropper. `hs_mesh_sum` moved here from the hook, and `hs_parse_edits` and `hs_format_edit` read and write the format.
+- **Checks:**
+  - Without edits, `hstest` output is byte-identical to before on 52 maps in modes on, t16 and t13 (ASan/UBSan build).
+  - A hand-written edits file applied 6 of 7 edits; the 7th, on a tile with no new face, was reported as missed. Malformed lines are refused with their line number.
+  - The DLL still builds.
+- **Editor:**
+  - Map browser with pictures and saved/unsaved marks.
+  - Tile pane: 365 side and 305 top tiles on Almorica, whole tiles only, one per look.
+  - Atlas picker, eyedropper, brush with drag, fill, eraser, mirror/turn.
+  - Undo/redo; explicit save to `mod/edits/NAME.txt`.
+  - Every change re-runs the generator through the server, so the view is what the mod builds.
+- Driven in headless Chromium on Almorica: a stroke painted 6 tiles, a fill painted 245, undo took the fill back, save wrote the file. Leaving with unsaved tiles asked first. The test file was then removed.
+- Format and keys: `tools/editor/README.md`.
+- **For slice 3:** the mesh key is taken from the map file. At Golyat the mesh the game loads differs slightly from the file (ticket 16), so the key may not match in the game. Find out before relying on it.
+
+- Preview: https://claude.ai/artifact/NN9e8U1nDFzkvGMhPfbi76

@@ -1,0 +1,64 @@
+# Hidden Sides editor
+
+Ticket 19. A local web page for finishing each battle map's Hidden Sides by hand. It shows a map with the faces the generator builds, and you paint the map's own tiles onto those new faces.
+
+## Running it
+
+```sh
+tools/editor/run.sh          # then open http://127.0.0.1:8765/
+```
+
+- The first run makes a Python venv with Pillow in `analysis/editor/venv`. Pillow decodes the BC7 atlas.
+- The server reads the maps from the game folder (`--bg DIR` to point elsewhere) and listens on this machine only.
+- Everything it decodes from the game is cached in `analysis/editor/cache/`, which is gitignored.
+- It builds `tools/hstest` and `tools/hstest/render.c` into `analysis/editor/` whenever their sources change. The new faces are always built by the mod's own generator, `mod/src/hidden_sides.c`.
+- The page loads three.js from jsDelivr, so it needs internet. Game data never leaves the machine.
+
+## Using it
+
+- **Maps… (L)** lists every map with a picture of it in the Default View, and says whether it has painted tiles saved. Type in the box to filter by file name.
+- **Tools:**
+  - **View (V):** drag turns the view, right-drag pans, the wheel zooms.
+  - **Eyedropper (I, or Alt+click):** takes the texture of any face, whether a map face, a top, or a new face.
+  - **Brush (B):** paints one tile per click; drag to paint a stretch.
+  - **Fill (F):** paints every new tile of the wall (one plane, tiles joined by an edge). With Shift it paints only the wall's unpainted tiles.
+  - **Eraser (X):** gives tiles back to the generator.
+  - With a painting tool, the left button is the tool, right-drag turns, and Shift+right-drag pans.
+- **Map tiles** (right pane): every whole tile of the map (one cell by one height step), sides and tops, one per distinct texture, most used first. Click one to paint with it.
+- **Atlas** (right pane, A): drag a rectangle anywhere on the map's texture sheet.
+- **Mirror (M)** and **Turn 90° (R)** change the texture you are painting with. The swatch shows it as it will look on the wall: a tile keeps the look it had where you picked it.
+- **Undo (Ctrl+Z), Redo (Ctrl+Y), Save (Ctrl+S).** Nothing is written until you save. Leaving a map or the page with unsaved tiles asks first.
+- Only new faces can be painted, never the map's own.
+- A tile taken from a partial face (less than a whole cell by one step) leaves gaps where it has no texture. The eyedropper warns when that happens.
+
+## The edits file
+
+Saving writes `mod/edits/<map file name>.txt`. A file with no painted tiles is removed. It holds coordinates only: which of the game's own textures each tile shows, never pixels (ADR 0001, 0003). `hs_parse_edits` in `mod/src/hidden_sides.c` reads it.
+
+```
+# comments start with #
+mesh 9810 cc27940e                  the mesh it was painted on: vertex count, hs_mesh_sum (hex)
+-x 1 5 18 side +x 2 5 18            a tile, then what it shows
+-x 1 5 17 top 5 5 r2
+-z 3 2 4 rect 0.5 0.25 0.52 0.29 m
+```
+
+- **The tile:** the new face's direction (`-x` or `-z`), its plane (the x or z where it stands), its cell along the other axis, and its height step (whole steps of 1/√6 from 0).
+- **What it shows:**
+  - `side F PLANE CELL STEP`: the side tile of the map facing F (`+x`, `-x`, `+z`, `-z`) at that plane, cell and step.
+  - `top X Z`: the top over cell (X, Z), its uppermost layer.
+  - `rect U0 V0 U1 V1`: a rectangle of the atlas, where V0 is its top row.
+- **Options:**
+  - `m` mirrors: u becomes 1 − u, where u runs along the cell's axis and v up the tile, both 0 to 1.
+  - `r1`, `r2` or `r3` then turns the source that many times, (u, v) becoming (v, 1 − u) each time.
+  - The editor writes these so that a tile looks as it did where it was picked.
+- A later line for the same tile wins.
+- **How it is applied:** the generator builds its faces, then cuts each edited tile's triangles again along the triangles of the chosen source tile, and textures each part through the one it lies on.
+  - They keep the near light (ticket 16) and take their draw group from the source.
+  - A rectangle only changes the UVs.
+  - An edit whose tile has no new face is counted as missed and skipped.
+  - Without edits the generator's output is unchanged byte for byte.
+
+## For scripts
+
+`hstest VERTS NEW MODE EDITS SHOWS` applies an edits file. It also writes, per new triangle, a line in the same format that names the triangle's tile and what it shows, and that is how the eyedropper reads new faces. The stats line ends with the mesh key and how many edits applied.

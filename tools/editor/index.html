@@ -6,13 +6,52 @@
 <title>Hidden Sides editor</title>
 <style>
   html, body { margin: 0; height: 100%; background: #28466e; font: 13px sans-serif; color: #eee; overflow: hidden; }
-  #view { position: fixed; inset: 0; }
-  #panel { position: fixed; top: 8px; left: 8px; background: rgba(0,0,0,.65); padding: 8px 10px; border-radius: 4px; max-width: 460px; }
+  #view { position: fixed; top: 0; bottom: 0; left: 0; right: calc(min(36vw, 520px) + 16px); }
+  #panel { position: fixed; top: 8px; left: 8px; background: rgba(0,0,0,.7); padding: 8px 10px; border-radius: 4px; max-width: 470px; }
   #panel label { margin-right: 10px; white-space: nowrap; }
-  #panel .row { margin: 4px 0; }
+  .row { margin: 4px 0; }
   #stats, #pick { font-family: monospace; font-size: 12px; white-space: pre-wrap; color: #cde; }
+  #status { color: #ffd77a; margin: 4px 0; }
   #help { color: #aab; font-size: 12px; }
-  select, button { font: inherit; }
+  select, button, input { font: inherit; }
+  button.on { background: #ffd77a; }
+  #mapsBtn { font-weight: bold; }
+  #mapname { font-weight: bold; margin-left: 6px; }
+  #brushRow { display: flex; gap: 8px; align-items: center; }
+  #swatch, #tiles canvas { image-rendering: pixelated; background: repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 8px 8px; }
+  #swatch { width: 64px; height: 64px; border: 1px solid #889; flex: none; }
+
+  /* right: the tile pane and the atlas picker */
+  #side { position: fixed; top: 8px; right: 8px; bottom: 8px; width: min(36vw, 520px); background: rgba(0,0,0,.8);
+    border-radius: 4px; display: flex; flex-direction: column; }
+  #sideBar { padding: 6px 8px; }
+  #tiles { overflow: auto; flex: 1; padding: 0 8px 8px; }
+  #tiles .group { color: #aab; margin: 8px 0 4px; }
+  #tiles canvas { width: 40px; height: 40px; margin: 0 4px 4px 0; border: 2px solid transparent; cursor: pointer; }
+  #tiles canvas:hover { border-color: #889; }
+  #tiles canvas.on { border-color: #ffd77a; }
+  #atlas { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  #atlasBar { padding: 0 8px 6px; color: #aab; }
+  #atlasScroll { overflow: auto; flex: 1; }
+  #atlasCanvas { display: block; cursor: crosshair; image-rendering: pixelated; }
+  #side[data-tab="tiles"] #atlas, #side[data-tab="atlas"] #tiles { display: none; }
+
+  /* the map browser */
+  #mapsPane { position: fixed; inset: 0; background: rgba(10,16,28,.96); display: flex; flex-direction: column; z-index: 5; }
+  #mapsPane[hidden] { display: none; }
+  #mapsBar { padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  #mapsBar h2 { margin: 0; font-size: 18px; }
+  #mapFilter { padding: 4px 6px; width: 220px; }
+  #mapCount { color: #aab; }
+  #mapGrid { overflow: auto; flex: 1; padding: 0 16px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; align-content: start; }
+  .card { background: #1c2a40; color: #eee; border: 2px solid transparent; border-radius: 4px; padding: 6px; text-align: left; cursor: pointer; }
+  .card:hover { border-color: #889; }
+  .card.current { border-color: #ffd77a; }
+  .card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: #28466e; margin-bottom: 4px; }
+  .badge { font-size: 12px; margin-top: 2px; }
+  .badge.saved { color: #7fe08a; }
+  .badge.none { color: #889; }
+  .badge.unsaved { color: #ffd77a; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -25,10 +64,13 @@
 <div id="view"></div>
 <div id="panel">
   <div class="row">
+    <button id="mapsBtn" title="all maps, with pictures (L)">Maps…</button>
+    <span id="mapname"></span>
+  </div>
+  <div class="row">
     <button id="prev" title="previous map ([)">◀</button>
     <select id="map"></select>
     <button id="next" title="next map (])">▶</button>
-    <span id="mapname"></span>
   </div>
   <div class="row">
     <label><input type="checkbox" id="hs" checked> Hidden Sides (H)</label>
@@ -49,9 +91,52 @@
     Game view at Yaw
     <button data-yaw="0">0°</button><button data-yaw="90">90°</button><button data-yaw="180">180°</button><button data-yaw="270">270°</button>
   </div>
+  <div class="row">
+    <button data-tool="view" title="turn and zoom with the left button (V)">View</button>
+    <button data-tool="pick" title="take a texture from any face (I, or Alt+click)">Eyedropper</button>
+    <button data-tool="brush" title="paint tiles; drag for a stretch (B)">Brush</button>
+    <button data-tool="fill" title="paint a whole wall; Shift: only its unpainted tiles (F)">Fill</button>
+    <button data-tool="erase" title="give tiles back to the generator (X)">Eraser</button>
+  </div>
+  <div class="row" id="brushRow">
+    <canvas id="swatch" width="64" height="64"></canvas>
+    <div>
+      <div>Texture: <span id="brush"></span></div>
+      <div class="row">
+        <button id="mirror" title="M">Mirror</button><button id="turn" title="R">Turn 90°</button>
+        <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+        <button id="save" title="Ctrl+S">Saved</button>
+      </div>
+      <label><input type="checkbox" id="painted" checked> Outline painted tiles (G)</label>
+    </div>
+  </div>
+  <div id="status"></div>
   <div id="stats"></div>
   <div id="pick"></div>
-  <div id="help">Drag to turn, right-drag to pan, wheel to zoom. Q / E: quarter turn. 0: Default View. [ / ]: previous / next map.</div>
+  <div id="help">View: drag to turn, right-drag to pan, wheel to zoom. Painting tools: right-drag turns, Shift+right-drag pans.
+    Q / E: quarter turn. 0: Default View. [ / ]: previous / next map.</div>
+</div>
+<div id="side">
+  <div id="sideBar">
+    <button data-tab="tiles">Map tiles</button><button data-tab="atlas" title="A">Atlas</button>
+  </div>
+  <div id="tiles"></div>
+  <div id="atlas">
+    <div id="atlasBar">
+      Drag a rectangle on the map's texture sheet. Zoom
+      <button data-zoom="0.25">¼</button><button data-zoom="0.5">½</button><button data-zoom="1">1</button><button data-zoom="2">2</button>
+    </div>
+    <div id="atlasScroll"><canvas id="atlasCanvas" width="2048" height="1024"></canvas></div>
+  </div>
+</div>
+<div id="mapsPane" hidden>
+  <div id="mapsBar">
+    <h2>Maps</h2>
+    <input id="mapFilter" type="text" placeholder="Filter by name, e.g. bg003">
+    <span id="mapCount"></span>
+    <button id="mapsClose">Close (Esc)</button>
+  </div>
+  <div id="mapGrid"></div>
 </div>
 <script type="module" src="/editor.js"></script>
 </body>

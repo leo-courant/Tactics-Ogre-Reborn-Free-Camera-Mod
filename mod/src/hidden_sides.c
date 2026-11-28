@@ -37,9 +37,7 @@
  */
 
 #include <math.h>
-#ifdef HS_DEBUG
 #include <stdio.h>
-#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -97,6 +95,8 @@ typedef struct {
     hs_vertex *ov;
     hs_colour_src *ocs;
     uint32_t *osrc;
+    hs_edit *oshow;   /* per new triangle, with HS_RECORD_TILES: what it shows (ticket 19) */
+    hs_edit cur_show; /* ... for the piece being emitted */
     int on, ocap;
     hs_stats st;
     int oom;
@@ -749,7 +749,13 @@ static int grow(ctx *c, int more)
     uint32_t *src = realloc(c->osrc, sizeof *src * (size_t)(cap / 3 + 1));
     if (src)
         c->osrc = src;
-    if (!v || !cs || !src) {
+    hs_edit *show = c->oshow;
+    if (c->flags & HS_RECORD_TILES) {
+        show = realloc(c->oshow, sizeof *show * (size_t)(cap / 3 + 1));
+        if (show)
+            c->oshow = show;
+    }
+    if (!v || !cs || !src || ((c->flags & HS_RECORD_TILES) && !show)) {
         c->oom = 1;
         return 0;
     }
@@ -871,6 +877,9 @@ static float poly_area(const float (*poly)[2], int n)
  * some 45 texels across). */
 #define INSET 0.95f
 
+static void emit_poly(ctx *c, int axis, const float (*poly)[2], const hs_vertex *fan, const hs_colour_src *fcs, int n,
+                      uint32_t src);
+
 static void emit_fan(ctx *c, int axis, float plane, const float (*poly)[2], int n, int t, float off_s, float off_y,
                      const float *centre)
 {
@@ -892,6 +901,14 @@ static void emit_fan(ctx *c, int axis, float plane, const float (*poly)[2], int 
             ts = centre[0] + (ts - centre[0]) * INSET, ty = centre[1] + (ty - centre[1]) * INSET;
         make_vertex(c, axis, plane, poly[i][0], poly[i][1], t, ts, ty, &fan[i], &fcs[i]);
     }
+    emit_poly(c, axis, poly, fan, fcs, n, (uint32_t)(3 * t));
+}
+
+/* Emits a convex polygon (n vertices, (s, y) in poly, built in fan and fcs) as
+ * triangles wound like the map's own side faces, drawn with source vertex src. */
+static void emit_poly(ctx *c, int axis, const float (*poly)[2], const hs_vertex *fan, const hs_colour_src *fcs, int n,
+                      uint32_t src)
+{
     float nrm[3] = {0, 0, 0};
     nrm[axis] = -1;
     for (int i = 1; i + 1 < n; i++) {
@@ -905,7 +922,9 @@ static void emit_fan(ctx *c, int axis, float plane, const float (*poly)[2], int 
         float dot = g[0] * nrm[0] + g[1] * nrm[1] + g[2] * nrm[2];
         if (dot * (float)c->winding < 0)
             ids[1] = i + 1, ids[2] = i;
-        c->osrc[c->on / 3] = (uint32_t)(3 * t);
+        c->osrc[c->on / 3] = src;
+        if (c->flags & HS_RECORD_TILES)
+            c->oshow[c->on / 3] = c->cur_show;
         for (int j = 0; j < 3; j++) {
             c->ov[c->on] = fan[ids[j]];
             c->ocs[c->on] = fcs[ids[j]];
@@ -1045,6 +1064,13 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
     c->st.pieces++;
 
     float centre[2] = {floorf(cs + off_s) + 0.5f, (floorf((cy + off_y) / STEP) + 0.5f) * STEP};
+    if (c->flags & HS_RECORD_TILES) { /* the tile this piece shows, for the editor's eyedropper */
+        hs_edit *e = &c->cur_show;
+        memset(e, 0, sizeof *e);
+        e->axis = axis, e->plane = plane, e->s = (int)floorf(cs), e->k = (int)floorf(cy / STEP);
+        e->kind = HS_SRC_SIDE, e->src_axis = axis, e->src_sign = 1, e->src_plane = P(c, src, 0)[axis];
+        e->src_s = (int)floorf(cs + off_s), e->src_k = (int)floorf((cy + off_y) / STEP);
+    }
 
     /* Every source triangle on the source's plane that the (shifted) piece
      * overlaps. The piece lies within one whole s, so one bucket holds them. */
@@ -1277,6 +1303,278 @@ static void level_light(ctx *c)
     free(key), free(far_sum), free(near_sum), free(slot);
 }
 
+/* ---- ticket 19: the user's edits ---- */
+
+/* An edited tile's new triangles are cut again along the triangles of the tile
+ * the user chose, each part textured through the one it lies on, exactly as a
+ * piece is cut along its far side (emit_piece). They keep their near light; their
+ * far light and their draw group come from the new source. A rectangle of the
+ * atlas only changes the UVs. */
+
+typedef struct {
+    float a, b, c, d, e, f; /* u' = a u + b v + c, v' = d u + e v + f */
+} affine;
+
+static void aff_apply(const affine *m, const float in[2], float out[2])
+{
+    float u = in[0], v = in[1];
+    out[0] = m->a * u + m->b * v + m->c;
+    out[1] = m->d * u + m->e * v + m->f;
+}
+
+static affine aff_inverse(const affine *m)
+{
+    float det = m->a * m->e - m->b * m->d;
+    affine r = {m->e / det, -m->b / det, 0, -m->d / det, m->a / det, 0};
+    r.c = -(r.a * m->c + r.b * m->f);
+    r.f = -(r.d * m->c + r.e * m->f);
+    return r;
+}
+
+/* From a place on the edited tile (u along s, v up, both 0..1) to the source
+ * tile's own (u, v); pulled in by INSET for a tile of the map, as a laid-over
+ * piece is. */
+static affine edit_affine(const hs_edit *e, int inset)
+{
+    affine m = {1, 0, 0, 0, 1, 0};
+    if (e->mirror)
+        m.a = -1, m.c = 1;
+    for (int i = 0; i < (e->turns & 3); i++) { /* (u, v) becomes (v, 1 - u) */
+        affine r = {m.d, m.e, m.f, -m.a, -m.b, 1 - m.c};
+        m = r;
+    }
+    if (inset) {
+        m.a *= INSET, m.b *= INSET, m.c = 0.5f + (m.c - 0.5f) * INSET;
+        m.d *= INSET, m.e *= INSET, m.f = 0.5f + (m.f - 0.5f) * INSET;
+    }
+    return m;
+}
+
+/* A mesh point in the source tile's own (u, v). */
+static void src_local(const hs_edit *e, const float *p, float q[2])
+{
+    if (e->kind == HS_SRC_TOP) {
+        q[0] = p[0] - (float)e->src_s, q[1] = p[2] - (float)e->src_k;
+    } else {
+        int sa = e->src_axis == 0 ? 2 : 0;
+        q[0] = p[sa] - (float)e->src_s, q[1] = p[1] / STEP - (float)e->src_k;
+    }
+}
+
+/* Whether mesh triangle t reaches into the source tile. */
+static int in_source(const ctx *c, const hs_edit *e, int t, float *cy)
+{
+    float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f}, q[2];
+    *cy = 0;
+    for (int j = 0; j < 3; j++) {
+        src_local(e, P(c, t, j), q);
+        for (int i = 0; i < 2; i++)
+            lo[i] = fminf(lo[i], q[i]), hi[i] = fmaxf(hi[i], q[i]);
+        *cy += P(c, t, j)[1] / 3;
+    }
+    return hi[0] > 1e-4f && lo[0] < 1 - 1e-4f && hi[1] > 1e-4f && lo[1] < 1 - 1e-4f;
+}
+
+/* The mesh triangles that paint the source tile; returns how many. A top takes
+ * only the uppermost layer over its cell (not the ground under a bridge). */
+static int edit_sources(const ctx *c, const hs_edit *e, int *out, int max)
+{
+    int n = 0;
+    float cy[64];
+    if (e->kind == HS_SRC_TOP) {
+        const grid *g = &c->tops;
+        int cx = e->src_s - (int)g->x0, cz = e->src_k - (int)g->z0;
+        if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
+            return 0;
+        int cell = cz * g->w + cx;
+        for (int i = g->start[cell]; i < g->start[cell + 1] && n < max && n < 64; i++)
+            if (in_source(c, e, g->idx[i], &cy[n]))
+                out[n++] = g->idx[i];
+        float top = -1e30f;
+        for (int i = 0; i < n; i++)
+            top = fmaxf(top, cy[i]);
+        int m = 0;
+        for (int i = 0; i < n; i++)
+            if (cy[i] > top - 1.5f * STEP)
+                out[m++] = out[i];
+        return m;
+    }
+    if (e->kind != HS_SRC_SIDE || (e->src_axis != 0 && e->src_axis != 2))
+        return 0;
+    const strip *st = &c->side[e->src_axis ? 1 : 0][e->src_sign > 0 ? 0 : 1];
+    int k = e->src_s - (int)st->s0;
+    if (k < 0 || k >= st->n)
+        return 0;
+    for (int i = st->start[k]; i < st->start[k + 1] && n < max && n < 64; i++) {
+        int t = st->idx[i];
+        if (fabsf(P(c, t, 0)[e->src_axis] - e->src_plane) <= 2e-3f && in_source(c, e, t, &cy[n]))
+            out[n++] = t;
+    }
+    return n;
+}
+
+static const hs_edit *edit_base;
+static int cmp_edit(const void *x, const void *y)
+{
+    const hs_edit *a = &edit_base[*(const int *)x], *b = &edit_base[*(const int *)y];
+    if (a->axis != b->axis)
+        return a->axis - b->axis;
+    if (a->s != b->s)
+        return a->s < b->s ? -1 : 1;
+    if (a->k != b->k)
+        return a->k < b->k ? -1 : 1;
+    return *(const int *)x - *(const int *)y; /* a later line wins over an earlier one */
+}
+
+/* The edit for tile (axis, plane, s, k), or -1. ord holds the edits sorted. */
+static int find_edit(const hs_edit *edits, const int *ord, int n, int axis, float plane, int s, int k)
+{
+    int lo = 0, hi = n;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        const hs_edit *e = &edits[ord[mid]];
+        int less = e->axis != axis ? e->axis < axis : e->s != s ? e->s < s : e->k < k;
+        if (less)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    int found = -1;
+    for (; lo < n; lo++) {
+        const hs_edit *e = &edits[ord[lo]];
+        if (e->axis != axis || e->s != s || e->k != k)
+            break;
+        if (fabsf(e->plane - plane) <= 2e-3f)
+            found = ord[lo];
+    }
+    return found;
+}
+
+/* Re-cuts new triangle i (its vertices copied into tri) along the source tile of e. */
+static int recut(ctx *c, const hs_vertex *tri, const hs_edit *e, const int *srcs, int nsrc)
+{
+    int axis = e->axis, sa = axis == 0 ? 2 : 0;
+    float plane = tri[0].pos[axis];
+    affine m = edit_affine(e, 1), mi = aff_inverse(&m);
+    float tq[3][2];
+    for (int j = 0; j < 3; j++) {
+        float tl[2] = {tri[j].pos[sa] - (float)e->s, tri[j].pos[1] / STEP - (float)e->k};
+        aff_apply(&m, tl, tq[j]);
+    }
+    for (int k = 0; k < nsrc; k++) {
+        int t = srcs[k];
+        float sl[3][2];
+        for (int j = 0; j < 3; j++)
+            src_local(e, P(c, t, j), sl[j]);
+        float orient = poly_area((const float (*)[2])sl, 3) > 0 ? 1.0f : -1.0f;
+        float a[16][2], b[16][2];
+        int n = 3;
+        memcpy(a, tq, sizeof tq);
+        for (int ed = 0; ed < 3 && n >= 3; ed++) {
+            n = clip_line((const float (*)[2])a, n, sl[ed], sl[(ed + 1) % 3], orient, b);
+            if (n > 13)
+                n = 0;
+            memcpy(a, b, sizeof(float[2]) * (size_t)n);
+        }
+        if (n < 3 || fabsf(poly_area((const float (*)[2])a, n)) < 1e-6f)
+            continue;
+        if (!grow(c, 3 * (n - 2)))
+            return -1;
+        hs_vertex fan[16];
+        hs_colour_src fcs[16];
+        float pts[16][2];
+        for (int i = 0; i < n; i++) {
+            float tl[2], w[3] = {1, 0, 0};
+            aff_apply(&mi, a[i], tl);
+            float s = (float)e->s + tl[0], y = ((float)e->k + tl[1]) * STEP;
+            pts[i][0] = s, pts[i][1] = y;
+            bary(sl[0], sl[1], sl[2], a[i], w);
+            hs_vertex *o = &fan[i];
+            memset(o, 0, sizeof *o);
+            o->pos[axis] = plane, o->pos[sa] = s, o->pos[1] = y, o->nrm[axis] = -1.0f;
+            float sum = 0;
+            for (int j = 0; j < 3; j++) {
+                o->uv[0] += w[j] * c->v[3 * t + j].uv[0];
+                o->uv[1] += w[j] * c->v[3 * t + j].uv[1];
+                fcs[i].src[j] = (uint32_t)(3 * t + j);
+                fcs[i].w[j] = w[j] < 0 ? 0 : w[j];
+                sum += fcs[i].w[j];
+            }
+            for (int j = 0; j < 3; j++)
+                fcs[i].w[j] = sum > 0 ? fcs[i].w[j] / sum : (j == 0);
+            near_light(c, axis, plane, s, y, &fcs[i]);
+            o->colour = c->v[3 * t].colour;
+        }
+        c->cur_show = *e;
+        emit_poly(c, axis, (const float (*)[2])pts, fan, fcs, n, (uint32_t)(3 * t));
+    }
+    return 0;
+}
+
+static int apply_edits(ctx *c, const hs_edit *edits, int n, hs_faces *out)
+{
+    int nt = c->on / 3, rc = -1;
+    int *ord = malloc(sizeof(int) * (size_t)n);
+    char *used = calloc((size_t)n, 1), *drop = calloc((size_t)nt + 1, 1);
+    if (!ord || !used || !drop)
+        goto done;
+    for (int i = 0; i < n; i++)
+        ord[i] = i;
+    edit_base = edits;
+    qsort(ord, (size_t)n, sizeof *ord, cmp_edit);
+    for (int i = 0; i < nt; i++) {
+        hs_vertex tri[3];
+        memcpy(tri, &c->ov[3 * i], sizeof tri);
+        int axis = tri[0].nrm[0] != 0 ? 0 : 2, sa = axis == 0 ? 2 : 0;
+        float cs = (tri[0].pos[sa] + tri[1].pos[sa] + tri[2].pos[sa]) / 3;
+        float cy = (tri[0].pos[1] + tri[1].pos[1] + tri[2].pos[1]) / 3;
+        int ei = find_edit(edits, ord, n, axis, tri[0].pos[axis], (int)floorf(cs), (int)floorf(cy / STEP));
+        if (ei < 0)
+            continue;
+        const hs_edit *e = &edits[ei];
+        if (e->kind == HS_SRC_RECT) { /* a rectangle of the atlas: new UVs only */
+            affine m = edit_affine(e, 0);
+            for (int j = 0; j < 3; j++) {
+                float tl[2] = {tri[j].pos[sa] - (float)e->s, tri[j].pos[1] / STEP - (float)e->k}, q[2];
+                aff_apply(&m, tl, q);
+                c->ov[3 * i + j].uv[0] = e->rect[0] + q[0] * (e->rect[2] - e->rect[0]);
+                c->ov[3 * i + j].uv[1] = e->rect[3] - q[1] * (e->rect[3] - e->rect[1]);
+            }
+            if (c->flags & HS_RECORD_TILES)
+                c->oshow[i] = *e, c->oshow[i].axis = axis;
+            used[ei] = 1;
+            continue;
+        }
+        int srcs[64];
+        int nsrc = edit_sources(c, e, srcs, 64);
+        if (nsrc == 0)
+            continue; /* nothing there to copy: the generator's tile stays */
+        if (recut(c, tri, e, srcs, nsrc) < 0)
+            goto done;
+        drop[i] = 1, used[ei] = 1;
+    }
+    int w = 0; /* drop the re-cut triangles, keep the rest in order */
+    for (int i = 0; i < c->on / 3; i++) {
+        if (i < nt && drop[i])
+            continue;
+        if (w != i) {
+            memmove(&c->ov[3 * w], &c->ov[3 * i], 3 * sizeof *c->ov);
+            memmove(&c->ocs[3 * w], &c->ocs[3 * i], 3 * sizeof *c->ocs);
+            c->osrc[w] = c->osrc[i];
+            if (c->flags & HS_RECORD_TILES)
+                c->oshow[w] = c->oshow[i];
+        }
+        w++;
+    }
+    c->on = 3 * w;
+    for (int i = 0; i < n; i++)
+        out->edited += used[i], out->missed += !used[i];
+    rc = 0;
+done:
+    free(ord), free(used), free(drop);
+    return rc;
+}
+
 /* ---- sorting the output by source, so each group draws a contiguous run ---- */
 
 static const uint32_t *sort_keys;
@@ -1295,8 +1593,9 @@ static int sort_output(ctx *c)
     hs_vertex *v = malloc(sizeof *v * (size_t)(c->on + 1));
     hs_colour_src *cs = malloc(sizeof *cs * (size_t)(c->on + 1));
     uint32_t *src = malloc(sizeof *src * (size_t)(nt + 1));
-    if (!ord || !v || !cs || !src) {
-        free(ord), free(v), free(cs), free(src);
+    hs_edit *show = c->oshow ? malloc(sizeof *show * (size_t)(nt + 1)) : NULL;
+    if (!ord || !v || !cs || !src || (c->oshow && !show)) {
+        free(ord), free(v), free(cs), free(src), free(show);
         return -1;
     }
     for (int i = 0; i < nt; i++)
@@ -1307,9 +1606,11 @@ static int sort_output(ctx *c)
         memcpy(&v[3 * i], &c->ov[3 * ord[i]], 3 * sizeof *v);
         memcpy(&cs[3 * i], &c->ocs[3 * ord[i]], 3 * sizeof *cs);
         src[i] = c->osrc[ord[i]];
+        if (show)
+            show[i] = c->oshow[ord[i]];
     }
-    free(ord), free(c->ov), free(c->ocs), free(c->osrc);
-    c->ov = v, c->ocs = cs, c->osrc = src;
+    free(ord), free(c->ov), free(c->ocs), free(c->osrc), free(c->oshow);
+    c->ov = v, c->ocs = cs, c->osrc = src, c->oshow = show;
     return 0;
 }
 
@@ -1321,6 +1622,11 @@ static float luminance(uint32_t col)
 }
 
 int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out)
+{
+    return hs_build_edited(mesh, count, flags, NULL, 0, out);
+}
+
+int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *edits, int nedits, hs_faces *out)
 {
     memset(out, 0, sizeof *out);
     ctx c;
@@ -1378,11 +1684,13 @@ int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out)
         goto done;
     if (build_axis(&c, 0, ups, nups) < 0 || build_axis(&c, 2, ups, nups) < 0)
         goto done;
+    if (nedits > 0 && apply_edits(&c, edits, nedits, out) < 0)
+        goto done;
     level_light(&c);
     if (sort_output(&c) < 0)
         goto done;
-    out->v = c.ov, out->cs = c.ocs, out->src_first = c.osrc, out->count = c.on;
-    c.ov = NULL, c.ocs = NULL, c.osrc = NULL;
+    out->v = c.ov, out->cs = c.ocs, out->src_first = c.osrc, out->shows = c.oshow, out->count = c.on;
+    c.ov = NULL, c.ocs = NULL, c.osrc = NULL, c.oshow = NULL;
     rc = 0;
 done:
     out->stats = c.st;
@@ -1392,7 +1700,7 @@ done:
     for (int a = 0; a < 2; a++)
         for (int s = 0; s < 2; s++)
             free(c.side[a][s].start), free(c.side[a][s].idx);
-    free(c.ov), free(c.ocs), free(c.osrc);
+    free(c.ov), free(c.ocs), free(c.osrc), free(c.oshow);
     return rc;
 }
 
@@ -1455,6 +1763,203 @@ void hs_group_range(const hs_faces *f, int first, int count, int *start, int *n)
 
 void hs_free(hs_faces *f)
 {
-    free(f->v), free(f->cs), free(f->src_first);
+    free(f->v), free(f->cs), free(f->src_first), free(f->shows);
     memset(f, 0, sizeof *f);
+}
+
+uint32_t hs_mesh_sum(const hs_vertex *v, int count)
+{
+    uint32_t h = 2166136261u;
+    int step = count / 64 + 1;
+    for (int i = 0; i < count; i += step) {
+        const uint8_t *p = (const uint8_t *)v[i].pos;
+        for (int k = 0; k < 12; k++)
+            h = (h ^ p[k]) * 16777619u;
+    }
+    return h;
+}
+
+/* ---- the edits file (ticket 19) ---- */
+
+/* A decimal number, whatever the C locale says the decimal point is. */
+static int read_num(const char *t, float *out)
+{
+    int neg = 0, digits = 0;
+    double v = 0, scale = 1;
+    if (*t == '-' || *t == '+')
+        neg = *t++ == '-';
+    for (; *t >= '0' && *t <= '9'; t++, digits++)
+        v = v * 10 + (*t - '0');
+    if (*t == '.')
+        for (t++; *t >= '0' && *t <= '9'; t++, digits++)
+            v += (*t - '0') * (scale /= 10);
+    if (!digits || *t)
+        return 0;
+    *out = (float)(neg ? -v : v);
+    return 1;
+}
+
+static int read_int(const char *t, int *out)
+{
+    float f;
+    if (!read_num(t, &f) || f != floorf(f) || fabsf(f) > 1e6f)
+        return 0;
+    *out = (int)f;
+    return 1;
+}
+
+/* "+x", "-z", ...: an axis (0 or 2) and a sign. */
+static int read_face(const char *t, int *axis, int *sign)
+{
+    if ((t[0] != '+' && t[0] != '-') || (t[1] != 'x' && t[1] != 'z') || t[2])
+        return 0;
+    *sign = t[0] == '+' ? 1 : -1;
+    *axis = t[1] == 'x' ? 0 : 2;
+    return 1;
+}
+
+static int parse_edit(char **tok, int nt, hs_edit *e)
+{
+    int sign;
+    memset(e, 0, sizeof *e);
+    if (nt < 5 || !read_face(tok[0], &e->axis, &sign) || sign != -1 || !read_num(tok[1], &e->plane) ||
+        !read_int(tok[2], &e->s) || !read_int(tok[3], &e->k))
+        return 0;
+    int i = 5;
+    if (!strcmp(tok[4], "side")) {
+        e->kind = HS_SRC_SIDE;
+        if (nt < 9 || !read_face(tok[5], &e->src_axis, &e->src_sign) || !read_num(tok[6], &e->src_plane) ||
+            !read_int(tok[7], &e->src_s) || !read_int(tok[8], &e->src_k))
+            return 0;
+        i = 9;
+    } else if (!strcmp(tok[4], "top")) {
+        e->kind = HS_SRC_TOP;
+        if (nt < 7 || !read_int(tok[5], &e->src_s) || !read_int(tok[6], &e->src_k))
+            return 0;
+        i = 7;
+    } else if (!strcmp(tok[4], "rect")) {
+        e->kind = HS_SRC_RECT;
+        if (nt < 9)
+            return 0;
+        for (int j = 0; j < 4; j++)
+            if (!read_num(tok[5 + j], &e->rect[j]))
+                return 0;
+        i = 9;
+    } else {
+        return 0;
+    }
+    for (; i < nt; i++) {
+        if (!strcmp(tok[i], "m"))
+            e->mirror = 1;
+        else if (tok[i][0] == 'r' && tok[i][1] >= '1' && tok[i][1] <= '3' && !tok[i][2])
+            e->turns = tok[i][1] - '0';
+        else
+            return 0;
+    }
+    return 1;
+}
+
+int hs_parse_edits(const char *text, hs_edit **edits, int *mesh_count, uint32_t *mesh_sum, int *bad_line)
+{
+    *edits = NULL, *mesh_count = 0, *mesh_sum = 0, *bad_line = 0;
+    int n = 0, cap = 0, line = 0;
+    const char *p = text;
+    while (*p) {
+        line++;
+        const char *start = p, *end = strchr(p, '\n');
+        if (!end)
+            end = p + strlen(p);
+        char buf[256], *tok[16];
+        size_t len = (size_t)(end - start);
+        p = *end ? end + 1 : end;
+        if (len >= sizeof buf)
+            goto bad;
+        memcpy(buf, start, len);
+        buf[len] = 0;
+        char *hash = strchr(buf, '#');
+        if (hash)
+            *hash = 0;
+        int nt = 0;
+        for (char *t = buf; *t && nt < 16;) {
+            while (*t == ' ' || *t == '\t' || *t == '\r')
+                *t++ = 0;
+            if (!*t)
+                break;
+            tok[nt++] = t;
+            while (*t && *t != ' ' && *t != '\t' && *t != '\r')
+                t++;
+        }
+        if (!nt)
+            continue;
+        if (!strcmp(tok[0], "mesh")) {
+            char *e1;
+            if (nt != 3 || !read_int(tok[1], mesh_count))
+                goto bad;
+            unsigned long v = strtoul(tok[2], &e1, 16);
+            if (*e1 || !*tok[2])
+                goto bad;
+            *mesh_sum = (uint32_t)v;
+            continue;
+        }
+        if (n == cap) {
+            cap = cap ? 2 * cap : 64;
+            hs_edit *grown = realloc(*edits, sizeof **edits * (size_t)cap);
+            if (!grown) {
+                free(*edits), *edits = NULL;
+                return -1;
+            }
+            *edits = grown;
+        }
+        if (!parse_edit(tok, nt, &(*edits)[n]))
+            goto bad;
+        n++;
+    }
+    return n;
+bad:
+    free(*edits), *edits = NULL;
+    *bad_line = line;
+    return -1;
+}
+
+/* A number as short as it can be written, to 4 decimals. */
+static int put_num(char *buf, int size, float v)
+{
+    int n = snprintf(buf, (size_t)size, "%.4f", (double)v);
+    if (n <= 0 || n >= size)
+        return n;
+    for (int i = 0; i < n; i++)
+        if (buf[i] == ',')
+            buf[i] = '.'; /* whatever the locale */
+    while (n > 1 && buf[n - 1] == '0')
+        buf[--n] = 0;
+    if (buf[n - 1] == '.')
+        buf[--n] = 0;
+    if (!strcmp(buf, "-0"))
+        strcpy(buf, "0"), n = 1;
+    return n;
+}
+
+int hs_format_edit(const hs_edit *e, char *buf, int size)
+{
+    char a[32], b[32], r[4][32];
+    put_num(a, sizeof a, e->plane);
+    int n;
+    if (e->kind == HS_SRC_SIDE) {
+        put_num(b, sizeof b, e->src_plane);
+        n = snprintf(buf, (size_t)size, "-%c %s %d %d side %c%c %s %d %d", e->axis ? 'z' : 'x', a, e->s, e->k,
+                     e->src_sign > 0 ? '+' : '-', e->src_axis ? 'z' : 'x', b, e->src_s, e->src_k);
+    } else if (e->kind == HS_SRC_TOP) {
+        n = snprintf(buf, (size_t)size, "-%c %s %d %d top %d %d", e->axis ? 'z' : 'x', a, e->s, e->k, e->src_s,
+                     e->src_k);
+    } else {
+        for (int i = 0; i < 4; i++)
+            put_num(r[i], sizeof r[i], e->rect[i]);
+        n = snprintf(buf, (size_t)size, "-%c %s %d %d rect %s %s %s %s", e->axis ? 'z' : 'x', a, e->s, e->k, r[0],
+                     r[1], r[2], r[3]);
+    }
+    if (n > 0 && n < size && e->mirror)
+        n += snprintf(buf + n, (size_t)(size - n), " m");
+    if (n > 0 && n < size && (e->turns & 3))
+        n += snprintf(buf + n, (size_t)(size - n), " r%d", e->turns & 3);
+    return n;
 }
