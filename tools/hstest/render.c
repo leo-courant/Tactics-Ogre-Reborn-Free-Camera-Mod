@@ -2,11 +2,12 @@
  * turned camera, untextured, with back-face culling as the game does it. A quick
  * offline look at the generator's geometry before testing in the game.
  *
- *   render VERTS.bin NEW.bin|- YAW OUT.ppm [tint | ATLAS.rgba [ZOOM CX CZ]]
+ *   render VERTS.bin NEW.bin|- YAW OUT.ppm [tint | cat | ATLAS.rgba [ZOOM CX CZ]]
  *
  * YAW is a Yaw Offset in degrees, as in tools/memscan/turn.py (0 = Default View).
  * Colours are the vertices' baked colours; with "tint", new faces are drawn
- * magenta so they stand out. With ATLAS.rgba (the map's 2048x1024 colour atlas
+ * magenta so they stand out; with "cat" (new faces from an HS_DEBUG build of hstest),
+ * grey kept their far side's tile, blue took a better one, brown is earth. With ATLAS.rgba (the map's 2048x1024 colour atlas
  * as raw RGBA, from tools/hstest/atlas.py), faces are textured and lit by their
  * vertex colours, roughly as the game draws them; ZOOM (1 = whole map) and the
  * map point (CX, CZ) to centre on frame a close-up. Analysis tool only. */
@@ -63,6 +64,10 @@ static void cross(const float a[3], const float b[3], float o[3])
 static float dot(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
 static float zbuf[W * H];
+/* PICK="X,Y" in the environment prints what the pixel shows: which mesh (0 map, 1
+ * new faces), which triangle, and its UV there. */
+static int pick_x = -1, pick_y = -1, pick_pass = -1, pick_tri = -1;
+static float pick_u, pick_v;
 static uint8_t img[W * H * 3];
 
 int main(int argc, char **argv)
@@ -75,10 +80,12 @@ int main(int argc, char **argv)
     hs_vertex *m = load(argv[1], &nm), *nv = load(argv[2], &nn);
     float yaw = strtof(argv[3], NULL);
     int tint = argc > 5 && !strcmp(argv[5], "tint");
+    if (getenv("PICK"))
+        sscanf(getenv("PICK"), "%d,%d", &pick_x, &pick_y);
     uint8_t *atlas = NULL;
     float zoom = argc > 6 ? strtof(argv[6], NULL) : 1, fx = argc > 8 ? strtof(argv[7], NULL) : NAN,
           fz = argc > 8 ? strtof(argv[8], NULL) : NAN;
-    if (argc > 5 && !tint) {
+    if (argc > 5 && !tint && strcmp(argv[5], "cat")) {
         FILE *af = fopen(argv[5], "rb");
         atlas = malloc((size_t)AW * AH * 4);
         if (!af || fread(atlas, 4, (size_t)AW * AH, af) != (size_t)AW * AH) {
@@ -153,6 +160,12 @@ int main(int argc, char **argv)
             }
             if (pass && tint)
                 col[0] = 230, col[1] = 40, col[2] = 200;
+            if (pass && !strcmp(argc > 5 ? argv[5] : "", "cat")) { /* debug builds: how each piece got its tile */
+                static const float cats[5][3] = {{230, 40, 200}, {150, 150, 150}, {60, 120, 230}, {150, 95, 40}, {230, 40, 200}};
+                int k = (int)lroundf(a[0].nrm[1] * 1000.0f);
+                k = k < 0 || k > 4 ? 0 : k;
+                col[0] = cats[k][0], col[1] = cats[k][1], col[2] = cats[k][2];
+            }
             /* simple light so faces read apart */
             float gl = sqrtf(dot(g, g));
             float L[3] = {0.3f, 0.8f, 0.5f};
@@ -177,6 +190,9 @@ int main(int argc, char **argv)
                     if (z >= zbuf[i] - 1e-4f)
                         continue;
                     zbuf[i] = z;
+                    if (pick_x == px && pick_y == py)
+                        pick_pass = pass, pick_tri = t, pick_u = b0 * a[0].uv[0] + b1 * a[1].uv[0] + b2 * a[2].uv[0],
+                        pick_v = b0 * a[0].uv[1] + b1 * a[1].uv[1] + b2 * a[2].uv[1];
                     if (atlas && !(pass && tint)) {
                         /* texel times vertex colour; the game's bg shader does about this */
                         float tu = b0 * a[0].uv[0] + b1 * a[1].uv[0] + b2 * a[2].uv[0];
@@ -200,6 +216,8 @@ int main(int argc, char **argv)
                 }
         }
     }
+    if (pick_tri >= 0)
+        printf("pick %d,%d: %s triangle %d uv %.4f %.4f\n", pick_x, pick_y, pick_pass ? "new" : "map", pick_tri, pick_u, pick_v);
     FILE *o = fopen(argv[4], "wb");
     fprintf(o, "P6\n%d %d\n255\n", W, H);
     fwrite(img, 1, sizeof img, o);

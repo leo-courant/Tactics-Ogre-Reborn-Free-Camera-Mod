@@ -25,6 +25,9 @@
  *     the top above it (grass, the side of a pool), a bottom tile what it stands
  *     on (a water line). A piece whose far-side tile carries edges it doesn't
  *     have takes the nearest tile painted for its own instead (ticket 16).
+ *     Below the solid's own wall (found by walking its far side down from the
+ *     top) a piece is earth: plain tiles of the map's outer edge. A house's
+ *     face is used only for a house's own back (solid_floor, roof_at).
  *  6. Its colours blend the tops above and in front of it, where it stands,
  *     darkened as the map's sides are; refreshed every frame (ticket 16).
  *  7. The new faces point -a. Back-face culling hides them from the stock
@@ -69,7 +72,8 @@ typedef struct {
 #define NO_EDGE (-1)
 typedef struct {
     short head, foot;
-    int full; /* the tile is a whole cell by one step, both triangles there: it can stand in for another */
+    unsigned char full; /* the tile is a whole cell by one step, both triangles there: it can stand in for another */
+    unsigned char roof; /* its face stands under a structure's top (see structure_at): a house front */
 } edges;
 
 typedef struct {
@@ -80,6 +84,7 @@ typedef struct {
     strip side[2][2]; /* [axis 0=x 1=z][0 = +a, 1 = -a] */
     int winding;      /* +1 if the game's front faces wind counter-clockwise about their normal */
     edges *tile;      /* per triangle, for the +x/+z side faces: the paint its tile carries */
+    unsigned terrain; /* bit per atlas column: top materials of the ground (see build_tiles) */
     float light[3];   /* per axis (0 = x, 2 = z): how much darker the map's +a sides are than its tops */
     int flags;        /* HS_* */
     /* output under construction */
@@ -273,7 +278,7 @@ static edges edges_at(const ctx *c, int axis, float plane, float s, int k, int l
     float hx = axis == 0 ? plane - (float)low * EPS_PLANE : s, hz = axis == 0 ? s : plane - (float)low * EPS_PLANE;
     float foot, top;
     int fm = material_at(c, lx, lz, &foot), tm = material_at(c, hx, hz, &top);
-    edges e = {NO_EDGE, NO_EDGE, 0};
+    edges e = {NO_EDGE, NO_EDGE, 0, 0};
     if (k >= (int)floorf(top / STEP + 0.5f) - 1)
         e.head = (short)tm;
     if (k <= (int)floorf(foot / STEP + 0.5f))
@@ -329,12 +334,51 @@ static int whole_tile(const ctx *c, int axis, int t)
     return 0;
 }
 
+static float outer_plane(const ctx *c, int axis, float s);
+
+/* Whether the top just inside a face (axis, a-value, at s; inside is the -a
+ * side for side = -1) belongs to a structure rather than the ground: a sloped
+ * roof, or a material the map's outer edges never stand under (a house's
+ * roof tiles, even where they lie flat). */
+static int roof_at(const ctx *c, int axis, float pa, float s, int side)
+{
+    float x = axis == 0 ? pa + (float)side * EPS_PLANE : s, z = axis == 0 ? s : pa + (float)side * EPS_PLANE, y;
+    int t = top_tri(c, x, z, &y);
+    if (t < 0)
+        return 0;
+    if (N(c, t)[1] < 0.95f)
+        return 1;
+    int col = (int)floorf((c->v[3 * t].uv[0] + c->v[3 * t + 1].uv[0] + c->v[3 * t + 2].uv[0]) / 3 * 16.0f);
+    return col >= 0 && col < 32 && !(c->terrain & (1u << col));
+}
+
 /* Fills tile for every side face pointing +x or +z. */
 static int build_tiles(ctx *c)
 {
     c->tile = malloc(sizeof *c->tile * ((size_t)c->tris + 1));
     if (!c->tile)
         return -1;
+    /* The ground's materials: the tops the map's outer +x and +z edges stand
+     * under. The artists built those edges as the map's earth, and they show
+     * in the Default View. */
+    c->terrain = 0;
+    for (int t = 0; t < c->tris; t++) {
+        const float *n = N(c, t);
+        int axis = n[0] >= SIDE_MIN ? 0 : n[2] >= SIDE_MIN ? 2 : -1;
+        if (axis < 0)
+            continue;
+        int sa = axis == 0 ? 2 : 0;
+        float s = (P(c, t, 0)[sa] + P(c, t, 1)[sa] + P(c, t, 2)[sa]) / 3, pa = P(c, t, 0)[axis];
+        if (fabsf(pa - outer_plane(c, axis, s)) > EPS_PLANE)
+            continue;
+        float x = axis == 0 ? pa - EPS_PLANE : s, z = axis == 0 ? s : pa - EPS_PLANE, y;
+        int top = top_tri(c, x, z, &y);
+        if (top < 0 || N(c, top)[1] < 0.95f)
+            continue;
+        int col = (int)floorf((c->v[3 * top].uv[0] + c->v[3 * top + 1].uv[0] + c->v[3 * top + 2].uv[0]) / 3 * 16.0f);
+        if (col >= 0 && col < 32)
+            c->terrain |= 1u << col;
+    }
     for (int t = 0; t < c->tris; t++) {
         c->tile[t].head = c->tile[t].foot = NO_EDGE;
         const float *n = N(c, t);
@@ -346,7 +390,8 @@ static int build_tiles(ctx *c)
         for (int i = 0; i < 3; i++)
             s += P(c, t, i)[sa] / 3, y += P(c, t, i)[1] / 3;
         c->tile[t] = edges_at(c, axis, P(c, t, 0)[axis], s, (int)floorf(y / STEP), +1);
-        c->tile[t].full = whole_tile(c, axis, t);
+        c->tile[t].full = (unsigned char)whole_tile(c, axis, t);
+        c->tile[t].roof = (unsigned char)roof_at(c, axis, P(c, t, 0)[axis], s, -1);
     }
     return 0;
 }
@@ -432,14 +477,15 @@ static float outer_plane(const ctx *c, int axis, float s)
 
 /* The existing side face pointing (axis, +1) whose paint best suits a piece
  * that wants `want`, within MATCH_RING cells along s; -1 if none. Among equals
- * it prefers what stands at that height on the far side: tiles of the same face
- * as `like`, then of the map's outer edge (its earth), then any wall; then the
+ * it prefers tiles of the face at a-value like_plane (NaN: none), then of the
+ * map's outer edge (its earth), then any wall; then the
  * nearest. A cliff stays the same cliff, rather than turning into a castle or
  * a house front. *cost gets its mismatch. */
 #define MATCH_RING 6
-static int matching_side(const ctx *c, int axis, float plane, float s, float y, edges want, int like, int *cost)
+static int matching_side(const ctx *c, int axis, float plane, float s, float y, edges want, float like_plane,
+                         int allow_roof, int *cost)
 {
-    float like_plane = like >= 0 ? P(c, like, 0)[axis] : NAN, edge_plane = outer_plane(c, axis, s);
+    float edge_plane = outer_plane(c, axis, s);
     const strip *st = &c->side[axis ? 1 : 0][0];
     int sa = axis == 0 ? 2 : 0;
     int best = -1;
@@ -451,7 +497,7 @@ static int matching_side(const ctx *c, int axis, float plane, float s, float y, 
                 continue;
             for (int i = st->start[k]; i < st->start[k + 1]; i++) {
                 int t = st->idx[i];
-                if (!c->tile[t].full)
+                if (!c->tile[t].full || (c->tile[t].roof && !allow_roof))
                     continue;
                 float cs = 0, cy = 0;
                 for (int j = 0; j < 3; j++)
@@ -459,7 +505,7 @@ static int matching_side(const ctx *c, int axis, float plane, float s, float y, 
                 float da = P(c, t, 0)[axis] - plane, ds = cs - s, dy = cy - y;
                 float score = 1e4f * (float)mismatch(want, c->tile[t]) + da * da + ds * ds + dy * dy;
                 float pa = P(c, t, 0)[axis];
-                if (like >= 0 && fabsf(pa - like_plane) > EPS_PLANE)
+                if (like_plane == like_plane && fabsf(pa - like_plane) > EPS_PLANE)
                     score += fabsf(pa - edge_plane) <= EPS_PLANE ? 5e2f : 1e3f;
                 if (score < best_score)
                     best_score = score, best = t;
@@ -507,6 +553,76 @@ static int wrap_plain(const ctx *c, int axis, int t, int k)
         }
     }
     return t;
+}
+
+/* Whether the face of side triangle t has a plain tile (no edge paint) at s. */
+static int has_plain(const ctx *c, int axis, int t, float s)
+{
+    const strip *st = &c->side[axis ? 1 : 0][0];
+    int b = (int)floorf(s - st->s0);
+    if (b < 0 || b >= st->n)
+        return 0;
+    for (int i = st->start[b]; i < st->start[b + 1]; i++) {
+        int u = st->idx[i];
+        if (c->tile[u].full && c->tile[u].head == NO_EDGE && c->tile[u].foot == NO_EDGE &&
+            fabsf(P(c, u, 0)[axis] - P(c, t, 0)[axis]) <= EPS_PLANE)
+            return 1;
+    }
+    return 0;
+}
+
+/* How far down a new face (at plane, s, from top U to foot L) the solid's own
+ * walls reach on its far side; below that it is the map's earth. Walking down
+ * from the top, the far side is first the solid's own faces: steps that drop
+ * straight from one another (the castle's top risers into the castle front).
+ * The walk stops at the first such face with plain tiles, a wall of its own
+ * (the castle front, a tall riser), which reaches down to its foot. It also
+ * stops where the next face rises above the new face's own top: that is
+ * something else standing further back, a house behind a cliff, whose windows
+ * don't belong in the cliff. (Rising only back up to that top is the solid's
+ * own top dipping, as in a tower's crenellated roof.) A face under a sloped
+ * top is a house front, and belongs only to a new face that is itself under a
+ * roof. With no wall of its own found, only the top step keeps its far side.
+ * Returns that floor. */
+static float solid_floor(const ctx *c, int axis, float plane, float s, float U, float L)
+{
+    float y = U - STEP / 2, first_foot = NAN, w[3];
+    for (int guard = 0; guard < 128 && y > L; guard++) {
+        int t = side_at(c, axis, +1, s, y, plane, NAN, w);
+        if (t < 0)
+            break;
+        float pa = P(c, t, 0)[axis], top, foot;
+        float tx = axis == 0 ? pa - EPS_PLANE : s, tz = axis == 0 ? s : pa - EPS_PLANE;
+        float fx = axis == 0 ? pa + EPS_PLANE : s, fz = axis == 0 ? s : pa + EPS_PLANE;
+        if (!top_at(c, tx, tz, &top))
+            top = U;
+        if (!top_at(c, fx, fz, &foot) || foot < c->ground)
+            foot = c->ground;
+        if (top > U + MIN_DROP || (c->tile[t].roof && !roof_at(c, axis, plane, s, +1)))
+            break;
+        if (has_plain(c, axis, t, s))
+            return foot;
+        if (first_foot != first_foot)
+            first_foot = foot;
+        y = foot - STEP / 2;
+    }
+    /* No wall of its own: a staircase or a step seen from behind. Its top step
+     * keeps its far side; below that is earth. If even the first face behind
+     * belongs to something taller standing there, it is earth from the top. */
+    return first_foot == first_foot ? first_foot : (side_at(c, axis, +1, s, U - STEP / 2, plane, NAN, w) >= 0 ? U : L);
+}
+
+/* The top of the wall a new face closes, at s: the highest top just inside
+ * the plane at s and one cell either side, so a column one step lower than its
+ * neighbours (a tower's notch) counts as the same wall. */
+static float wall_top(const ctx *c, int axis, float plane, float s, float U)
+{
+    for (int d = -1; d <= 1; d += 2) {
+        float x = axis == 0 ? plane + EPS_PLANE : s + (float)d, z = axis == 0 ? s + (float)d : plane + EPS_PLANE, y;
+        if (top_at(c, x, z, &y) && y > U)
+            U = y;
+    }
+    return U;
 }
 
 /* ---- output ---- */
@@ -712,7 +828,7 @@ static void lay_over(const ctx *c, int axis, int t, float cs, float cy, float *o
     *off_y = floorf(sy / STEP + 0.5f) * STEP - floorf(cy / STEP) * STEP;
 }
 
-static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, int may_borrow)
+static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, int may_borrow, float floor_y)
 {
     float area = 0, cs = 0, cy = 0;
     for (int i = 0; i < n; i++) {
@@ -740,18 +856,45 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
      * onto a face on dry ground or onto the middle of a wall. Such a piece takes
      * the nearest tile painted for its own edges instead, if one fits better. */
     edges want = edges_at(c, axis, plane, cs, (int)floorf(cy / STEP), -1);
+    /* A replacement only needs the right top edge: tiles with the right foot
+     * paint are often the ground floor of a house front, and a window in a
+     * cliff is worse than a bottom tile without its grass fringe. */
+    edges seek = want;
+    seek.foot = NO_EDGE;
     int cost = 0, laid = 0;
-    if (src >= 0) {
+#ifdef HS_DEBUG
+    int cat = src >= 0 ? 1 : 4; /* how the piece got its tile, for tools/hstest/render cat */
+#endif
+    if (src >= 0 && (c->flags & HS_MATCH_EDGES) && cy < floor_y) {
+        /* Below the solid's own walls: plain earth, as the map's outer edge
+         * shows it (dirt, plain stone), with this piece's own edge paint. */
+        c->st.earth++;
+        int alt = matching_side(c, axis, plane, cs, cy, seek, outer_plane(c, axis, cs), 0, &cost);
+        if (alt >= 0) {
+            if (seek.head == NO_EDGE)
+                alt = wrap_plain(c, axis, alt, (int)floorf(cy / STEP));
+            src = alt;
+            lay_over(c, axis, src, cs, cy, &off_s, &off_y);
+            laid = 1;
+#ifdef HS_DEBUG
+            cat = 3;
+#endif
+        }
+    } else if (src >= 0) {
         int have = mismatch(want, c->tile[src]);
         if (have >= BAD && (c->flags & HS_MATCH_EDGES)) {
             c->st.misfit++;
-            int alt = matching_side(c, axis, plane, cs, cy, want, src, &cost);
-            if (alt >= 0 && cost < have) {
-                if (want.head == NO_EDGE && want.foot == NO_EDGE)
+            int alt = matching_side(c, axis, plane, cs, cy, seek, P(c, src, 0)[axis], roof_at(c, axis, plane, cs, +1),
+                                    &cost);
+            if (alt >= 0 && mismatch(want, c->tile[alt]) < have) {
+                if (seek.head == NO_EDGE)
                     alt = wrap_plain(c, axis, alt, (int)floorf(cy / STEP));
                 src = alt, c->st.resourced++;
                 lay_over(c, axis, src, cs, cy, &off_s, &off_y);
                 laid = 1;
+#ifdef HS_DEBUG
+                cat = 2;
+#endif
             }
         }
     } else {
@@ -761,7 +904,7 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
         c->st.no_source++;
         if (!may_borrow)
             return 0;
-        if (((c->flags & HS_MATCH_EDGES) ? (src = matching_side(c, axis, plane, cs, cy, want, -1, &cost)) : -1) < 0 &&
+        if (((c->flags & HS_MATCH_EDGES) ? (src = matching_side(c, axis, plane, cs, cy, seek, NAN, roof_at(c, axis, plane, cs, +1), &cost)) : -1) < 0 &&
             (src = nearest_side(c, axis, plane, cs, cy)) < 0)
             return 0;
         c->st.fallback++;
@@ -803,7 +946,14 @@ static int emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int
             continue;
         for (int j = 0; j < m; j++) /* back onto the new face */
             a[j][0] -= off_s, a[j][1] -= off_y;
+        int before = c->on;
         emit_fan(c, axis, plane, (const float (*)[2])a, m, t, off_s, off_y, laid ? centre : NULL);
+#ifdef HS_DEBUG
+        for (int j = before; j < c->on; j++)
+            c->ov[j].nrm[1] = 0.001f * (float)cat;
+#else
+        (void)before;
+#endif
     }
     return own;
 }
@@ -832,13 +982,17 @@ static void emit_span(ctx *c, int axis, float plane, float s0, float s1, float L
     float quad[4][2] = {{s0, L0}, {s1, L1}, {s1, U1}, {s0, U0}};
 
     int sourced = 0; /* bottom-up: has a piece below found a source? */
+    float floor_y = (c->flags & HS_MATCH_EDGES)
+                        ? solid_floor(c, axis, plane, (s0 + s1) / 2, wall_top(c, axis, plane, (s0 + s1) / 2, fmaxf(U0, U1)),
+                                      fminf(L0, L1))
+                        : -1e30f;
     int k0 = (int)floorf(fminf(L0, L1) / STEP + 1e-3f), k1 = (int)ceilf(fmaxf(U0, U1) / STEP - 1e-3f);
     for (int k = k0; k < k1; k++) {
         float a[8][2], b[8][2];
         int n = clip_y((const float (*)[2])quad, 4, (float)k * STEP, 1, a);
         n = clip_y((const float (*)[2])a, n, (float)(k + 1) * STEP, 0, b);
         if (n >= 3)
-            sourced |= emit_piece(c, axis, plane, (const float (*)[2])b, n, sourced);
+            sourced |= emit_piece(c, axis, plane, (const float (*)[2])b, n, sourced, floor_y);
     }
 }
 

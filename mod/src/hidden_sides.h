@@ -40,6 +40,7 @@ typedef struct {
        it stands on). */
     int misfit;      /* pieces whose far-side tile was painted for other edges */
     int resourced;   /* ... given the nearest tile that suits their own edges better */
+    int earth;       /* pieces below the solid's own walls, given plain earth (the map's edge) */
 } hs_stats;
 
 typedef struct {

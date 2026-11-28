@@ -52,9 +52,9 @@ int main(int argc, char **argv)
     int gs, gn;
     hs_group_range(&out, 0, count, &gs, &gn);
     printf("%s vertices %d new %d (in group range %d) planes %d pieces %d covered %d no_source %d "
-           "fallback %d  misfit %d resourced %d  %.1f ms\n",
+           "fallback %d  misfit %d resourced %d earth %d  %.1f ms\n",
            argv[1], count, out.count, gn, out.stats.planes, out.stats.pieces, out.stats.covered,
-           out.stats.no_source, out.stats.fallback, out.stats.misfit, out.stats.resourced, ms);
+           out.stats.no_source, out.stats.fallback, out.stats.misfit, out.stats.resourced, out.stats.earth, ms);
     if (argc > 2) {
         FILE *o = fopen(argv[2], "wb");
         if (!o || fwrite(out.v, 36, (size_t)out.count, o) != (size_t)out.count) {

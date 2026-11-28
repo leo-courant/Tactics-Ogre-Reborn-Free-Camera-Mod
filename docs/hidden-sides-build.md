@@ -20,11 +20,19 @@ It reads only the map mesh: a triangle list of 36-byte vertices. It doesn't use 
    A far-side tile can carry edges the new piece doesn't have, such as the water's side halfway up a cliff, or a water line on dry ground.
    - **Telling materials apart.** Each map's atlas keeps one top material per column, 1/16 of its width (water in one, grass in another; which column varies by map). So a top's material is its atlas column. Every tile is tagged with the material of its top edge and of its bottom edge, or none for a tile in between. A foot on nothing (off the map, a hole) counts as none: map edges are plain to the bottom.
    - **Misfits.** A piece wants the edges of its own place: the solid's top above its upper edge, the top in front of its foot. Wrong paint (water where there's none, or another material) costs 4; a missing edge costs 1. A piece whose far-side tile costs 4 or more is a misfit.
-   - **Re-sourcing.** A misfit takes the best whole tile within 6 cells along the face, laid over that tile's own cell and step. Among equals it prefers:
+   - **Re-sourcing.** A misfit takes the best whole tile within 6 cells along the face, laid over that tile's own cell and step. The search matches the top edge only: tiles with the right foot paint are often a house's ground floor. Among equals it prefers:
      1. the far-side tile's own face, so a cliff stays the same cliff;
      2. then the map's outer edge at that point, the side of the map's earth;
      3. then any wall;
      4. then the nearest.
+   - **Earth below the solid's own wall** (user's review, 2026-11-28: "for most things you would put dirt"). The far side below a certain height is not this solid's wall, so the generator walks each column's far side from its top downward:
+     - It follows steps that drop straight from one another, through a top that dips and rises back up to the face's top, like a tower's notches. The face's top is the highest of its column and the columns either side.
+     - It stops at the first face with plain tiles: the solid's own wall (the castle front, a tall riser). That wall reaches down to its foot.
+     - It also stops at a face that rises above the new face's top (something taller standing further back), or at a structure's face. A structure's face is one under a sloped roof or a top material the map's outer edges never stand under: Golyat's houses.
+     - With no wall of its own found, only the top step keeps its far side.
+     - Below that floor a piece is earth: a plain tile of the map's outer edge at that point (Golyat's dirt and stone, Almorica's plain stone), wrapped. Only the top edge's paint is matched.
+     - So the cliffs under Golyat's grass are dirt with no house windows, and Almorica's castle back is castle wall down to the battlefield's height, then plain stone.
+   - **Structures.** A structure's face is used only for a new face that is itself under a structure's top: a house back mirrors its house, and the castle back its front.
    - **Wrapping.** A plain tile on a tall face would repeat one tile down the wall. Instead, the piece takes that face's run of plain tiles, wrapped downward as a texture repeats.
    - **Inset.** A piece laid over another tile samples that tile right up to its edge, and texture filtering then picks up a sliver of whatever the atlas paints next to it: a light hairline between rows (seen in the game). Its UVs are pulled 5% towards the tile's centre, about a texel.
    - Pieces with no source of their own (step 6) use the same search before falling back to the nearest riser.
@@ -42,9 +50,9 @@ The output is sorted by source vertex, so each group of the mesh draws the new f
 
 | Map | Pieces | Borrowed texture | Dropped | Misfits re-sourced (ticket 16) | Build time (offline, no sanitisers) |
 |---|---|---|---|---|---|
-| Almorica gates (`bg003_01_c0_t00`) | 849, every missing riser cell-step | 0 | 0 | 293 | 9 ms |
-| Golyat (`bg000_01_c1_t00`) | 387 | 12 | 5 | 239 | 6 ms |
-| All 394 files (offline) | 372,637 | 7,772 | 20,211 | 104,747 of 104,812 | slowest 36 ms (`bg300_50`) |
+| Almorica gates (`bg003_01_c0_t00`) | 849, every missing riser cell-step | 0 | 0 | 154; 228 earth | 9 ms |
+| Golyat (`bg000_01_c1_t00`) | 387 | 12 | 5 | 127; 184 earth | 6 ms |
+| All 394 files (offline) | 372,637 | 7,772 | 20,211 | 51,673 of 51,709 misfits; 149,424 pieces earth | slowest 46 ms (`bg300_50`) |
 
 In the game (ticket 16): Golyat 3.2 ms (384 pieces, 240 re-sourced; the loaded mesh differs slightly from the file), Almorica 6.2 ms; ticket 13's build took 2.9 and 5.3 ms there. It runs once per map.
 
@@ -67,7 +75,7 @@ Story-scene maps go through the same path and get Hidden Sides too.
 - **Offline:**
   - `tools/hstest/run.sh [MAP.dat ...]` builds the generator natively with AddressSanitizer and UBSan. It runs it on the given maps (default: the two test maps) and prints one line of stats per map. `hstest VERTS NEW t13|farlight` writes ticket 13's output (byte for byte) or ticket 16's textures with the far side's light.
   - `tools/hstest/render.c` (build it into `analysis/hstest/render`) draws a mesh with or without its new faces from any Yaw, with the game's culling.
-    - Untextured by default; new faces are tinted magenta with `tint`.
+    - Untextured by default; new faces are tinted magenta with `tint`. With `cat` and new faces from an `HS_DEBUG` build of hstest, each piece is coloured by how it got its tile (grey kept, blue re-sourced, brown earth). `PICK=X,Y` prints which triangle and UV a pixel shows.
     - Given the map's atlas (`tools/hstest/atlas.py MAP.dat OUT.rgba`, which needs Pillow), it textures every face, lit by its vertex colours. Optional arguments zoom in on a map point. The light is a guess (texel × colour / 128), so judge brightness in the game.
   - Dumps and renders stay in `analysis/hstest/` (gitignored).
 - **In the game:**
@@ -82,5 +90,6 @@ Story-scene maps go through the same path and get Hidden Sides too.
 - **Structure backs copy the front:** gate, banner and torch glow included. ADR 0003 asks for plain stretches: ticket 14.
 - **Edge paint is judged by material only.** Two tops in the same atlas column count as the same material. A map that keeps two materials in one column, or draws in several groups with different atlases, may let a wrong edge through.
 - **Re-sourced tiles break the far side's pattern.** A misfit piece's tile no longer continues its neighbours' pattern, and a wrapped wall repeats.
-- **Structure backs still copy the front** below and above the re-sourced pieces. Under Golyat's houses a few window tiles remain in the cliff. Wrapping a castle front can repeat its gate lower down. Ticket 14.
+- **Structure backs copy their front:** Golyat's house backs show the house's windows, under the roof only. Ticket 14.
+- **Terrain is told by material:** the ground's materials are the tops the outer +x and +z edges stand under. A map whose structure stands on those edges, or whose ground uses a material found nowhere on them, would be misjudged.
 - **Walls in front of the battlefield are accepted:** from behind, a solid castle hides the fight (user's decision, ticket 13).

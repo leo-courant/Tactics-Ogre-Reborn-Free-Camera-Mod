@@ -6,7 +6,7 @@ Reported by the user on 2026-11-27 (ticket 13 review): on Golyat, a new stone ri
 
 **Blocked by:** 13
 
-**Status:** done (2026-11-28), pending the user's review of the lighting choice
+**Status:** done (2026-11-28), review round 2 pending
 
 - [x] Find the cases: a census with `tools/hstest` of pieces whose source face stands on a different footing than the new face. That means a different foot height, or water. Find out how to tell water from the mesh: a separate group, the rewritten vertex alpha (2 to 30 in memory, purpose unknown, [battle-maps.md](../../../docs/battle-maps.md)), or the atlas.
 - [x] Pick a better source for those pieces. Candidates: the same cell's own visible side, or the nearest visible riser with the same footing, falling back to the far side.
@@ -41,9 +41,33 @@ Worked on branch `t16-hidden-side-textures` (a separate worktree, while ticket 0
   - The mod log: `t16-mod.log`.
 - **New offline tools:** `tools/hstest/atlas.py` decodes a map's BC7 atlas; `render` can texture with it and zoom. The renderer's light is a guess.
 
+### Review round 1 (user, 2026-11-28)
+
+"It's almost good." Two spots were still wrong:
+- Golyat's cliffs carried house windows: "here I would just have dirt for everything. for most things you would put dirt."
+- Almorica's castle back was a patchwork of castle and sand: "we can mirror the other face. or just have plain stone." The rest was good.
+
+What changed (docs/hidden-sides-build.md, step 8, "Earth below the solid's own wall"):
+- Each column of a new face keeps its far side only as far down as the solid's own wall. Below that it is earth: plain tiles of the map's outer edge.
+- House faces (under a roof, or under a material the outer edges never stand under) are used only for house backs.
+- Replacements match only the top edge's paint, because foot-paint matches pulled in house ground floors.
+- Result, offline: Golyat's cliffs are dirt or stone, and Almorica's castle back is castle wall over plain stone.
+- All 394 maps clean under ASan; slowest build 46 ms.
+
+- In the game (14:42–14:52, the user's go-ahead, test save 001 checked on screen):
+  - Golyat: 384 pieces, 130 re-sourced, 3.6 ms; the reported cliff is plain dirt at 90°.
+  - Almorica: 849 pieces, 154 re-sourced, 6.9 ms; the castle back is castle over plain stone, with two or three stray castle tiles left in the stone.
+  - Saves unchanged; game folder stock again.
+  - Captures: `t16a4-*`, `t16g4-*`; clips `t16a-spin-{t13,on}.mp4`, `t16g-spin-t13b.mp4`, `t16g-spin-on2.mp4`.
+- Review page updated (version 2): https://claude.ai/artifact/NpKTRXKojtaJfBZoTRf7sm
+
 ### Open
 
 - **For 14:**
   - Under Golyat's houses a few window tiles remain in the cliff (structure backs copy the front).
   - Wrapping a castle front's plain tiles can repeat its gate lower down.
 - **Two materials in one atlas column**, or maps drawn in several groups with different atlases, would let a wrong edge through. Not seen on the test maps.
+
+## Comments
+
+- 2026-11-28, 14:33: launched for review-round captures just before the ticket 08 session's "please wait" arrived. Its run had created GAME-00000002.SAV, which the load list preselects, so this session loaded 002 instead of 001. Nothing was saved: all hashes were unchanged afterwards (002 identical to before launch; SYSTEM back to d5a4bb66…, restored by that session). The game folder is stock. Waiting for the saves to be settled before testing again.
