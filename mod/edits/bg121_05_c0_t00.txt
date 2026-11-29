@@ -1,0 +1,4 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg121_05_c0_t00
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 8118 d4d28c96

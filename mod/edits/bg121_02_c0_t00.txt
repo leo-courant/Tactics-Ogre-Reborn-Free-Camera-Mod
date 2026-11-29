@@ -2,7 +2,6 @@
 #   bg121_02_c0_t00
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 7572 7b86e0ff
-done
 -x 0 11 4 side +z 14 3 5
 -x 0 11 5 side +z 14 3 6
 -x 0 11 6 side +z 14 3 5

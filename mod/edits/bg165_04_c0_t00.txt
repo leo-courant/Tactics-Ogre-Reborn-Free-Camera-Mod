@@ -2,4 +2,3 @@
 #   bg165_04_c0_t00
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 8220 19032672
-done
