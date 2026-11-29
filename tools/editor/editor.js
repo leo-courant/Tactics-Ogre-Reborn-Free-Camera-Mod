@@ -18,6 +18,7 @@ const ui = {
   swatch: $('swatch'), brush: $('brush'), side: $('side'), atlasCanvas: $('atlasCanvas'), save: $('save'),
   tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'), mapShow: $('mapShow'),
   done: $('done'), holes: $('holes'), holesNote: $('holesNote'), shared: $('shared'), blockBtn: $('block'),
+  clipRow: $('clipRow'), clipCanvas: $('clipCanvas'), clipLabel: $('clipLabel'),
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -57,6 +58,9 @@ const material = new THREE.ShaderMaterial({
     }`,
 });
 const newMaterial = material.clone();
+// the paste preview: drawn just in front of the new faces it would paint
+const ghostMaterial = material.clone();
+Object.assign(ghostMaterial, { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
 let mapMesh = null, newMesh = null, info = null, side = THREE.FrontSide, maps = [];
 let meshF32 = null; // the map's vertices, for the eyedropper and the swatch
@@ -219,12 +223,13 @@ function brushFromEdit(e) { // what a painted or generated new tile shows
   return b;
 }
 
-function stamp(tile) { // the edit that paints brush onto a new tile
-  const e = { axis: tile.axis, plane: tile.plane, s: tile.s, k: tile.k, kind: brush.kind,
-    mirror: brush.ms ^ (rightSign(tile.axis, -1) < 0 ? 1 : 0), turns: brush.turns & 3 };
-  for (const k of ['src_axis', 'src_sign', 'src_plane', 'src_s', 'src_k']) if (brush[k] !== undefined) e[k] = brush[k];
-  if (brush.rect) e.rect = [...brush.rect];
-  if (blockOn()) e.src_k = brush.blockLo + (halfAt(tile) === 'top' ? 1 : 0);
+// The edit that paints a brush onto a new tile: the current brush (with Full block), or a pasted tile's.
+function stamp(tile, b = brush, block = blockOn()) {
+  const e = { axis: tile.axis, plane: tile.plane, s: tile.s, k: tile.k, kind: b.kind,
+    mirror: b.ms ^ (rightSign(tile.axis, -1) < 0 ? 1 : 0), turns: b.turns & 3 };
+  for (const k of ['src_axis', 'src_sign', 'src_plane', 'src_s', 'src_k']) if (b[k] !== undefined) e[k] = b[k];
+  if (b.rect) e.rect = [...b.rect];
+  if (block) e.src_k = b.blockLo + (halfAt(tile) === 'top' ? 1 : 0);
   return e;
 }
 
@@ -234,6 +239,7 @@ function stamp(tile) { // the edit that paints brush onto a new tile
 // asks for. Each painted tile is still one ordinary side edit. ----
 let fullBlock = false;
 let newTiles = new Set(); // the tile keys of the new faces, from the generator
+let showsAt = new Map(); // tile key -> what that new tile shows (an edit), from the generator
 const blockOn = () => fullBlock && brush && brush.blockLo != null;
 // The step of the top of the run of tiles that holds step k (has(k): whether a tile is at k).
 function runTop(has, k) {
@@ -446,7 +452,7 @@ async function load(name, keepView) {
     setFilter(tex);
     if (mapMesh) { scene.remove(mapMesh); mapMesh.geometry.dispose(); }
     material.uniforms.atlas.value?.dispose();
-    material.uniforms.atlas.value = newMaterial.uniforms.atlas.value = tex;
+    material.uniforms.atlas.value = newMaterial.uniforms.atlas.value = ghostMaterial.uniforms.atlas.value = tex;
     atlasImage = tex.image;
     const cv = document.createElement('canvas');
     cv.width = AW, cv.height = AH;
@@ -458,6 +464,7 @@ async function load(name, keepView) {
     mapMesh = new THREE.Mesh(geometry(mesh), material);
     scene.add(mapMesh);
 
+    keepClip(editsFile && editsFile.key === saved.key);
     editsFile = saved;
     const r = readEdits(saved.text);
     edits = r.edits;
@@ -514,10 +521,13 @@ async function preview(force) {
       newMesh.userData.isNew = true;
       scene.add(newMesh);
       shows = r.shows.split('\n').filter(Boolean).map(parseEdit);
-      newTiles = new Set(shows.filter(Boolean).map(tileKey));
+      showsAt = new Map();
+      for (const e of shows) if (e && !showsAt.has(tileKey(e))) showsAt.set(tileKey(e), e);
+      newTiles = new Set(showsAt.keys());
       ui.stats.textContent = `${info.vertices / 3} map triangles, ${bin.byteLength / 108} new\n${r.stats}` + (r.warning ? `\n${r.warning}` : '');
       applyToggles();
       drawPainted();
+      drawPaste();
     } while (again);
   } catch (e) {
     status(String(e));
@@ -569,11 +579,14 @@ function redo() {
 
 // What the pointer is over: the first face it hits, map or new.
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
-function hitAt(ev) {
-  if (!mapMesh) return null;
+function aim(ev) {
   const r = renderer.domElement.getBoundingClientRect();
   mouse.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
   ray.setFromCamera(mouse, camera);
+}
+function hitAt(ev) {
+  if (!mapMesh) return null;
+  aim(ev);
   return ray.intersectObjects([mapMesh, newMesh].filter((m) => m && m.visible), false)[0] || null;
 }
 
@@ -693,12 +706,274 @@ function drawPainted() {
   render();
 }
 
+// ---- copy and paste: a rectangle of tiles from any wall, placed on new faces ----
+// Select (S) drags a rectangle of tiles on one wall, the map's own (any facing) or new faces, and
+// copies it as it looks from the front: columns left to right, rows bottom to top, each tile the
+// texture it shows (as the eyedropper would take it). Paste (Ctrl+V) shows the copy on the new
+// faces under the pointer before a click places it; the tile under the pointer takes its bottom-left
+// tile. Each pasted tile is one ordinary edit.
+let selection = null; // {axis, sign, plane, s0, k0, s1, k1}: the wall and its corner tiles
+let selecting = false;
+let clip = null; // {cols, rows, cells: [row][col] -> {b, tris} or null, label}
+let pasteAt = null; // the new tile that takes the copy's bottom-left tile
+let pastePlane = null; // the last new wall under the pointer: the preview stays on it when the pointer leaves it
+const selLines = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff9020 }));
+const pasteLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+const pasteGhost = new THREE.Mesh(new THREE.BufferGeometry(), ghostMaterial);
+selLines.renderOrder = pasteLines.renderOrder = 3;
+selLines.visible = pasteLines.visible = pasteGhost.visible = false;
+scene.add(selLines, pasteLines, pasteGhost);
+
+// The wall a hit face stands on: its axis, facing and plane; null for a top or a slanted face.
+function wallAt(hit) {
+  if (hit.object.userData.isNew) {
+    const e = shows[hit.faceIndex];
+    return e && { axis: e.axis, sign: -1, plane: e.plane };
+  }
+  const v = meshF32, o = hit.faceIndex * 3 * STRIDE;
+  const d = facing(new THREE.Vector3(v[o + 3], v[o + 4], v[o + 5]));
+  if (d.length !== 2 || d === 'up') return null;
+  const axis = d[1] === 'x' ? 0 : 2;
+  return { axis, sign: d[0] === '+' ? 1 : -1, plane: Math.round(v[o + axis] * 1024) / 1024 };
+}
+
+// The tile of a wall's plane under the pointer, wherever the pointer is.
+function cellOn(wall, ev) {
+  aim(ev);
+  const n = new THREE.Vector3();
+  n.setComponent(wall.axis, 1);
+  const p = ray.ray.intersectPlane(new THREE.Plane(n, -wall.plane), new THREE.Vector3());
+  if (!p) return null;
+  return { s: Math.floor(p.getComponent(wall.axis === 0 ? 2 : 0) + 1e-4), k: Math.floor(p.y / STEP + 1e-4) };
+}
+
+const selBox = (w) => ({ sMin: Math.min(w.s0, w.s1), sMax: Math.max(w.s0, w.s1), kMin: Math.min(w.k0, w.k1), kMax: Math.max(w.k0, w.k1) });
+
+function drawSelection() {
+  selLines.visible = !!selection && tool === 'select';
+  if (selection) {
+    const { sMin, sMax, kMin, kMax } = selBox(selection), sa = selection.axis === 0 ? 2 : 0;
+    selLines.geometry.dispose();
+    selLines.geometry = new THREE.BufferGeometry().setFromPoints([[sMin, kMin], [sMax + 1, kMin], [sMax + 1, kMax + 1], [sMin, kMax + 1]].map(([s, k]) => {
+      const p = new THREE.Vector3();
+      p.setComponent(selection.axis, selection.plane + selection.sign * 0.01);
+      p.setComponent(sa, s);
+      p.y = k * STEP;
+      return p;
+    }));
+  }
+  render();
+}
+
+// An atlas rectangle as source triangles, in the tile's own (u, v), as drawSource maps it.
+function rectTris(r) {
+  const at = (u, v) => [r[0] + u * (r[2] - r[0]), r[3] - v * (r[3] - r[1])];
+  return [[[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 1], [0, 1]]].map((l) => ({ l, uv: l.map((p) => at(...p)) }));
+}
+const trisOf = (b) => (b.kind === 'rect' ? rectTris(b.rect) : sourceTris(b));
+
+// The selection, copied: each tile the texture it shows, or null where the wall has no tile.
+function copySelection() {
+  if (!selection) return;
+  const w = selection, { sMin, sMax, kMin, kMax } = selBox(w), right = rightSign(w.axis, w.sign);
+  const cols = sMax - sMin + 1, rows = kMax - kMin + 1, cells = [];
+  let n = 0, partial = 0;
+  for (let r = 0; r < rows; r++) {
+    const row = [];
+    for (let c = 0; c < cols; c++) {
+      const t = { axis: w.axis, plane: w.plane, s: right > 0 ? sMin + c : sMax - c, k: kMin + r };
+      let b = null;
+      const shown = w.sign < 0 && (edits.get(tileKey(t)) || showsAt.get(tileKey(t)));
+      if (shown) b = brushFromEdit(shown);
+      else {
+        const side = { kind: 'side', src_axis: w.axis, src_sign: w.sign, src_plane: w.plane, src_s: t.s, src_k: t.k, ms: right < 0 ? 1 : 0, turns: 0 };
+        if (sourceTris(side).length) b = side;
+      }
+      const tris = b && trisOf(b);
+      row.push(b && tris.length ? { b, tris } : null);
+      if (b && tris.length) { n++; if (b.kind !== 'rect' && !isWhole(tris)) partial++; }
+    }
+    cells.push(row);
+  }
+  if (!n) { status('Nothing to copy: the rectangle holds no tile of this wall.'); return; }
+  clip = { cols, rows, cells, label: `${cols}×${rows} tiles from ${faceName(w.axis, w.sign)} ${num(w.plane)}` };
+  drawClip();
+  status(`Copied ${clip.label}${n < cols * rows ? ` (${cols * rows - n} empty, skipped when pasting)` : ''}. ` +
+    (partial ? `${partial} of them aren't whole tiles and may show gaps. ` : '') + 'Ctrl+V (or Paste) to place it.');
+}
+
+// The copy drawn as it looks on the wall: tiles a cell wide and a step tall.
+function drawClip() {
+  ui.clipRow.hidden = !clip;
+  if (!clip) return;
+  const P = Math.max(6, Math.min(32, Math.floor(200 / clip.cols))), H = Math.max(3, Math.round(P * STEP));
+  const cv = ui.clipCanvas, g = cv.getContext('2d'), one = document.createElement('canvas');
+  cv.width = clip.cols * P, cv.height = clip.rows * H;
+  cv.style.width = `${cv.width}px`, cv.style.height = `${cv.height}px`;
+  one.width = one.height = 32;
+  g.imageSmoothingEnabled = false;
+  clip.cells.forEach((row, r) => row.forEach((cell, c) => {
+    if (!cell) return;
+    drawSource(one, cell.b, cell.b.kind === 'rect' ? null : cell.tris);
+    g.drawImage(one, c * P, (clip.rows - 1 - r) * H, P, H);
+  }));
+  ui.clipLabel.textContent = clip.label;
+}
+
+// On a map with the same mesh (another variant) the copy still names the same tiles; elsewhere it is dropped.
+function keepClip(sameMesh) {
+  selection = pasteAt = pastePlane = null;
+  selecting = false;
+  if (!sameMesh) clip = null;
+  refreshClip();
+  drawClip();
+  if (tool === 'paste' && !clip) setTool('select');
+  drawSelection();
+  drawPaste();
+}
+// The copy's textures come from the map just loaded: a variant may have other UVs.
+function refreshClip() {
+  if (!clip) return;
+  for (const row of clip.cells) for (const cell of row) if (cell) cell.tris = trisOf(cell.b);
+  drawClip();
+}
+
+// Mirrored left to right, as a whole and each tile.
+function mirrorClip() {
+  if (!clip) return;
+  clip.cells = clip.cells.map((row) => row.slice().reverse().map((c) => c && { ...c, b: { ...c.b, ms: c.b.ms ^ 1 } }));
+  clip.label = clip.label.endsWith(', mirrored') ? clip.label.slice(0, -10) : clip.label + ', mirrored';
+  drawClip();
+  drawPaste(true);
+}
+
+// The new tile a copied tile lands on, with the copy's bottom-left tile at a.
+function pasteTile(a, r, c) {
+  return { axis: a.axis, plane: a.plane, s: rightSign(a.axis, -1) > 0 ? a.s + c : a.s - c, k: a.k + r };
+}
+
+// The new tile under the pointer, or the tile of the last new wall it was over.
+function pasteTargetAt(ev) {
+  const hit = hitAt(ev);
+  if (hit && hit.object.userData.isNew && shows[hit.faceIndex]) {
+    const e = shows[hit.faceIndex];
+    pastePlane = { axis: e.axis, sign: -1, plane: e.plane };
+    return { axis: e.axis, plane: e.plane, s: e.s, k: e.k };
+  }
+  const c = pastePlane && cellOn(pastePlane, ev);
+  return c && { axis: pastePlane.axis, plane: pastePlane.plane, ...c };
+}
+
+// A source triangle cut to its tile (the unit square of its own u, v): points [u, v, atlas u, atlas v].
+function clipToTile(t) {
+  let poly = t.l.map((p, i) => [p[0], p[1], t.uv[i][0], t.uv[i][1]]);
+  for (const [i, edge] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+    const inside = (p) => (edge ? p[i] <= 1 : p[i] >= 0);
+    const out = [];
+    poly.forEach((a, j) => {
+      const b = poly[(j + 1) % poly.length];
+      if (inside(a)) out.push(a);
+      if (inside(a) !== inside(b)) { const f = (edge - a[i]) / (b[i] - a[i]); out.push(a.map((x, m) => x + f * (b[m] - x))); }
+    });
+    poly = out;
+    if (poly.length < 3) return [];
+  }
+  return poly;
+}
+
+// brushMap the other way: a point of the source's own (u, v) to the tile as seen (u right, v up).
+function brushUnmap(b, u, v) {
+  for (let i = 0; i < (b.turns & 3); i++) [u, v] = [1 - v, u];
+  return [b.ms ? 1 - u : u, v];
+}
+
+// The preview: the copy's textures on the new tiles it would paint, outlined green; its tiles that
+// find no new face outlined red (they are skipped). announce: say on the status line what would happen.
+function drawPaste(announce) {
+  pasteGhost.visible = pasteLines.visible = false;
+  if (tool !== 'paste' || !clip || !pasteAt) { render(); return; }
+  const pos = [], uv = [], lines = [], cols = [];
+  let fit = 0, miss = 0, over = 0;
+  const sa = pasteAt.axis === 0 ? 2 : 0, right = rightSign(pasteAt.axis, -1);
+  clip.cells.forEach((row, r) => row.forEach((cell, c) => {
+    if (!cell) return;
+    const t = pasteTile(pasteAt, r, c), ok = newTiles.has(tileKey(t));
+    const corner = tileCorners(t, 0.012), col = ok ? [0.3, 1, 0.4] : [1, 0.25, 0.2];
+    for (let i = 0; i < 4; i++) { lines.push(corner[i], corner[(i + 1) % 4]); cols.push(...col, ...col); }
+    if (!ok) { miss++; return; }
+    fit++;
+    if (edits.has(tileKey(t))) over++;
+    for (const tri of cell.tris) {
+      const poly = clipToTile(tri);
+      for (let i = 1; i + 1 < poly.length; i++) {
+        for (const p of [poly[0], poly[i], poly[i + 1]]) {
+          const [u, v] = brushUnmap(cell.b, p[0], p[1]), w = [0, 0, 0];
+          w[pasteAt.axis] = t.plane - 0.004, w[sa] = right > 0 ? t.s + u : t.s + 1 - u, w[1] = (t.k + v) * STEP;
+          pos.push(...w);
+          uv.push(p[2], p[3]);
+        }
+      }
+    }
+  }));
+  pasteLines.geometry.dispose();
+  pasteLines.geometry = new THREE.BufferGeometry().setFromPoints(lines);
+  pasteLines.geometry.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  pasteGhost.geometry.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('bgra', new THREE.Uint8BufferAttribute(new Uint8Array(pos.length / 3 * 4).fill(128), 4, true));
+  pasteGhost.geometry = g;
+  pasteGhost.visible = pasteLines.visible = true;
+  if (announce) status(`Paste ${clip.label}: ${fit} tiles fit here${over ? ` (${over} already painted)` : ''}` +
+    (miss ? `, ${miss} find no new face (red, skipped)` : '') + '. Click to place; Shift+click: only unpainted tiles. M mirrors, Esc stops.');
+  render();
+}
+
+function pasteHover(ev) {
+  const a = pasteTargetAt(ev);
+  if (a && pasteAt && tileKey(a) === tileKey(pasteAt)) return;
+  pasteAt = a;
+  drawPaste(true);
+}
+
+function pasteNow(ev) {
+  pasteAt = pasteTargetAt(ev);
+  if (!clip || !pasteAt) return;
+  beginStroke();
+  let n = 0, miss = 0, kept = 0;
+  clip.cells.forEach((row, r) => row.forEach((cell, c) => {
+    if (!cell) return;
+    const t = pasteTile(pasteAt, r, c);
+    if (!newTiles.has(tileKey(t))) { miss++; return; }
+    if (ev.shiftKey && edits.has(tileKey(t))) { kept++; return; }
+    if (setEdit(t, stamp(t, cell.b, false))) n++;
+  }));
+  endStroke();
+  if (n) { preview(); drawPainted(); }
+  drawPaste();
+  status(`Pasted ${n} tiles` + (kept ? `, kept ${kept} painted ones` : '') + (miss ? `, skipped ${miss} with no new face` : '') +
+    '. Ctrl+Z takes it back.');
+}
+
+function startPaste() {
+  if (!clip) { status('Nothing copied yet: drag a rectangle with Select (S) first.'); return; }
+  setTool('paste');
+}
+
 function setTool(t) {
-  if (t !== 'view' && !canPaint()) {
+  if (t === 'paste' && !clip) {
+    status('Nothing copied yet: drag a rectangle with Select (S) first.');
+    t = 'select';
+  }
+  if (t !== 'view' && t !== 'select' && !canPaint()) {
     status(editsBroken || 'Painting works on today\'s generator only (Rules).');
     t = 'view';
   }
+  if (t === 'select' && tool !== 'select') status('Select: drag a rectangle of tiles on any wall, the map\'s own or new faces, to copy it.');
   tool = t;
+  drawSelection();
+  drawPaste();
   for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
   // painting tools take the left button; then the right button turns (Shift+right pans)
   controls.mouseButtons = t === 'view' ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
@@ -1007,6 +1282,16 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
   if (ev.button !== 0 || tool === 'view') return;
   if (tool === 'pick' || ev.altKey) { eyedrop(ev); return; }
   if (tool === 'fill') { fillAt(ev, ev.shiftKey); return; }
+  if (tool === 'paste') { pasteNow(ev); return; }
+  if (tool === 'select') {
+    const hit = hitAt(ev), w = hit && wallAt(hit), c = w && cellOn(w, ev);
+    if (!c) { status('Start the rectangle on a wall (a side facing x or z), not a top.'); return; }
+    selection = { ...w, s0: c.s, k0: c.k, s1: c.s, k1: c.k };
+    selecting = true;
+    renderer.domElement.setPointerCapture(ev.pointerId);
+    drawSelection();
+    return;
+  }
   beginStroke();
   painting = true;
   renderer.domElement.setPointerCapture(ev.pointerId);
@@ -1014,9 +1299,20 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
 });
 renderer.domElement.addEventListener('pointermove', (ev) => {
   if (painting) paintAt(ev);
+  if (selecting) {
+    const c = cellOn(selection, ev);
+    if (c && (c.s !== selection.s1 || c.k !== selection.k1)) {
+      Object.assign(selection, { s1: c.s, k1: c.k });
+      const { sMin, sMax, kMin, kMax } = selBox(selection);
+      status(`Selecting ${sMax - sMin + 1}×${kMax - kMin + 1} tiles.`);
+      drawSelection();
+    }
+  }
+  if (tool === 'paste') pasteHover(ev);
   hover(ev);
 });
 window.addEventListener('pointerup', () => {
+  if (selecting) { selecting = false; copySelection(); }
   if (!painting) return;
   painting = false;
   endStroke();
@@ -1067,7 +1363,7 @@ async function init() {
   ui.nearest.onchange = () => { if (material.uniforms.atlas.value) setFilter(material.uniforms.atlas.value); render(); };
   for (const b of document.querySelectorAll('[data-yaw]')) b.onclick = () => gameView(+b.dataset.yaw);
   for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool);
-  const mirror = () => { if (brush) { brush.ms ^= 1; setBrush(brush); } };
+  const mirror = () => { if (tool === 'paste') mirrorClip(); else if (brush) { brush.ms ^= 1; setBrush(brush); } };
   const turn = () => { if (brush) { brush.turns = (brush.turns + 1) & 3; setBrush(brush); } };
   const atlas = () => setTab(ui.side.dataset.tab === 'atlas' ? 'tiles' : 'atlas');
   const block = () => {
@@ -1081,16 +1377,20 @@ async function init() {
   $('turn').onclick = turn;
   $('undo').onclick = undo;
   $('redo').onclick = redo;
+  $('clipMirror').onclick = () => { if (tool !== 'paste') setTool('paste'); mirrorClip(); };
   for (const b of document.querySelectorAll('[data-zoom]')) b.onclick = () => { atlasZoom = +b.dataset.zoom; drawAtlas(); };
   const toggle = (el) => { el.checked = !el.checked; el.onchange(); };
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !ui.mapsPane.hidden) { showMaps(false); return; }
+    if (e.key === 'Escape' && tool === 'paste') { setTool('select'); return; }
     if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' && e.target.type === 'text' || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (e.ctrlKey) {
       if (k === 's') save();
       else if (k === 'z' && !e.shiftKey) undo();
       else if (k === 'y' || (k === 'z' && e.shiftKey)) redo();
+      else if (k === 'c' && selection) copySelection();
+      else if (k === 'v') startPaste();
       else return;
       e.preventDefault();
       return;
@@ -1100,7 +1400,7 @@ async function init() {
       p: () => toggle(ui.persp), g: () => toggle(ui.painted), q: () => quarterTurn(-1), e: () => quarterTurn(1),
       0: () => gameView(0), '[': () => step(-1), ']': () => step(1),
       v: () => setTool('view'), b: () => setTool('brush'), f: () => setTool('fill'), i: () => setTool('pick'),
-      x: () => setTool('erase'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
+      x: () => setTool('erase'), s: () => setTool('select'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
       d: () => { if (!ui.done.disabled) toggle(ui.done); },
       o: () => { e.preventDefault(); if (!ui.holes.disabled) toggle(ui.holes); }, // the o isn't typed into the note it focuses
     };
@@ -1123,4 +1423,6 @@ window.editor = {
   get camera() { return camera; }, controls, get edits() { return edits; }, get brush() { return brush; },
   get fullBlock() { return fullBlock; }, toggleBlock: () => ui.blockBtn.click(),
   get maps() { return maps; }, get editsFile() { return editsFile; }, get done() { return done; }, get holes() { return holes; },
+  get clip() { return clip; }, get selection() { return selection; }, get pasteAt() { return pasteAt; },
+  get newTiles() { return newTiles; }, get shows() { return shows; },
 };

@@ -30,6 +30,15 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
   - **Brush (B):** paints one tile per click; drag to paint a stretch.
   - **Fill (F):** paints every new tile of the wall (one plane, tiles joined by an edge). With Shift it paints only the wall's unpainted tiles.
   - **Eraser (X):** gives tiles back to the generator.
+  - **Select (S):** drag a rectangle of tiles on any wall to copy it (ticket 30). The wall can be the map's own, facing any way (a castle front with its gate and windows), or new faces, painted or not.
+    - It is copied as it looks from the front: each tile keeps the texture it shows, as the eyedropper would take it. A tile the wall doesn't have stays empty and is skipped when pasting.
+    - The copy shows under the brush, drawn a cell wide by a step tall per tile, as on the wall. Ctrl+C copies the selection again.
+  - **Paste (Ctrl+V):** shows the copy on the new faces under the pointer before anything is painted. The tile under the pointer takes the copy's bottom-left tile.
+    - Tiles that land on a new face are outlined green and show their texture. Tiles that find no new face are outlined red and are skipped. The status line counts both, and how many are painted already.
+    - Click to place it, as one undo step. Shift+click paints only the unpainted tiles. M (or Mirror beside the copy) mirrors it left to right. Esc stops pasting.
+    - The preview shows the texture without the generator's light; the light comes once it is placed.
+    - Moving off the wall keeps the preview on it, so a copy can hang over its edge.
+    - The copy stays when you open a variant with the same mesh, and is dropped when you open another map: it names tiles of this map.
   - With a painting tool, the left button is the tool, right-drag turns, and Shift+right-drag pans.
 - **Map tiles** (right pane): every whole tile of the map (one cell by one height step), sides and tops, one per distinct texture, most used first. Click one to paint with it.
 - **Atlas** (right pane, A): drag a rectangle anywhere on the map's texture sheet.

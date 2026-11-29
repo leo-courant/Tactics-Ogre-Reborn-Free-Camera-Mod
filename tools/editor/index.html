@@ -18,7 +18,9 @@
   #mapsBtn { font-weight: bold; }
   #mapname { font-weight: bold; margin-left: 6px; }
   #brushRow { display: flex; gap: 8px; align-items: center; }
-  #swatch, #tiles canvas { image-rendering: pixelated; background: repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 8px 8px; }
+  #clipRow[hidden] { display: none; }
+  #clipCanvas { display: block; margin-top: 4px; border: 1px solid #889; max-width: 100%; }
+  #swatch, #tiles canvas, #clipCanvas { image-rendering: pixelated; background: repeating-conic-gradient(#555 0 25%, #333 0 50%) 0 0 / 8px 8px; }
   #swatch { width: 64px; height: 64px; border: 1px solid #889; flex: none; }
 
   /* right: the tile pane and the atlas picker */
@@ -112,6 +114,8 @@
     <button data-tool="brush" title="paint tiles; drag for a stretch (B)">Brush</button>
     <button data-tool="fill" title="paint a whole wall; Shift: only its unpainted tiles (F)">Fill</button>
     <button data-tool="erase" title="give tiles back to the generator (X)">Eraser</button>
+    <button data-tool="select" title="drag a rectangle of tiles on any wall to copy it (S)">Select</button>
+    <button data-tool="paste" title="place the copied tiles on new faces, previewed under the pointer (Ctrl+V); Shift+click: only unpainted tiles; M mirrors; Esc stops">Paste</button>
   </div>
   <div class="row" id="brushRow">
     <canvas id="swatch" width="64" height="64"></canvas>
@@ -124,6 +128,10 @@
       </div>
       <label><input type="checkbox" id="painted" checked> Outline painted tiles (G)</label>
     </div>
+  </div>
+  <div class="row" id="clipRow" hidden>
+    <div>Copied: <span id="clipLabel"></span> <button id="clipMirror" title="mirror the copy left to right (M while pasting)">Mirror</button></div>
+    <canvas id="clipCanvas" width="8" height="8"></canvas>
   </div>
   <div id="status"></div>
   <div id="stats"></div>
