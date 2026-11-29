@@ -21,7 +21,7 @@ install: dll
 	cp build/dinput8.dll "$(GAME)/"
 	rm -rf "$(GAME)/tor-free-camera-edits"
 	mkdir -p "$(GAME)/tor-free-camera-edits"
-	if [ -d mod/edits ]; then cp mod/edits/*.txt "$(GAME)/tor-free-camera-edits/" 2>/dev/null || true; fi
+	python3 tools/editor/meshes.py export "$(GAME)/tor-free-camera-edits"  # each with a mesh line per mesh of its map (same-maps.txt)
 	@echo "installed: dinput8.dll and $$(ls "$(GAME)/tor-free-camera-edits" | wc -l) painted meshes"
 
 uninstall:

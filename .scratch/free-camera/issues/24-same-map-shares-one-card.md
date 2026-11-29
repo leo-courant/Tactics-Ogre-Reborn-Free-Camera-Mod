@@ -47,7 +47,11 @@ The user asked not to paint the same map twice: "if I decide to paint a certain 
   - Every pair at 0.90 or more was one map, and these at 0.84 to 0.87 were too: `bg000_01`/`bg000_55`, `bg021_03`/`bg021_04` (day/night), `bg021_05`/`bg021_06` (night/day).
   - The flat `_99` cutscene strips at 0.80 to 0.90 are different stages and are left out.
 - **The file:** one `mesh` line per mesh. `hs_parse_edits` now takes the loaded mesh's key and says whether any line names it; the hook and `tools/hstest` use that.
-- **Old files:** they keep working on the mesh they name. The editor marks such a map unsaved and says why; saving adds the other mesh lines and changes nothing else. `meshes.py check` lists them. On 2026-11-29 that was `bg000_01`, `bg000_05`, `bg016_99` and `bg021_03`. Nothing rewrote them.
+- **Old files, and maps painted apart (revised 2026-11-29).** The first build asked the user to re-save each older file so it would gain the other mesh lines. The user refused: "imagine when it will be 60 instead of 6". Now nothing is re-saved and `mod/edits/` is never rewritten for the list.
+  - A file belongs to the map of its first mesh line, and `same-maps.txt` says which meshes the map has.
+  - `meshes.py export DIR` writes the game's copies (`make install`, `tools/package.sh`): one per map, with a mesh line per mesh of the map. A change to the list reaches every map at the next install.
+  - A map with several files is merged by the export. On 2026-11-29 the user had marked `bg017_99` and `bg019_99` done apart from `bg016_99` and `bg009_99`. The main file wins a tile painted in both, done is kept if any file has it, and holes notes are joined.
+  - The editor shows such a map merged and saves into the main file only. `meshes.py check` notes these maps instead of failing.
 - **Carried over** (painted file on its other meshes, through `hstest`): `bg000_05` 596/596 on `bg000_52_c0`, 577/596 on `bg000_52_c1`; `bg000_01` 278/289 on `bg000_55`; `bg021_03` 167/242 on `bg021_04`. A tile that a mesh doesn't have is skipped there. One whose source tile is missing keeps the generator's texture.
 
 ## Acceptance

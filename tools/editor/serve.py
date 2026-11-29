@@ -99,22 +99,35 @@ class Maps:
         for line in meshes.problems(self.keys, self.groups, meshes.edit_files(EDITS), same):
             print('warning:', line, flush=True)
 
+    def text(self, fs):
+        """The map's edits as one text: its file, or its files merged, main first (meshes.merged)."""
+        texts = [open(os.path.join(EDITS, f), encoding='utf-8').read() for f in fs]
+        return meshes.merged(texts, self.family) if len(texts) > 1 else texts[0] if texts else ''
+
     def list(self):
         files = meshes.edit_files(EDITS)
         by_key = meshes.files_by_key(files)
-        out = []
+        out, seen = [], {}
         for name, k in sorted(self.keys.items()):
             fam = self.family[k['key']]
             fs = meshes.family_files(self.family, by_key, k['key'])
-            e = files[fs[0]] if fs else {'edits': 0, 'done': False, 'holes': None}
+            if len(fs) > 1:  # several files: count what the merged map holds
+                if fam[0] not in seen:
+                    _, n, done, holes, _ = meshes.read_edits(self.text(fs))
+                    seen[fam[0]] = {'edits': n, 'done': done, 'holes': holes}
+                e = seen[fam[0]]
+            else:
+                e = files[fs[0]] if fs else {'edits': 0, 'done': False, 'holes': None}
             out.append({'name': name, 'key': k['key'], 'variants': self.groups[k['key']], 'map': fam[0],
                         'meshes': len(fam), 'file': fs[0] if fs else None,
                         'edits': e['edits'], 'done': e['done'], 'holes': e['holes']})
         return out
 
     def edits(self, name):
-        """The map's edits file (found by its mesh lines), and why it can't be saved, if so.
-        A map with several meshes has one file for all of them (same-maps.txt)."""
+        """The map's edits file (found by its first mesh line), and why it can't be saved, if so.
+        A map with several meshes has one file for all of them (same-maps.txt). A map with
+        several files (painted apart before the list joined them) shows them merged and saves
+        into the main one; the others are never changed or removed (others)."""
         key = self.keys[name]['key']
         fam = self.family[key]
         fs = meshes.family_files(self.family, meshes.files_by_key(meshes.edit_files(EDITS)), key)
@@ -123,17 +136,11 @@ class Maps:
             if k in self.clashes:
                 refuse = (f'mesh key {k} is shared by different meshes ({" ".join(self.clashes[k])}): '
                           'the mod could not tell them apart, so painting is off (tools/editor/meshes.py)')
-        if not refuse and len(fs) > 1:
-            refuse = (f'this map has {len(fs)} edits files in mod/edits ({" ".join(fs)}); '
-                      'the mod would take whichever it finds first. Merge them into one, then reload')
         file = fs[0] if fs else self.groups[fam[0]][0] + '.txt'
-        p = os.path.join(EDITS, file)
-        text = open(p, encoding='utf-8').read() if fs else ''
-        named = meshes.read_edits(text)[0]
-        return {'file': file, 'exists': bool(fs), 'text': text, 'key': key, 'variants': self.groups[key],
+        return {'file': file, 'exists': bool(fs), 'text': self.text(fs), 'others': fs[1:], 'key': key,
+                'variants': self.groups[key],
                 'meshes': [{'key': k, 'vertices': int(k.split()[0]), 'sum': k.split()[1], 'variants': self.groups[k]}
-                           for k in fam],
-                'unshared': [self.groups[k][0] for k in fam if fs and k not in named], 'refuse': refuse}
+                           for k in fam], 'refuse': refuse}
 
     def save_edits(self, name, text):
         e = self.edits(name)

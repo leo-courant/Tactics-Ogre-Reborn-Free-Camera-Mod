@@ -26,11 +26,8 @@ crlf "$STAGE/README.tmp" "$STAGE/README.txt"
 rm "$STAGE/README.tmp"
 crlf LICENSE "$STAGE/LICENSE.txt"
 EDITS=tor-free-camera-edits
-mkdir "$STAGE/$EDITS"
-for f in mod/edits/*.txt; do
-    [ -e "$f" ] || continue
-    crlf "$f" "$STAGE/$EDITS/$(basename "$f")"
-done
+# as the game reads them: a mesh line per mesh of the map (tools/editor/same-maps.txt)
+python3 tools/editor/meshes.py export "$STAGE/$EDITS" --crlf ${MESHES_ARGS:-}
 
 # Nothing shipped may name the build machine's paths or user.
 USER_NAME=$(id -un)

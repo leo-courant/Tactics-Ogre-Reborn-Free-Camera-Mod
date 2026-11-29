@@ -10,10 +10,16 @@ texture: each variant then shows its own version of the painted tiles.
 The same map can also come as several meshes (ticket 24): two files whose floats
 differ in the last bits, or a battlefield whose later version changes a few cells
 (bg000_05 and bg000_52, or a map's day and night when those differ). Those share
-one edits file too, which names each of their meshes on its own mesh line. Which
-meshes are one map is listed by hand in same-maps.txt, beside this script; `similar`
-suggests the list by matching the meshes' triangles. On a mesh with a few cells
-changed, a painted tile that the mesh doesn't have is skipped (counted as missed).
+one edits file too. Which meshes are one map is listed by hand in same-maps.txt,
+beside this script; `similar` suggests the list by matching the meshes' triangles.
+A file belongs to the map of its first mesh line. The files in mod/edits are never
+rewritten or removed for the list: `export` writes the copies the game reads (make
+install, tools/package.sh), one per map with one mesh line per mesh of the map, so a
+change to the list reaches every file at the next install. A map with several files
+(painted apart before the list joined them) gets them merged: the main file (of the
+first mesh the list names that has one) wins a tile painted in both, the done mark
+is kept if any has it, and the holes notes are joined. On a mesh with a few cells changed, a
+painted tile that the mesh doesn't have is skipped (counted as missed).
 
 The key is only safe if no two meshes with different geometry share it. The survey
 checks that by hashing every position and normal of each file (the geometry); two
@@ -23,13 +29,18 @@ be widened in hs_mesh_sum, the hook and the editor together.
   meshes.py groups   one line per mesh shared by more than one file
   meshes.py similar  pairs of meshes of the same size that share most of their triangles
                      (rounded to 0.01), best first: what same-maps.txt is made from
-  meshes.py check    exit 1 if a key clashes, an edits file is malformed, names no
-                     known mesh, or two edits files name one mesh or one map (the mod
-                     would take whichever it finds first), or same-maps.txt is wrong. Each file that names a known mesh is
-                     also applied by the generator itself (tools/hstest, the mod's own
-                     parser and code) to the first map file of that mesh; painted tiles
-                     that find no new face are reported, but don't fail the check.
-                     tools/package.sh runs it before a release.
+  meshes.py check    exit 1 if a key clashes, an edits file is malformed or names no
+                     known mesh, or same-maps.txt is wrong. Maps with several files are
+                     noted: they are merged.
+                     Each file is also applied, as `export` writes it, by the generator
+                     itself (tools/hstest, the mod's own parser and code) to the first
+                     map file of each mesh of its map; painted tiles that find no new
+                     face are reported, but don't fail the check. make install and
+                     tools/package.sh run it first.
+  meshes.py export DIR [--crlf]
+                     write one edits file per map into DIR (never mod/edits) as the game
+                     reads it: one mesh line per mesh of the map (same-maps.txt), and the
+                     map's files merged.
 
 Options: --bg DIR (the game's Data/bg), --edits DIR (default mod/edits), --same FILE
 (default same-maps.txt).
@@ -236,34 +247,36 @@ def read_edits(text):
 
 
 def edit_files(edits_dir=EDITS):
-    """{file name: {'keys', 'edits', 'done', 'holes', 'bad'}} for every edits file."""
+    """{file name: {'keys', 'key', 'edits', 'done', 'holes', 'bad'}} for every edits file. key is
+    its first mesh line's, which says whose map the file is."""
     out = {}
     if os.path.isdir(edits_dir):
         for f in sorted(os.listdir(edits_dir)):
             if f.endswith('.txt'):
                 ks, n, done, holes, bad = read_edits(open(os.path.join(edits_dir, f), encoding='utf-8').read())
-                out[f] = {'keys': ks, 'edits': n, 'done': done, 'holes': holes, 'bad': bad}
+                out[f] = {'keys': ks, 'key': ks[0] if ks else None, 'edits': n, 'done': done, 'holes': holes,
+                          'bad': bad}
     return out
 
 
 def files_by_key(files):
-    """{key: [file names]}: a file is under each key it names (one with no mesh line is under None)"""
+    """{key: [file names]}, by the file's first mesh line (one with none is under None). Its other
+    mesh lines don't count: same-maps.txt says which meshes it serves."""
     out = {}
     for f, e in files.items():
-        for k in dict.fromkeys(e['keys'] or [None]):
-            out.setdefault(k, []).append(f)
+        out.setdefault(e['key'], []).append(f)
     return out
 
 
 def family_files(fam, by_key, key):
-    """The edits files of the map with this mesh: any that names one of its meshes."""
-    return sorted({f for k in fam[key] for f in by_key.get(k, [])})
+    """The edits files of the map with this mesh: any whose first mesh line names one of its meshes.
+    The main one first: of the first mesh same-maps.txt names that has a file."""
+    return [f for k in fam[key] for f in sorted(by_key.get(k, []))]
 
 
 def problems(keys, groups, files, same=()):
     """Everything `check` refuses, one line each."""
     out = same_problems(keys, same)
-    fam, by_key = families(keys, same), files_by_key(files)
     for k, names in clashes(keys, groups).items():
         out.append(f'key {k} is shared by different meshes: {" ".join(names)}')
     for f, e in files.items():
@@ -274,44 +287,104 @@ def problems(keys, groups, files, same=()):
         for k in e['keys']:
             if k not in groups:
                 out.append(f'{f} names mesh {k}, which no map file has')
-    for k, fs in by_key.items():
-        if k and len(fs) > 1:
-            out.append(f'mesh {k} has {len(fs)} edits files ({" ".join(fs)}): the mod takes whichever it finds first')
-    told = set()
-    for k in fam:
-        fs = family_files(fam, by_key, k)
-        if len(fam[k]) > 1 and len(fs) > 1 and tuple(fs) not in told:
-            told.add(tuple(fs))
-            out.append(f'{" ".join(fs)} are edits files of one map ({" ".join(groups[j][0] for j in fam[k])}, '
-                       'same-maps.txt): merge them into one')
     return out
 
 
-def unshared(keys, groups, files, same):
-    """Notes on edits files that don't name every mesh of their map yet: the mod applies them to
-    the meshes they name only. The editor adds the rest when the file is next saved."""
-    fam, out = families(keys, same), []
+def merges(keys, same, files):
+    """Notes on maps with several edits files, which export merges."""
+    return [f'{" ".join(fs[1:])} merged into {main} (one map): {main} wins a tile both paint'
+            for main, fs in by_map(keys, same, files) if len(fs) > 1]
+
+
+def merged(texts, fam):
+    """The game's file for one map from its edits files' texts, main file first: one mesh line per
+    mesh of the map where the main file's first was, its other lines as they are, and the other
+    files' tiles that the main file doesn't paint. In a file a later line for a tile wins (as in
+    hs_parse_edits); across files the earlier file wins. done if any file has it; holes notes joined."""
+    keys = read_edits(texts[0])[0]
+    mesh = ['mesh %d %s' % (int(k.split()[0]), k.split()[1]) for k in fam.get(keys[0], [keys[0]])] if keys else []
+    tile = lambda t: ' '.join(t.split()[:4])  # noqa: E731 (direction, plane, cell, step)
+    out, put, done, holes = [], False, False, []
+    for line in texts[0].split('\n'):
+        t = ' '.join(line.split('#')[0].split())
+        if t.startswith('mesh '):
+            if not put:
+                out += mesh
+                put = True
+            continue
+        if t == 'done':
+            done = True
+        elif t == 'holes' or t.startswith('holes '):
+            holes.append(t[6:])
+            continue
+        out.append(line)
+    seen = {tile(t) for t in (' '.join(x.split('#')[0].split()) for x in texts[0].split('\n')) if EDIT_RE.match(t)}
+    more = {}
+    for text in texts[1:]:
+        before = dict(more)
+        for line in text.split('\n'):
+            t = ' '.join(line.split('#')[0].split())
+            if t == 'done':
+                done = True
+            elif t == 'holes' or t.startswith('holes '):
+                holes.append(t[6:])
+            elif EDIT_RE.match(t) and tile(t) not in seen and tile(t) not in before:
+                more[tile(t)] = t
+    while out and not out[-1].strip():
+        out.pop()
+    marks = (['done'] if done and 'done' not in (' '.join(x.split()) for x in out) else []) + \
+        (['holes' + (' ' + '; '.join(h for h in holes if h) if any(holes) else '')] if holes else [])
+    at = max((i + 1 for i, x in enumerate(out) if x.startswith('mesh ')), default=len(out))
+    out[at:at] = marks
+    return '\n'.join(out + list(more.values())) + '\n'
+
+
+def by_map(keys, same, files):
+    """[(main file, [its map's files, main first])] for every map with edits files."""
+    fam, by_key = families(keys, same), files_by_key(files)
+    out, seen = [], set()
     for f, e in files.items():
-        missing = sorted({j for k in e['keys'] if k in fam for j in fam[k]} - set(e['keys']))
-        if missing:
-            out.append(f'{f} is not yet shared with {" ".join(groups[j][0] for j in missing)} (the same map): '
-                       'open it in the editor and save')
+        if f in seen:
+            continue
+        fs = family_files(fam, by_key, e['key']) if e['key'] in fam else [f]
+        seen.update(fs)
+        out.append((fs[0], fs))
     return out
 
 
-def applied(bg, keys, groups, files, edits_dir):
-    """Runs each edits file through the generator (tools/hstest) on its mesh: (problems, notes)."""
+def export(keys, same, edits_dir, dst, crlf=False):
+    """Writes one edits file per map into dst as the game reads it (merged). Returns how many."""
+    d = os.path.realpath(dst)
+    if any(d == os.path.realpath(e) or d.startswith(os.path.realpath(e) + os.sep) for e in (edits_dir, EDITS)):
+        raise SystemExit(f'export: {dst} is the edits folder; the painted files are never rewritten')
+    fam = families(keys, same)
+    os.makedirs(dst, exist_ok=True)
+    maps = by_map(keys, same, edit_files(edits_dir))
+    for main, fs in maps:
+        text = merged([open(os.path.join(edits_dir, f), encoding='utf-8').read() for f in fs], fam)
+        with open(os.path.join(dst, main), 'w', encoding='utf-8', newline='\r\n' if crlf else '\n') as out:
+            out.write(text.replace('\r\n', '\n'))
+    return len(maps)
+
+
+def applied(bg, keys, groups, files, edits_dir, same=()):
+    """Runs each edits file, as exported for the game, through the generator (tools/hstest) on
+    each mesh of its map: (problems, notes)."""
     sys.path.insert(0, HERE)
     from serve import HSTEST, build_hstest, zig_path  # noqa: E402 (the editor builds hstest the same way)
     build_hstest(zig_path())
+    fam = families(keys, same)
     bad, notes = [], []
-    for f, e in files.items():
-        if e['bad']:
-            continue  # already reported
-        for k in e['keys']:
-            if k in groups:  # else already reported
-                r = _apply(bg, groups[k][0], os.path.join(edits_dir, f), HSTEST)
-                (bad if r[0] else notes).append(f'{f}: ' + r[1])
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        for main, fs in by_map(keys, same, files):
+            if any(files[f]['bad'] or files[f]['key'] not in groups for f in fs):
+                continue  # already reported
+            p = os.path.join(tmp, main)
+            with open(p, 'w', encoding='utf-8') as out:
+                out.write(merged([open(os.path.join(edits_dir, f), encoding='utf-8').read() for f in fs], fam))
+            for k in fam[files[main]['key']]:
+                r = _apply(bg, groups[k][0], p, HSTEST)
+                (bad if r[0] else notes).append(f'{main}: ' + r[1])
     return bad, notes
 
 
@@ -332,7 +405,9 @@ def _apply(bg, name, edits_p, hstest):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('what', choices=['groups', 'similar', 'check', 'holes'])
+    ap.add_argument('what', choices=['groups', 'similar', 'check', 'holes', 'export'])
+    ap.add_argument('dir', nargs='?', help='export: the folder to write into')
+    ap.add_argument('--crlf', action='store_true', help='export: Windows line endings')
     ap.add_argument('--bg', default=DEFAULT_BG)
     ap.add_argument('--edits', default=EDITS)
     ap.add_argument('--same', default=SAME)
@@ -351,6 +426,11 @@ def main():
             mark = ' (in same-maps.txt)' if x in listed and y in listed else ''
             print(f'{share:.4f} {x} {y}{mark}')
         return 0
+    if a.what == 'export':
+        if not a.dir:
+            ap.error('export needs a folder')
+        print(f'exported {export(keys, same, a.edits, a.dir, a.crlf)} maps\' edits files to {a.dir}')
+        return 0
     files = edit_files(a.edits)
     if a.what == 'holes':
         flagged = {f: e for f, e in files.items() if e['holes'] is not None}
@@ -360,9 +440,9 @@ def main():
         print(f'{len(flagged)} meshes marked as having holes or missing pieces')
         return 0
     bad = problems(keys, groups, files, same)
-    more, notes = applied(a.bg, keys, groups, files, a.edits)
+    more, notes = applied(a.bg, keys, groups, files, a.edits, same)
     bad += more
-    notes += unshared(keys, groups, files, same)
+    notes += merges(keys, same, files)
     shared = sum(1 for n in groups.values() if len(n) > 1)
     print(f'{len(keys)} map files, {len(groups)} meshes ({shared} shared by variants), '
           f'{len(clashes(keys, groups))} key clashes, {len(same)} maps with several meshes; {len(files)} edits files, '

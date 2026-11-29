@@ -470,11 +470,11 @@ async function load(name, keepView) {
     editsBroken = saved.refuse || (r.bad ? `${where} line ${r.bad} isn't an edit: painting is off until it's fixed` : '');
     ui.done.disabled = ui.holes.disabled = ui.holesNote.disabled = !!editsBroken;
     const others = sharedWith(name, saved);
-    const unshared = !editsBroken && saved.unshared.length;
-    status(editsBroken || (saved.exists ? `${edits.size} painted tiles${marksNote()} loaded from ${where}${sharedNote(others)}` +
-      (unshared ? `. Save (Ctrl+S) to give them to ${saved.unshared.join(', ')} in the game too: the file doesn't name ${unshared > 1 ? 'their meshes' : 'its mesh'} yet.` : '')
+    const merged = saved.others.length ? `, merged with ${saved.others.map((f) => 'mod/edits/' + f).join(', ')}, ` +
+      `painted before these maps were joined. Saving writes the map to ${where}; the other ${saved.others.length > 1 ? 'files stay' : 'file stays'} as ${saved.others.length > 1 ? 'they are' : 'it is'}, ` +
+      `so a tile erased here that ${saved.others.length > 1 ? 'they paint' : 'it paints'} comes back` : '';
+    status(editsBroken || (saved.exists ? `${edits.size} painted tiles${marksNote()} loaded from ${where}${merged}${sharedNote(others)}`
       : 'No painted tiles yet.'));
-    if (unshared) setDirty(true);
     ui.mapname.textContent = `${info.mapname}  ${info.width}×${info.depth}`;
     ui.shared.textContent = [
       others.mesh.length ? `Same mesh as ${others.mesh.join(', ')}.` : '',
@@ -531,7 +531,7 @@ async function save() {
   try {
     const file = await fetchOk(`/api/map/${info.name}/edits`, 'text', { method: 'PUT', body: editsText() });
     const kept = edits.size || done || holes !== null;
-    editsFile = { ...editsFile, file, exists: !!kept, unshared: [] };
+    editsFile = { ...editsFile, file, exists: !!kept };
     const map = maps.find((m) => m.name === info.name).map;
     for (const m of maps) {
       if (m.map === map) Object.assign(m, { edits: edits.size, done, holes, file: kept ? file : null });

@@ -9,7 +9,7 @@ make editor                  # starts it and opens http://127.0.0.1:8765/ in the
 tools/editor/run.sh          # the same without opening the browser
 ```
 
-To see your painted tiles in the game, `make install` copies the mod and `mod/edits/` into the game folder; `make uninstall` makes the game stock again.
+To see your painted tiles in the game, `make install` copies the mod and your painted tiles into the game folder (`meshes.py export`, below); `make uninstall` makes the game stock again.
 
 - The first run makes a Python venv with Pillow in `analysis/editor/venv`. Pillow decodes the BC7 atlas.
 - The server reads the maps from the game folder (`--bg DIR` to point elsewhere) and listens on this machine only.
@@ -47,10 +47,11 @@ To see your painted tiles in the game, `make install` copies the mod and `mod/ed
 There is one file per mesh in `mod/edits/`. It holds coordinates only: which of the game's own textures each tile shows, never pixels (ADR 0001, 0003). `hs_parse_edits` in `mod/src/hidden_sides.c` reads it.
 
 - **Variants share it.** Many map files are variants with the same mesh and another atlas (night, season) or a few other UVs: 394 files hold 308 meshes. An edit names a tile by where it sits, so every variant shows its own version of the painted tiles.
-- **So does one map's every mesh** (ticket 24). [same-maps.txt](same-maps.txt) lists the maps that come as several meshes, one line each (13 lines: 308 meshes make 288 maps). The file then has one `mesh` line per mesh. Edit the list by hand to join or part meshes; `meshes.py similar` suggests it.
-  - A file made before a map was listed names one mesh only, and the mod applies it to that mesh only. The editor says so when it opens the map and marks it unsaved: saving adds the other `mesh` lines and changes nothing else. `meshes.py check` lists those files.
+- **So does one map's every mesh** (ticket 24). [same-maps.txt](same-maps.txt) lists the maps that come as several meshes, one line each (13 lines: 308 meshes make 288 maps). Edit the list by hand to join or part meshes; `meshes.py similar` suggests it.
+  - A file belongs to the map of its **first** `mesh` line. The list decides which meshes that map has; any other `mesh` lines in the file don't count.
+  - **Your files are never rewritten for the list.** `meshes.py export DIR` writes the copies the game reads, one per map, with one `mesh` line per mesh of the map. `make install` and `tools/package.sh` use it, so a change to the list reaches every map at the next install, with nothing to re-save.
+  - **A map with several files** (painted apart before the list joined them) is merged by the export: the main file wins a tile painted in both, the done mark is kept if any file has it, and holes notes are joined. The main file is that of the first mesh the list names that has one. The editor shows the map merged and saves it into the main file. It never changes or removes the others, so a tile erased in the editor that another file paints comes back; the status line says so.
 - **Found by its `mesh` lines**, not its name, by the editor and the mod alike. A new file is named after the first map file of its map (`bg003_01_c0_t00.txt` serves `bg003_01_c0_t20` too; `bg000_05_c0_t00.txt` serves `bg000_52_c1_t00` too).
-- **Only one per map.** With two, the mod would take whichever it finds first, so the editor refuses to save until they are merged.
 - A file with no painted tiles and no done or holes mark is removed.
 
 ```
@@ -83,9 +84,9 @@ holes roof back open at the -x edge  the user marked holes or missing pieces, wi
 
 `tools/editor/meshes.py` groups the map files by mesh key (`groups`), suggests which meshes are one map (`similar`), and checks everything above (`check`, exit 1 on a problem):
 - no key is shared by two meshes with different geometry (every position and normal compared);
-- every edits file names meshes of map files and is the only one for its mesh and for its map;
+- every edits file names meshes of map files (maps with several files are noted: the export merges them);
 - `same-maps.txt` names known map files, at least two meshes a line, and each mesh on one line only;
-- the generator itself (`tools/hstest`, the mod's own parser) accepts each file and applies it to each mesh it names. Painted tiles that find no new face are listed but don't fail the check, and neither do files that don't name every mesh of their map yet.
+- the generator itself (`tools/hstest`, the mod's own parser) accepts each map's file as exported and applies it to each mesh of the map. Painted tiles that find no new face are listed but don't fail the check.
 
 `meshes.py similar` compares every two meshes of the same size, as their triangles rounded to 0.01 in any vertex order. It lists the pairs that share at least 80% of their triangles (the triangles both have over the triangles either has). Above 0.92 they were all one map; between 0.80 and 0.90 some were and some were only flat strips alike, so the list is checked by eye. The result is cached in `analysis/editor/cache/similar.json`.
 
