@@ -1,0 +1,46 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg014_12_c3_t00
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 12354 d0e3715e
+done
+-x 1 1 18 side +x 16 7 13
+-x 1 1 19 side +x 16 7 13
+-x 1 1 20 side +x 16 7 13
+-x 1 1 21 side +x 16 7 13
+-x 1 1 22 side +x 16 7 13
+-x 1 2 18 side +x 16 7 13
+-x 1 2 19 side +x 16 7 13
+-x 1 2 20 side +x 16 7 13
+-x 1 2 21 side +x 16 7 13
+-x 1 2 22 side +x 18 16 12
+-x 1 18 1 side +x 16 7 13
+-x 1 18 3 side +x 16 7 13
+-x 1 18 4 side +x 16 7 13
+-x 1 18 5 side +x 16 7 13
+-x 1 18 10 side +x 16 7 13
+-x 1 18 11 side +x 16 7 13
+-x 1 18 12 side +x 16 7 13
+-x 1 18 13 side +x 16 7 13
+-x 1 18 14 side +x 16 7 13
+-x 1 18 15 side +x 16 7 13
+-x 1 18 16 side +x 16 7 13
+-x 1 18 19 side +x 16 7 13
+-x 1 18 20 side +x 16 7 13
+-x 1 19 7 side +x 16 7 13
+-x 1 19 8 side +x 16 7 13
+-x 1 19 19 side +x 16 7 13
+-x 2 3 19 side +x 16 7 13
+-x 2 4 16 side +x 16 12 15
+-x 2 4 17 side +x 16 12 16
+-x 2 4 18 side +x 16 12 17
+-x 2 6 18 side +x 16 7 13
+-x 3 8 12 side +x 18 16 12
+-x 3 8 13 side +x 18 16 12
+-x 3 12 12 side +x 18 16 12
+-x 3 12 13 side +x 18 16 12
+-x 5 23 10 side +x 16 12 15
+-x 5 23 11 side +x 16 12 16
+-x 5 23 12 side +x 16 12 17
+-x 5 23 13 side +x 12 24 13
+-z 3 11 13 side +z 7 16 11
+-z 3 11 14 side +z 7 16 11

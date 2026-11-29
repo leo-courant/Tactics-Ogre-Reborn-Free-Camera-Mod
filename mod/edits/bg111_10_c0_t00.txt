@@ -1,0 +1,5 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg111_10_c0_t00
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 13902 d1bea4be
+holes sides have holes in them, at the base

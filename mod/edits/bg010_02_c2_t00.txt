@@ -3,3 +3,25 @@
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 11046 2ace01c3
 done
+-x 0 8 14 side +x 2 11 14
+-x 0 8 15 side +x 2 11 14
+-x 0 8 16 side +x 2 11 14
+-x 0 8 17 side +x 2 11 14
+-x 0 8 18 side +x 2 11 14
+-x 0 8 19 side +x 2 11 14
+-x 0 10 13 side +x 2 11 14
+-x 0 10 14 side +x 2 11 14
+-x 0 10 15 side +x 2 11 14
+-x 0 10 16 side +x 2 11 14
+-x 0 10 17 side +x 2 11 14
+-x 0 10 18 side +x 2 11 14
+-x 0 10 19 side +x 2 11 14
+-z 0 3 9 side +z 15 2 1
+-z 0 3 10 side +z 15 2 1
+-z 0 3 11 side +z 15 2 1
+-z 0 3 12 side +z 15 2 1
+-z 0 3 13 side +z 15 2 1
+-z 0 3 14 side +z 15 2 1
+-z 0 3 15 side +z 15 2 1
+-z 0 3 16 side +z 15 2 1
+-z 0 3 17 side +z 15 2 1

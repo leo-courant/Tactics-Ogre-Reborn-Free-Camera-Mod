@@ -1,0 +1,139 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg000_0B_c2_t00 bg000_0B_c2_t20
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 10695 14874f09
+holes the back of some houses in the center uphill have some holes in their backs
+-x 0 0 10 side +x 13 5 10 m
+-x 0 0 11 side +x 13 5 11 m
+-x 0 0 12 side +x 13 5 12 m
+-x 0 1 7 side +x 27 2 1
+-x 0 1 10 side +x 13 4 10 m
+-x 0 1 11 side +x 13 4 11 m
+-x 0 1 12 side +x 13 4 12 m
+-x 0 2 7 side +x 27 2 1
+-x 0 2 8 side +x 27 2 0
+-x 0 2 10 side +x 13 3 10 m
+-x 0 2 11 side +x 13 3 11 m
+-x 0 2 12 side +x 13 3 12 m
+-x 0 3 7 side +x 27 2 1
+-x 0 3 8 side +x 27 2 0
+-x 0 3 10 side +x 13 2 10 m
+-x 0 3 11 side +x 13 2 11 m
+-x 0 3 12 side +x 13 2 12 m
+-x 0 4 6 side +x 27 2 0
+-x 0 4 7 side +x 27 2 1
+-x 0 4 8 side +x 27 2 0
+-x 0 4 9 side +x 27 2 1
+-x 0 4 10 side +x 13 1 10 m
+-x 0 4 11 side +x 13 1 11 m
+-x 0 4 12 side +x 13 1 12 m
+-x 0 5 6 side +x 27 2 0
+-x 0 5 7 side +x 27 2 1
+-x 0 5 8 side +x 27 2 0
+-x 0 5 9 side +x 27 2 1
+-x 0 5 10 side +x 13 0 10 m
+-x 0 5 11 side +x 13 0 11 m
+-x 0 5 12 side +x 13 0 12 m
+-x 0 6 7 side +x 27 2 1
+-x 0 6 10 side +x 13 5 10 m
+-x 0 6 11 side +x 13 5 11 m
+-x 0 6 12 side +x 13 5 12 m
+-x 0 7 6 side +x 27 2 0
+-x 0 7 7 side +x 27 2 1
+-x 0 7 10 side +x 13 4 10 m
+-x 0 7 11 side +x 13 4 11 m
+-x 0 7 12 side +x 13 4 12 m
+-x 0 8 6 side +x 27 2 0
+-x 0 8 10 side +x 13 3 10 m
+-x 0 8 11 side +x 13 3 11 m
+-x 0 8 12 side +x 13 3 12 m
+-x 0 9 6 side +x 27 2 0
+-x 0 9 10 side +x 13 2 10 m
+-x 0 9 11 side +x 13 2 11 m
+-x 0 9 12 side +x 13 2 12 m
+-x 0 10 0 side +x 27 2 0
+-x 0 10 1 side +x 27 2 1
+-x 0 10 2 side +x 27 2 0
+-x 0 10 3 side +x 27 2 1
+-x 0 10 6 side +x 27 2 0
+-x 0 10 10 side +x 13 5 10 m
+-x 0 10 11 side +x 13 5 11 m
+-x 0 10 12 side +x 13 5 12 m
+-x 0 11 0 side +x 27 2 1
+-x 0 11 1 side +x 27 2 0
+-x 0 11 2 side +x 27 2 1
+-x 0 11 3 side +x 27 2 0
+-x 0 11 4 side +x 27 2 1
+-x 0 11 6 side +x 27 2 1
+-x 0 11 10 side +x 13 4 10 m
+-x 0 11 11 side +x 13 4 11 m
+-x 0 11 12 side +x 13 4 12 m
+-x 0 12 0 side +x 27 2 1
+-x 0 12 1 side +x 27 2 0
+-x 0 12 2 side +x 27 2 1
+-x 0 12 3 side +x 27 2 0
+-x 0 12 4 side +x 27 2 1
+-x 0 12 5 side +x 27 2 0
+-x 0 12 6 side +x 27 2 1
+-x 0 12 7 side +x 27 2 0
+-x 0 12 8 side +x 27 2 1
+-x 0 12 10 side +x 13 3 10 m
+-x 0 12 11 side +x 13 3 11 m
+-x 0 12 12 side +x 13 3 12 m
+-x 0 13 1 side +x 27 2 1
+-x 0 13 2 side +x 27 2 0
+-x 0 13 3 side +x 27 2 1
+-x 0 13 4 side +x 27 2 0
+-x 0 13 5 side +x 27 2 1
+-x 0 13 6 side +x 27 2 0
+-x 0 13 7 side +x 27 2 1
+-x 0 13 8 side +x 27 2 0
+-x 0 13 9 side +x 27 2 1
+-x 0 13 10 side +x 13 2 10 m
+-x 0 13 11 side +x 13 2 11 m
+-x 0 13 12 side +x 13 2 12 m
+-x 0 14 10 side +x 13 1 10 m
+-x 0 14 11 side +x 13 1 11 m
+-x 0 14 12 side +x 13 1 12 m
+-x 0 15 10 side +x 13 0 10 m
+-x 0 15 11 side +x 13 0 11 m
+-x 0 15 12 side +x 13 0 12 m
+-z 0 0 10 side +x 13 5 10
+-z 0 0 11 side +x 13 5 11
+-z 0 0 12 side +x 13 5 12
+-z 0 1 10 side +x 13 0 10
+-z 0 1 11 side +x 13 0 11
+-z 0 1 12 side +x 13 0 12
+-z 0 2 10 side +x 13 1 10
+-z 0 2 11 side +x 13 1 11
+-z 0 2 12 side +x 13 1 12
+-z 0 3 10 side +x 13 2 10
+-z 0 3 11 side +x 13 2 11
+-z 0 3 12 side +x 13 2 12
+-z 0 4 10 side +x 13 3 10
+-z 0 4 11 side +x 13 3 11
+-z 0 4 12 side +x 13 3 12
+-z 0 5 10 side +x 13 4 10
+-z 0 5 11 side +x 13 4 11
+-z 0 5 12 side +x 13 4 12
+-z 0 6 10 side +x 13 5 10
+-z 0 6 11 side +x 13 5 11
+-z 0 6 12 side +x 13 5 12
+-z 0 7 10 side +x 13 0 10
+-z 0 7 11 side +x 13 0 11
+-z 0 7 12 side +x 13 0 12
+-z 0 8 10 side +x 13 1 10
+-z 0 8 11 side +x 13 1 11
+-z 0 8 12 side +x 13 1 12
+-z 0 9 10 side +x 13 2 10
+-z 0 9 11 side +x 13 2 11
+-z 0 9 12 side +x 13 2 12
+-z 0 10 10 side +x 13 3 10
+-z 0 10 11 side +x 13 3 11
+-z 0 10 12 side +x 13 3 12
+-z 0 11 10 side +x 13 4 10
+-z 0 11 11 side +x 13 4 11
+-z 0 11 12 side +x 13 4 12
+-z 0 12 10 side +x 13 5 10
+-z 0 12 11 side +x 13 5 11
+-z 0 12 12 side +x 13 5 12

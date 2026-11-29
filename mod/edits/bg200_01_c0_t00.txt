@@ -1,0 +1,5 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg200_01_c0_t00 bg200_01_c0_t10 bg200_01_c0_t20
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 3066 aff1b658
+holes center piece has a rectangular hole. maybe a geometry issue

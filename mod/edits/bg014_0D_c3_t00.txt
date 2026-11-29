@@ -1,0 +1,5 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg014_0D_c3_t00
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 5418 e2b8204e
+holes map seems split in two, gap in the middle
