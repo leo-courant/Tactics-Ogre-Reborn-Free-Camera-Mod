@@ -1364,7 +1364,14 @@ static float luminance(uint32_t col);
  * a map edge nothing darkens it towards the foot either. So each new wall (one
  * plane) is levelled, height step by height step, to the mean brightness its
  * far side gave it there: the far side's blotches along the wall go, its level
- * and its darkening towards the foot stay. */
+ * and its darkening towards the foot stay.
+ *
+ * Dark tops: dungeon and cave maps paint the tops of their rim walls and towers
+ * black (bg175_06, bg112_01, 36 map files), while those walls' faces are lit.
+ * Lit from such a top, a new wall came out black, and no levelling brings back
+ * a colour of 0. A vertex whose near light is under a quarter of its far light
+ * keeps its far side's light instead, and is left out of its row's levelling.
+ * Where the far side is dark too (a void floor), it stays dark. */
 static void level_light(ctx *c)
 {
     int slots = 1;
@@ -1383,6 +1390,11 @@ static void level_light(ctx *c)
         slot[i] = -1;
         if (c->ocs[i].scale <= 0)
             continue;
+        float far = luminance(blend(c->v, &c->ocs[i], 0)), near = luminance(blend(c->v, &c->ocs[i], 1));
+        if (near * 4 < far) {
+            c->ocs[i].scale = 0; /* a dark top: keep the far side's light */
+            continue;
+        }
         const hs_vertex *v = &c->ov[i];
         int axis = v->nrm[0] != 0 ? 0 : 2;
         long long k = ((long long)lroundf(v->pos[axis] * 64.0f) + (1 << 20)) * 4096 * 2 +
@@ -1393,8 +1405,8 @@ static void level_light(ctx *c)
             at = (at + 1) & (slots - 1);
         key[at] = k;
         slot[i] = at;
-        far_sum[at] += luminance(blend(c->v, &c->ocs[i], 0));
-        near_sum[at] += luminance(blend(c->v, &c->ocs[i], 1));
+        far_sum[at] += far;
+        near_sum[at] += near;
     }
     for (int i = 0; i < c->on; i++) {
         int at = slot[i];

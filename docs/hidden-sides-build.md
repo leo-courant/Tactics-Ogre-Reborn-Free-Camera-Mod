@@ -53,6 +53,7 @@ It reads only the map mesh: a triangle list of 36-byte vertices. It doesn't use 
    - RGB is darkened by how much darker the map's sides are than its tops (the baked light comes from one side): from 0.76 (Golyat's −x faces) to 1.0 (Almorica's −z faces).
    - That alone came out too bright in the game wherever the top is sunlit and the walls aren't (Almorica's castle back), and at map edges nothing darkens it towards the foot. So each new wall (one plane) is then levelled, height step by height step, to the mean brightness its far side gave it there. Blotches along the wall go, while its level and its darkening towards the foot stay.
    - Where there is no top above, it keeps its far side's colours.
+   - **Dark tops (ticket 32).** Dungeon and cave maps paint the tops of their rim walls and towers black, while the walls themselves are lit. Lit from such a top, a new wall came out black (36 files, `bg175_06`'s towers among them), and levelling can't raise a colour of 0. A vertex whose near light is under a quarter of its far light keeps its far side's colours, and is left out of its row's levelling.
    - The blend is redone every frame, so the game's colour animation (`BgColorMimeAnime`) carries over; the levelling factor is fixed at build.
 10. **Winding.** New triangles are wound like the map's own side faces, with their normal pointing −a. Back-face culling therefore hides them from the stock camera, and Yaw 0 draws exactly what the stock game draws.
 
