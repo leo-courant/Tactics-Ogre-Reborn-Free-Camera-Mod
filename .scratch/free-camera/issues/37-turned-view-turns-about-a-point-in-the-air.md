@@ -6,7 +6,7 @@ Found in ticket 22 (2026-11-29).
 
 **Blocked by:** 22
 
-**Status:** in progress (built 2026-12-05, committed 2026-12-06; left: the checks under "To test in the game")
+**Status:** in progress (built 2026-12-05, committed 2026-12-06; left: the checks under "To test in the game", which wait for the Steam client to be running)
 
 ## What happens
 
@@ -59,3 +59,10 @@ Turn about the map's height under the middle of the screen, kept while the left 
 - At rest on Denam, turning keeps him in the middle of the screen.
 - A turn after a pan stays on the map.
 - The log's `ground:` line shows the height taken at the Battle's start.
+
+## Left to do
+
+- All four checks above. None has run yet.
+- 2026-12-06: a test session was tried and never started. `tor.sh start` stopped at "Steam client is not running", before making the pad or the mute sink. The agent didn't start Steam itself: that opens the user's Steam client on their desktop and signs them in, which the testing rules (docs/testing.md) don't cover. The GPU was fine (`nvidia-smi` saw it).
+- State left: `build/dinput8.dll` is the current build of 4ec1e7e (0.1.0). The game folder is stock (the DLL was copied in, then removed). Saves untouched.
+- To pick up: with Steam running, copy `build/dinput8.dll` into the game folder and follow docs/testing.md to Denam's turn at Almorica. On the load list, check that 001 is highlighted before confirming: a stray `GAME-00000002.SAV` is in the save folder.
