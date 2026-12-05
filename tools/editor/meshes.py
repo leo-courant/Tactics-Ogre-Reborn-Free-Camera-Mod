@@ -42,8 +42,12 @@ be widened in hs_mesh_sum, the hook and the editor together.
                      reads it: one mesh line per mesh of the map (same-maps.txt), and the
                      map's files merged.
 
+Not every map file is a Battle's map (ticket 23): not-battles.txt, beside this script, lists
+by hand the cutscene stages, small rooms and test maps, each with why. The editor's map list
+hides them unless "show all" is on; the mod and the export don't look at it.
+
 Options: --bg DIR (the game's Data/bg), --edits DIR (default mod/edits), --same FILE
-(default same-maps.txt).
+(default same-maps.txt), --not-battles FILE (default not-battles.txt).
 The survey decodes every map once and caches the keys in analysis/editor/cache/keys.json.
 """
 import argparse
@@ -65,6 +69,7 @@ from bgmap import BgMap  # noqa: E402
 CACHE = os.path.join(ROOT, 'analysis', 'editor', 'cache')
 EDITS = os.path.join(ROOT, 'mod', 'edits')
 SAME = os.path.join(HERE, 'same-maps.txt')
+NOT_BATTLES = os.path.join(HERE, 'not-battles.txt')
 SIMILAR = 0.8  # `similar` lists pairs sharing at least this share of their triangles
 DEFAULT_BG = os.path.expanduser('~/.local/share/Steam/steamapps/common/Tactics Ogre Reborn/Data/bg')
 MAP_RE = re.compile(r'^bg\d{3}_[0-9A-F]{2}_.*\.dat$')  # battle maps (not bg_common.dat)
@@ -151,6 +156,23 @@ def families(keys, same):
         for k in ks:
             fam[k] = ks
     return fam
+
+
+def not_battles(path=NOT_BATTLES):
+    """{map name: why}, from not-battles.txt: the maps that are not a Battle's (ticket 23)."""
+    out = {}
+    if os.path.exists(path):
+        for line in open(path, encoding='utf-8'):
+            names, _, why = line.partition('#')
+            for n in names.split():
+                out[n] = why.strip()
+    return out
+
+
+def hidden_maps(keys, fam, nb):
+    """{the map's first mesh key: why} for every map that not-battles.txt names a file of.
+    A name hides the whole map: its variants and its other meshes (same-maps.txt)."""
+    return {fam[keys[n]['key']][0]: why for n, why in nb.items() if n in keys}
 
 
 def same_problems(keys, same):
@@ -274,9 +296,10 @@ def family_files(fam, by_key, key):
     return [f for k in fam[key] for f in sorted(by_key.get(k, []))]
 
 
-def problems(keys, groups, files, same=()):
+def problems(keys, groups, files, same=(), nb=None):
     """Everything `check` refuses, one line each."""
     out = same_problems(keys, same)
+    out += [f'not-battles.txt: no map file {n}' for n in (nb or {}) if n not in keys]
     for k, names in clashes(keys, groups).items():
         out.append(f'key {k} is shared by different meshes: {" ".join(names)}')
     for f, e in files.items():
@@ -411,6 +434,7 @@ def main():
     ap.add_argument('--bg', default=DEFAULT_BG)
     ap.add_argument('--edits', default=EDITS)
     ap.add_argument('--same', default=SAME)
+    ap.add_argument('--not-battles', default=NOT_BATTLES)
     a = ap.parse_args()
     keys = survey(a.bg)
     groups = groups_of(keys)
@@ -439,13 +463,15 @@ def main():
             print(f, '|', ' '.join(names), '|', e['holes'] or '(no note)')
         print(f'{len(flagged)} meshes marked as having holes or missing pieces')
         return 0
-    bad = problems(keys, groups, files, same)
+    nb = not_battles(a.not_battles)
+    bad = problems(keys, groups, files, same, nb)
     more, notes = applied(a.bg, keys, groups, files, a.edits, same)
     bad += more
     notes += merges(keys, same, files)
     shared = sum(1 for n in groups.values() if len(n) > 1)
     print(f'{len(keys)} map files, {len(groups)} meshes ({shared} shared by variants), '
-          f'{len(clashes(keys, groups))} key clashes, {len(same)} maps with several meshes; {len(files)} edits files, '
+          f'{len(clashes(keys, groups))} key clashes, {len(same)} maps with several meshes, '
+          f'{len(hidden_maps(keys, families(keys, same), nb))} not battles; {len(files)} edits files, '
           f'{sum(1 for e in files.values() if e["done"])} marked done, '
           f'{sum(1 for e in files.values() if e["holes"] is not None)} marked with holes')
     for line in notes:

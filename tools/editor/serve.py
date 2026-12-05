@@ -21,7 +21,8 @@ Endpoints (NAME is a map file name without .dat, e.g. bg003_01_c0_t00):
   GET  /                          the editor page
   GET  /api/maps                  the map files, their mesh, the files sharing it, the map it is
                                   (its meshes), and what its edits file holds (painted tiles,
-                                  done, holes), as JSON
+                                  done, holes), and why it is no Battle's map (notBattle,
+                                  null for a Battle map: not-battles.txt, ticket 23), as JSON
   GET  /api/map/NAME/thumb.png    a picture of the map in the Default View (tools/hstest/render.c)
   GET  /api/map/NAME/info         header, grid and mesh key, as JSON
   GET  /api/map/NAME/mesh.bin     the map's vertex block (36-byte vertices)
@@ -96,7 +97,9 @@ class Maps:
         self.clashes = meshes.clashes(self.keys, self.groups)
         same = meshes.same_maps()
         self.family = meshes.families(self.keys, same)  # key -> the keys of the same map (ticket 24)
-        for line in meshes.problems(self.keys, self.groups, meshes.edit_files(EDITS), same):
+        nb = meshes.not_battles()
+        self.hidden = meshes.hidden_maps(self.keys, self.family, nb)  # map -> why it is no Battle's (ticket 23)
+        for line in meshes.problems(self.keys, self.groups, meshes.edit_files(EDITS), same, nb):
             print('warning:', line, flush=True)
 
     def text(self, fs):
@@ -120,7 +123,8 @@ class Maps:
                 e = files[fs[0]] if fs else {'edits': 0, 'done': False, 'holes': None}
             out.append({'name': name, 'key': k['key'], 'variants': self.groups[k['key']], 'map': fam[0],
                         'meshes': len(fam), 'file': fs[0] if fs else None,
-                        'edits': e['edits'], 'done': e['done'], 'holes': e['holes']})
+                        'edits': e['edits'], 'done': e['done'], 'holes': e['holes'],
+                        'notBattle': self.hidden.get(fam[0])})
         return out
 
     def edits(self, name):

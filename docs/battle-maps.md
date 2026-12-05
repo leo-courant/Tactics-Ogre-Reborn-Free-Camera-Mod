@@ -15,6 +15,8 @@ A battle map is one mesh: a non-indexed triangle list laid over a grid of cells,
 
 Both were confirmed in the running game: the map pack's name is in memory, and the map's draw call has exactly the file's vertex count (0x146a and 0x2652). Careful: the game also opens other map files around a Battle. On the way into Almorica, `bg009_01_c1_t00.dat` showed up in memory, but it isn't the battlefield.
 
+**The game names every map file** (ticket 23). `Data/system/system_data.dat` (decrypt, then the zip's `pack`) holds each path, `bg/bgNNN_XX_cN_tNN.dat`, followed by a UTF-8 Japanese name, NUL-terminated: the place (`港町ゴリアテ`, port town Golyat, for `bg000_01`; `アルモリカ城城門前`, before Almorica Castle's gate, for `bg003_01`), a room for the event stages (`bg2xx`: castle halls, ruined houses, a church, execution grounds, a shop), or a developer's note. The developers marked their leftovers `(unused)`: every `_99` file (`debugMapNN`), the opening maps `op_bg000_*`, Mt. Wyebri 10 to 16 and 21, and `bg999_02` (`テスト用`, for testing). `Data/WarrenReport/common/btl_image_bgNNN_XX.dat` adds a picture for each of 117 story Battles. No battle table was found that names a Battle's map file; the editor's list of non-battles ([tools/editor/not-battles.txt](../tools/editor/not-battles.txt)) is made from these names.
+
 The file name reads `bg<map>_<variant>_c<?>_t<?>`. The `t` part looks like time or weather (`t00`, `t10`, `t20` share the geometry). The 99 files in `Data/bg/back` are the blurred backdrops. `Data/object` holds the units' sprite sets (`Adult_f`, `Archer_f`, …), not map props.
 
 ## The map file

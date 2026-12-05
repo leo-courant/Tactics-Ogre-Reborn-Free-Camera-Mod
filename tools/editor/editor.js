@@ -16,7 +16,7 @@ const ui = {
   map: $('map'), mode: $('mode'), hs: $('hs'), tint: $('tint'), cull: $('cull'), nearest: $('nearest'), persp: $('persp'),
   painted: $('painted'), stats: $('stats'), pick: $('pick'), mapname: $('mapname'), status: $('status'),
   swatch: $('swatch'), brush: $('brush'), side: $('side'), atlasCanvas: $('atlasCanvas'), save: $('save'),
-  tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'), mapShow: $('mapShow'),
+  tiles: $('tiles'), mapsPane: $('mapsPane'), mapGrid: $('mapGrid'), mapFilter: $('mapFilter'), mapShow: $('mapShow'), mapAll: $('mapAll'),
   done: $('done'), holes: $('holes'), holesNote: $('holesNote'), shared: $('shared'), blockBtn: $('block'),
   clipRow: $('clipRow'), clipCanvas: $('clipCanvas'), clipLabel: $('clipLabel'),
 };
@@ -1116,11 +1116,16 @@ function drawMaps() {
     const order = [...new Set(g.map((m) => m.key))].sort((a, b) => (a === g[0].map ? -1 : b === g[0].map ? 1 : 0));
     return order.flatMap((k) => g.filter((m) => m.key === k));
   });
-  const shown = all.filter((g) => g.some((m) => m.name.toLowerCase().includes(f)) &&
+  // maps that are no Battle's (not-battles.txt, ticket 23) are left out unless "show all" is on
+  const battles = all.filter((g) => g[0].notBattle == null), pool = ui.mapAll.checked ? all : battles;
+  const shown = pool.filter((g) => g.some((m) => m.name.toLowerCase().includes(f)) &&
     (want === 'all' || (want === 'holes' ? g[0].holes != null : (want === 'done') === g[0].done)));
-  const isDone = all.filter((g) => g[0].done).length, painted = all.filter((g) => g[0].edits).length;
-  const withHoles = all.filter((g) => g[0].holes != null).length;
-  $('mapCount').textContent = `${shown.length} shown. ${all.length} maps in ${maps.length} map files: ` +
+  const isDone = pool.filter((g) => g[0].done).length, painted = pool.filter((g) => g[0].edits).length;
+  const withHoles = pool.filter((g) => g[0].holes != null).length;
+  const others = all.length - battles.length;
+  $('mapCount').textContent = `${shown.length} shown. ` + (ui.mapAll.checked
+    ? `${all.length} maps (${others} not battles) in ${maps.length} map files: `
+    : `${battles.length} battle maps (${others} others hidden): `) +
     `${isDone} done, ${painted} with painted tiles, ${withHoles} with holes.`;
   ui.mapGrid.textContent = '';
   for (const g of shown) {
@@ -1166,6 +1171,12 @@ function drawMaps() {
       badge.append(h);
     }
     card.append(badge);
+    if (m.notBattle != null) {
+      const nb = document.createElement('div');
+      nb.className = 'notBattle';
+      nb.textContent = 'not a battle' + (m.notBattle ? ': ' + m.notBattle : '');
+      card.append(nb);
+    }
     card.onclick = () => goMap(first.name);
     ui.mapGrid.append(card);
   }
@@ -1329,7 +1340,7 @@ async function init() {
   const step = (k) => { const i = names.indexOf(info ? info.name : start) + k; if (i >= 0 && i < names.length) goMap(names[i]); };
   $('mapsBtn').onclick = () => showMaps(true);
   $('mapsClose').onclick = () => showMaps(false);
-  ui.mapFilter.oninput = ui.mapShow.onchange = drawMaps;
+  ui.mapFilter.oninput = ui.mapShow.onchange = ui.mapAll.onchange = drawMaps;
   const toggleDone = () => {
     if (!canSave()) { status(editsBroken); ui.done.checked = done; return; }
     done = ui.done.checked;

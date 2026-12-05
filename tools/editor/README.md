@@ -20,6 +20,7 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
 ## Using it
 
 - **Maps… (L)** lists every map with a picture of it in the Default View, how many painted tiles it has saved, whether it is marked done, and its holes mark with the note. Type in the box to filter by file name; the menu beside it shows all, not done, done, or holes / missing pieces.
+  - **Only battle maps are listed** (ticket 23). Maps the game itself marks unused, cutscene stages and event rooms are hidden; **show all** beside the menu brings them back, each card saying why it isn't a battle. The list is [not-battles.txt](not-battles.txt), below.
   - Variants of a map with the same mesh (`_t00`, `_t20`, and sometimes other map numbers) share one card. Its buttons open each variant: they show the same painted tiles in their own colours.
   - So do the meshes of one map ([same-maps.txt](same-maps.txt), ticket 24): a map whose floats differ in the last bits, or a later or night version with a few cells changed (`bg000_05` and `bg000_52`, `bg021_03` and its night `bg021_04`). The card says **Same map**, and a dot parts the meshes among its buttons. You paint the map once: the tiles show on every mesh, and a tile one mesh doesn't have is skipped there (the stats line counts it as missed). Open each mesh to paint what only it has.
 - **Done (D)** marks the map as finished, for every variant and mesh that shares it. It is saved with Ctrl+S like the tiles.
@@ -56,7 +57,7 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
 There is one file per mesh in `mod/edits/`. It holds coordinates only: which of the game's own textures each tile shows, never pixels (ADR 0001, 0003). `hs_parse_edits` in `mod/src/hidden_sides.c` reads it.
 
 - **Variants share it.** Many map files are variants with the same mesh and another atlas (night, season) or a few other UVs: 394 files hold 308 meshes. An edit names a tile by where it sits, so every variant shows its own version of the painted tiles.
-- **So does one map's every mesh** (ticket 24). [same-maps.txt](same-maps.txt) lists the maps that come as several meshes, one line each (13 lines: 308 meshes make 288 maps). Edit the list by hand to join or part meshes; `meshes.py similar` suggests it.
+- **So does one map's every mesh** (ticket 24). [same-maps.txt](same-maps.txt) lists the maps that come as several meshes, one line each (13 lines: 308 meshes make 287 maps). Edit the list by hand to join or part meshes; `meshes.py similar` suggests it.
   - A file belongs to the map of its **first** `mesh` line. The list decides which meshes that map has; any other `mesh` lines in the file don't count.
   - **Your files are never rewritten for the list.** `meshes.py export DIR` writes the copies the game reads, one per map, with one `mesh` line per mesh of the map. `make install` and `tools/package.sh` use it, so a change to the list reaches every map at the next install, with nothing to re-save.
   - **A map with several files** (painted apart before the list joined them) is merged by the export: the main file wins a tile painted in both, the done mark is kept if any file has it, and holes notes are joined. The main file is that of the first mesh the list names that has one. The editor shows the map merged and saves it into the main file. It never changes or removes the others, so a tile erased in the editor that another file paints comes back; the status line says so.
@@ -89,12 +90,26 @@ holes roof back open at the -x edge  the user marked holes or missing pieces, wi
   - An edit whose tile has no new face is counted as missed and skipped.
   - Without edits the generator's output is unchanged byte for byte.
 
+## Which maps are battles
+
+[not-battles.txt](not-battles.txt) names the maps that are no Battle's, one map file a line with why: 44 of the 287 maps. It is made from the game's own name for each map file ([docs/battle-maps.md](../../docs/battle-maps.md#which-file-is-which-map)), quoted on each line:
+- 20 the developers marked unused: every `_99` map (`debugMapNN`), two opening maps and the `bg999_02` test map. Mt. Wyebri 10 to 16 and 21 are marked unused too, but stay listed: the user chose to keep them;
+- 2 cutscene stages named after a story scene (`Demo 04-3`, `Chapter4 01`);
+- the 22 `bg2xx` event rooms: castle halls, ruined houses, docks, a church, two execution grounds, a grassland, Deneb's shop.
+
+A card is listed only if none of its files has a battlefield's name: `bg000_05` stays, as its `op_bg000_05(unused)` mesh is one map with Golyat's west quarter.
+
+- A name hides its whole card: its variants and its map's other meshes (same-maps.txt).
+- Only the editor's list reads it. The mod, `make install` and the export don't: Hidden Sides and painted tiles still apply on every map.
+- No battle table naming a Battle's map file was found (ticket 23 says where it was looked for), so the list is kept by hand from the names; the game's files don't change.
+
 ## For scripts
 
 `tools/editor/meshes.py` groups the map files by mesh key (`groups`), suggests which meshes are one map (`similar`), and checks everything above (`check`, exit 1 on a problem):
 - no key is shared by two meshes with different geometry (every position and normal compared);
 - every edits file names meshes of map files (maps with several files are noted: the export merges them);
 - `same-maps.txt` names known map files, at least two meshes a line, and each mesh on one line only;
+- `not-battles.txt` names known map files;
 - the generator itself (`tools/hstest`, the mod's own parser) accepts each map's file as exported and applies it to each mesh of the map. Painted tiles that find no new face are listed but don't fail the check.
 
 `meshes.py similar` compares every two meshes of the same size, as their triangles rounded to 0.01 in any vertex order. It lists the pairs that share at least 80% of their triangles (the triangles both have over the triangles either has). Above 0.92 they were all one map; between 0.80 and 0.90 some were and some were only flat strips alike, so the list is checked by eye. The result is cached in `analysis/editor/cache/similar.json`.

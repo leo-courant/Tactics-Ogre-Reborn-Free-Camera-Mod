@@ -15,7 +15,7 @@ bg000_08_c0_t00 bg000_54_c0_t00 bg300_54_c0_t20
 bg000_09_c1_t00 bg000_56_c0_t00 bg300_56_c0_t00
 bg000_0C_c2_t00 bg301_0C_c0_t10
 bg000_50_c0_t00 bg300_50_c0_t00 bg300_50_c0_t20
-bg000_51_c0_t00 bg300_51_c0_t00
+bg000_04_c0_t00 bg000_51_c0_t00 bg300_51_c0_t00   # 51 is 04 with 5 columns cut (30x30 to 25x30): 97% of its triangles are 04's
 bg009_99_c0_t00 bg011_99_c0_t00 bg019_99_c0_t00
 bg016_99_c0_t00 bg017_99_c0_t00
 bg213_01_c0_t00 bg213_03_c0_t00

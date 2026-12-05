@@ -1,0 +1,62 @@
+# Maps that are not Battles (ticket 23): the editor's map list hides them unless "show all" is on.
+# The mod is not affected: Hidden Sides still run on every map the game loads.
+#
+# One map file a line, then why. A name hides its whole card: the files with its mesh and
+# the other meshes of its map (same-maps.txt). `meshes.py check` refuses a name that is no
+# map file.
+#
+# Taken from the game's own names: Data/system/system_data.dat names every map file
+# (docs/battle-maps.md). The developers marked the leftovers there "(unused)", "debugMap" or
+# "テスト用" (for testing), and the event rooms have room names. The game's name is quoted.
+# A card is listed only if none of its files has a name of a battlefield.
+
+# Marked unused by the developers. Mt. Wyebri 10 to 16 and 21 (bg018_10..16, bg018_21) are marked
+# "(unused)" too, but stay listed: the user chose to keep them (2026-11-29).
+bg000_07_c0_t00   # "op_bg000_07(unused)": an opening map
+bg000_0E_c0_t00   # "op_bg000_0E(unused)": an opening map
+bg000_99_c0_t00   # "debugMap00(unused)"
+bg001_99_c0_t00   # "debugMap01(unused)"
+bg002_99_c0_t00   # "debugMap02(unused)"
+bg003_99_c0_t00   # "debugMap03(unused)"
+bg004_99_c0_t00   # "debugMap04(unused)"
+bg005_99_c0_t00   # "debugMap05(unused)"
+bg006_99_c0_t00   # "debugMap06(unused)", and bg008_99 "debugMap08(unused)"
+bg007_99_c0_t00   # "debugMap07(unused)"
+bg009_99_c0_t00   # "debugMap09(unused)", and bg010_99, bg011_99, bg019_99 likewise
+bg012_99_c0_t00   # "debugMap12(unused)"
+bg013_99_c0_t00   # "debugMap13(unused)"
+bg014_99_c0_t00   # "debugMap14(unused)"
+bg015_99_c0_t00   # "debugMap15(unused)", and bg018_99 likewise
+bg016_99_c0_t00   # "debugMap16(unused)", and bg017_99 likewise
+bg020_99_c0_t00   # "debugMap20(unused)"
+bg021_99_c0_t00   # "debugMap21(unused)"
+bg022_99_c0_t00   # "dubugMap22(unused)"
+bg999_02_c0_t00   # "テスト用(unused)": for testing, unused
+
+# Cutscene stages, named after a story scene rather than a place
+bg000_09_c1_t00   # "Demo 04-3", with bg300_56 "CC用Demo 04-3" and the opening map bg000_56
+bg009_03_c0_t00   # "Chapter4 01": an 8x7 room
+
+# Event rooms (bg2xx)
+bg200_01_c0_t00   # "アルモリカ城の広間": Almorica Castle's hall
+bg201_01_c0_t00   # "コリタニ城の広間": Coritanis Castle's hall
+bg202_01_c0_t00   # "フィダック城の広間": Phidoch Castle's hall
+bg203_01_c0_t00   # "ブリガンテス城の広間": Brigantys Castle's hall
+bg203_02_c0_t00   # "ブリガンテス城の広間2": Brigantys Castle's hall 2
+bg204_01_c0_t00   # "バーニシア城の広間": Barnicia Castle's hall
+bg205_01_c0_t00   # "ハイム城の広間": Heim Castle's hall
+bg206_01_c0_t00   # "港町ゴリアテの廃家": a ruined house in Golyat
+bg207_01_c0_t00   # "Aブロックタイプの町の廃屋": a ruined town house, type A (and in rain)
+bg208_01_c0_t00   # "Bブロックタイプの町の廃屋": a ruined town house, type B (and in rain)
+bg209_01_c0_t00   # "砦（廃墟）の室内": inside a ruined fort
+bg210_01_c0_t00   # "船着場": the docks (and at dusk)
+bg210_02_c0_t00   # "船着場2": the docks 2
+bg210_03_c0_t00   # "船着場3": the docks 3
+bg211_01_c0_t00   # "教会の礼拝堂": a church's chapel
+bg212_01_c0_t00   # "教会内の通路": a corridor in a church
+bg213_01_c0_t00   # "教会内の白い部屋": the white room in a church (seven versions)
+bg214_01_c0_t00   # "コリタニ城の処刑場": Coritanis Castle's execution ground
+bg215_01_c0_t00   # "フィダック城の処刑場": Phidoch Castle's execution ground
+bg216_01_c0_t00   # "ゼノビア城の広間": Xenobia Castle's hall
+bg217_01_c0_t00   # "草原": a grassland
+bg218_01_c0_t00   # "デネブショップ": Deneb's shop
