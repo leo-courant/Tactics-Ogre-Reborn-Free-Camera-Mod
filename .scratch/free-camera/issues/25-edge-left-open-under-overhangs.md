@@ -6,7 +6,7 @@ Found by the user on 2026-11-28 in the editor, on `bg000_02_c2_t00` (21×12): "a
 
 **Blocked by:** none
 
-**Status:** ready-for-agent (review round 1)
+**Status:** done (2026-12-06), awaiting the user's review
 
 ## Cause
 
@@ -44,3 +44,24 @@ In `mod/src/hidden_sides.c`:
 
 - 2026-12-06, the user, on the preview: "the first screenshot seemed good, but the last 4 ones there's no difference between the before and after."
   - Dispatcher's reading: either the fix does nothing on those four maps, or the preview shows them from an angle or place where the change can't be seen. Find out which, per picture.
+
+- 2026-12-06, review round 1: the fix was working on those maps; the preview hid it. No code changed. New preview: https://claude.ai/artifact/AGm4wWWQkGYuzsPBWCE764
+  - **Per old picture** (share of pixels differing between its before and after halves):
+    - `bg000_0C`: 10.5%. The fix worked. The open slots were drawn dark blue between dark walls.
+    - `bg000_52_c1`: 1.4% by brightness. The fix worked. The slot was dark blue, the wall filling it dark brown, about as bright.
+    - `bg000_04`: 0.1%. Wrong angle: the gap is a slit 0.4 of a cell wide under a chimney, 5 pixels wide from 180°. It shows from 270° (the −x slit) and 90° (the −z slit).
+    - `bg214_01`: 0.4–0.7%. A side effect of a few pixels, not this fault. Dropped from the preview.
+  - **New pictures** (`analysis/ticket25/`, gitignored; `index.html` there is the preview page). 12 cases, each `NAME-before.jpg`, `NAME-after.jpg`, `NAME-changed.jpg`:
+    - `bg000_02_c2_t00-180`, `bg000_02_c2_t00-135-close`, `bg000_0C_c2_t00-225-close`, `bg000_52_c1_t00-135-close`, `bg000_04_c0_t00-270-close`;
+    - `bg000_0A_c2_t00-225-close`, `bg000_0D_c2_t00-225-close`, `bg000_0E_c0_t00-135-close`, `bg000_0F_c1_t00-225-close`, `bg000_10_c0_t00-225-close`, `bg300_51_c0_t00-225-close`, `bg300_53_c0_t20-225-close`.
+    - The sky is drawn bright yellow, so a hole can't be taken for a dark wall. Each view is framed on the gap. `-changed` marks every differing pixel pink: 2.6% of the whole-map view, 8.7–30.2% of the close-ups, 0.2% on `bg000_04` (the slit).
+    - Before is the generator of the commit before the fix (`d60bf90^`), after is today's, so the pink also shows tickets 27, 31 and 33 (small patches at roof edges and house backs).
+  - **Finding: ticket 27's eaves rule closes the same slots by itself.**
+    - With the eaves rule off, this ticket's rule changes 36 of 394 files (the town maps above, and `bg000_99` and `bg206_01` among the rest).
+    - With both in, as committed, turning this ticket's rule off changes 8 files: `bg000_09` (2), `bg000_56`, `bg300_56` (2), `bg000_99`, `bg022_01`, `bg206_01`. At 8 yaws, whole map, 7 of them render pixel for pixel the same; `bg206_01` differs by 78 pixels.
+    - Both rules are kept. Nothing was removed.
+  - **Checks (2026-12-06):**
+    - Default View: at 0° before and after render pixel for pixel the same on `bg000_02`, `bg000_0C`, `bg000_52_c1`, `bg000_04`, `bg214_01`.
+    - See-through pixels counted by `analysis/holes/holes` (8 yaws), before → after: `bg000_02` 1590 → 120, `bg000_0C` 5684 → 210, `bg000_52_c1` 10407 → 572, `bg000_0A` 4435 → 157, `bg000_0D` 9230 → 460, `bg000_0E` 4757 → 497, `bg000_0F` 4452 → 138, `bg000_10` 5877 → 398, `bg300_51` 3094 → 99, `bg300_53_c0_t20` 8911 → 575. These counts include the other tickets' fixes.
+    - Sanitizer build (the flags of `tools/hstest/run.sh`) clean on 7 maps. Golyat's edits: 289 applied, 0 missed. `mod/edits/` not touched.
+  - **Not seen in the game** (the Steam client was not running). Still to look at there: a battle on one of these town maps, turned 180°, the back edge under the houses; and that the new wall's light looks right, which the offline render only guesses.
