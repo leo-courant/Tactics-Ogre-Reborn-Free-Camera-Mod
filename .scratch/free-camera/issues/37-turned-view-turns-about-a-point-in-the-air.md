@@ -6,7 +6,7 @@ Found in ticket 22 (2026-11-29).
 
 **Blocked by:** 22
 
-**Status:** needs-triage
+**Status:** in progress (built 2026-12-05, committed 2026-12-06; left: the checks under "To test in the game")
 
 ## What happens
 
@@ -32,3 +32,30 @@ Turn the view about the point where the stock view ray through the target meets 
 - [ ] Pan up, down, left and right at 90°, 180° and 270°, then Reset Camera: the Default View is over the map
 - [ ] At rest on the cursor nothing changes from today
 - [ ] Nothing changes at Yaw Offset 0
+
+## Decided (user, 2026-12-05)
+
+Turn about the map's height under the middle of the screen, kept while the left stick pans. Rejected: one fixed height per map (at rest on high or low ground the turn would swing about a point a couple of cells off the unit), and keeping the target as the pivot and only making Reset Camera go back to the cursor (turning after a pan would still swing about a point in the air).
+
+## Found first (2026-12-05, traced in the game)
+
+- The game's target isn't tied to the cursor. Cursor steps that stay on screen don't move the camera at all, and LB moves it only far enough to bring the unit on screen: the target after LB was (9.79, 2.52, 9.96), on no cell's line of sight.
+- So there is no ground point to borrow from the game. "Eye from view" (`0x290e20`, 13 callers) is called by the cursor move with eye-like points, not ground points. Trace: `analysis/t37/aim-*.txt`, script `analysis/t37/trace-aim.sh`.
+
+## Built (2026-12-05)
+
+- `mod/src/ground.c`: the pivot is where the stock line of sight through the target meets a height h. h is the map's: the face of the map mesh that line meets nearest the target (`hidden_sides_ray_nearest`).
+  - Taken afresh whenever the target moves with no turn (nothing shows then).
+  - Kept while the left stick pans a turned view.
+  - Eased (0.15 s) while the game moves a turned camera itself: the cursor leaving the screen, the next unit, AI turns.
+  - Left alone while the camera rests, so turning never shifts it.
+  - Only in a Battle (battle camera active), and reset between Battles. Only the battle camera; the action camera turns about its target as before.
+- `yaw.c` turns the battle camera's eye and target about the pivot's vertical axis. With no turn nothing changes (the call still goes through untouched).
+- `keep_view.c`: the pan's correction is now exact. A push moves the pivot across the ground, which the turned view sees at the same slant from every side. Host check (`analysis/t37/ground_test.c`), every degree: error 0, gain 1 in both views, largest push 2 times the game's (at 180°). The damped solve, kept for when there is no map, had a weakest gain of 0.33 and pushes up to 4.3 times.
+
+## To test in the game
+
+- Pan up, down, left and right at 90°, 180° and 270°, then Reset Camera: the Default View is over the map (before: sky after an up-pan at 180°, `analysis/harness/t22-fix2-after-reset.png`).
+- At rest on Denam, turning keeps him in the middle of the screen.
+- A turn after a pan stays on the map.
+- The log's `ground:` line shows the height taken at the Battle's start.

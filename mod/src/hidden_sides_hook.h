@@ -12,3 +12,9 @@ void hidden_sides_install(uint8_t *exe_base, code_range text);
  * Sides) hides point p from a viewer far along the unit direction d: a face
  * turned toward d crosses the ray from p. Returns -1 if no map is loaded. */
 int hidden_sides_ray_blocked(const float p[3], const float d[3]);
+
+/* Ticket 37: where the line through p along the unit direction d meets the
+ * map's own mesh, on a face a viewer looking along d sees: the signed distance
+ * from p of the hit nearest p, either side. Returns 0 if there is none or no
+ * map is loaded. */
+int hidden_sides_ray_nearest(const float p[3], const float d[3], float *t);

@@ -24,11 +24,16 @@
  *
  * In both we replace the push along the stock axes with the push that gives
  * the same shift on the turned screen. The game keeps its target on a plane
- * square to the stock forward, so the push has to lie in that plane, and the
- * turned screen sees the plane foreshortened (edge-on near 110 and 250
- * degrees in the Default View). So we solve for it by damped least squares:
- * exact where the plane faces the view, never more than a few times the
- * game's push where it doesn't, and always a step the right way.
+ * square to the stock forward, so the push has to lie in that plane.
+ *   - Since ticket 37 the battle camera's view turns about the ground point on
+ *     the stock line of sight through the target (ground.c). A push moves that
+ *     point across the ground, which the turned view sees at the same slant
+ *     from every side, so the solve is exact at every angle.
+ *   - Turned about the target (no map yet), the turned screen sees the plane
+ *     foreshortened (edge-on near 110 and 250 degrees in the Default View), so
+ *     we solve by damped least squares: exact where the plane faces the view,
+ *     never more than a few times the game's push where it doesn't, and always
+ *     a step the right way.
  *
  * For the pan we hook the camera update's entry and, for the one call, hand
  * mode 4 the solved shift in place of the game's, putting the game's back
@@ -39,6 +44,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "ground.h"
 #include "hook.h"
 #include "keep_view.h"
 #include "log.h"
@@ -95,8 +101,17 @@ static void turn_vec(float *out, const float *v, float c, float s)
 }
 
 /* The push that moves the target, inside the plane square to f, the way
- * `push` was meant to move it on screen, for a view turned by degrees. */
-static int turned_push(float out[3], const float push[3], const float *forward, const float *up, float degrees)
+ * `push` was meant to move it on screen, for a view turned by degrees.
+ *
+ * Turned about the target (on_ground 0), the view moves with the target, and
+ * the turned screen sees the plane foreshortened: a damped least-squares
+ * solve. Turned about the ground point on the stock line of sight through the
+ * target (on_ground 1, ticket 37), the view moves with that point, which a
+ * push slides along the line of sight onto the ground: a push p moves it by
+ * p - (p.y / f.y) f. The ground is seen at the same slant from every side, so
+ * that solve is exact at every angle. */
+static int turned_push(float out[3], const float push[3], const float *forward, const float *up, float degrees,
+                       int on_ground)
 {
     float f[3], u[3], r[3];
     float n = sqrtf(dot3(forward, forward));
@@ -124,12 +139,29 @@ static int turned_push(float out[3], const float push[3], const float *forward, 
     float rt[3], ut[3];
     turn_vec(rt, r, c, s);
     turn_vec(ut, u, c, s);
-    float a11 = dot3(rt, r), a12 = dot3(rt, u), a21 = dot3(ut, r), a22 = dot3(ut, u);
-    /* x = (A^T A + DAMPING I)^-1 A^T s */
-    float b1 = a11 * sx + a21 * sy, b2 = a12 * sx + a22 * sy;
-    float m11 = a11 * a11 + a21 * a21 + DAMPING, m12 = a11 * a12 + a21 * a22, m22 = a12 * a12 + a22 * a22 + DAMPING;
-    float det = m11 * m22 - m12 * m12; /* >= DAMPING^2 */
-    float x1 = (m22 * b1 - m12 * b2) / det, x2 = (m11 * b2 - m12 * b1) / det;
+    float x1, x2;
+    if (on_ground && f[1] < -0.1f) {
+        float gr[3], gu[3];
+        for (int i = 0; i < 3; i++) {
+            gr[i] = r[i] - r[1] / f[1] * f[i];
+            gu[i] = u[i] - u[1] / f[1] * f[i];
+        }
+        float a11 = dot3(rt, gr), a12 = dot3(rt, gu), a21 = dot3(ut, gr), a22 = dot3(ut, gu);
+        float det = a11 * a22 - a12 * a21; /* sin(tilt) / -f.y: 1 in the Default View, about the same from above */
+        if (fabsf(det) < 1e-3f)
+            return 0;
+        x1 = (a22 * sx - a12 * sy) / det;
+        x2 = (a11 * sy - a21 * sx) / det;
+    } else {
+        float a11 = dot3(rt, r), a12 = dot3(rt, u), a21 = dot3(ut, r), a22 = dot3(ut, u);
+        /* x = (A^T A + DAMPING I)^-1 A^T s */
+        float b1 = a11 * sx + a21 * sy, b2 = a12 * sx + a22 * sy;
+        float m11 = a11 * a11 + a21 * a21 + DAMPING, m12 = a11 * a12 + a21 * a22,
+              m22 = a12 * a12 + a22 * a22 + DAMPING;
+        float det = m11 * m22 - m12 * m12; /* >= DAMPING^2 */
+        x1 = (m22 * b1 - m12 * b2) / det;
+        x2 = (m11 * b2 - m12 * b1) / det;
+    }
     for (int i = 0; i < 3; i++)
         out[i] = r[i] * x1 + u[i] * x2;
     return 1;
@@ -143,7 +175,8 @@ static float *eye_from_point_hook(float *out, const float *point, const float *f
         return eye_from_point(out, point, forward);
     const float *eye = (const float *)(cam + CAM_EYE), *up = (const float *)(cam + CAM_UP);
     float push[3] = {point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]}, fixed[3];
-    if (!turned_push(fixed, push, forward, up, turn))
+    float ground[3];
+    if (!turned_push(fixed, push, forward, up, turn, yaw_ground_pivot(cam, ground)))
         return eye_from_point(out, point, forward);
 
     static int logged;
@@ -166,7 +199,9 @@ static camera_update_fn camera_update;
  * the turned screen by (x, y). */
 static void camera_update_hook(uint8_t *cam, float t)
 {
-    float turn;
+    float turn, ground[3];
+    if (cam[CAM_MODE] == MODE_PAN)
+        ground_note_pan();
     if (cam[CAM_MODE] != MODE_PAN || (turn = yaw_camera_turn(cam)) == 0.0f) {
         camera_update(cam, t);
         return;
@@ -186,7 +221,7 @@ static void camera_update_hook(uint8_t *cam, float t)
         r[i] /= rn;
         push[i] = r[i] * x - up[i] * y;
     }
-    if (!turned_push(fixed, push, d, up, turn)) {
+    if (!turned_push(fixed, push, d, up, turn, yaw_ground_pivot(cam, ground))) {
         camera_update(cam, t);
         return;
     }

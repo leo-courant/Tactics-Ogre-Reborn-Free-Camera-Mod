@@ -20,6 +20,11 @@ float yaw_view_degrees(void);
  * [0, 360): 0 for a camera that isn't turned (ticket 22). */
 float yaw_camera_turn(const uint8_t *cam);
 
+/* Whether View build turns this camera's view about a point on the ground
+ * (ticket 37: the battle camera, once a map is loaded), and that point. Else
+ * it turns about the look-at target. */
+int yaw_ground_pivot(const uint8_t *cam, float out[3]);
+
 /* The frame's view as last built: the unit vector from the look-at target
  * toward the eye, turned as the view was (ticket 21). Returns 0 before the
  * first frame. */

@@ -47,6 +47,7 @@
 #include <windows.h>
 
 #include "facing.h"
+#include "ground.h"
 #include "hook.h"
 #include "log.h"
 #include "placement.h"
@@ -214,21 +215,30 @@ static void turn_vec(float *v, float c, float s)
 }
 
 /* A turned copy of the camera: the eye goes round the vertical axis through
- * the look-at target, and up and forward turn with it. The effective eye and
- * target are the stored ones plus their offsets, as View build adds them. */
-static void turn_camera(uint8_t *cam, float degrees)
+ * the pivot, and up and forward turn with it. The pivot is the look-at target,
+ * or for the battle camera the ground point on the stock line of sight through
+ * it (ground.c, ticket 37), in which case the target turns round it too. The
+ * effective eye and target are the stored ones plus their offsets, as View
+ * build adds them. */
+static void turn_camera(uint8_t *cam, float degrees, const float *ground)
 {
     float a = degrees * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
     float *eye = (float *)(cam + CAM_EYE), *eye_off = (float *)(cam + CAM_EYE_OFFSET);
-    const float *target = (const float *)(cam + CAM_TARGET), *target_off = (const float *)(cam + CAM_TARGET_OFFSET);
-    float pivot[3], rel[3];
+    float *target = (float *)(cam + CAM_TARGET), *target_off = (float *)(cam + CAM_TARGET_OFFSET);
+    float pivot[3], rel[3], trel[3];
     for (int i = 0; i < 3; i++) {
-        pivot[i] = target[i] + target_off[i];
+        pivot[i] = ground ? ground[i] : target[i] + target_off[i];
         rel[i] = eye[i] + eye_off[i] - pivot[i];
+        trel[i] = target[i] + target_off[i] - pivot[i];
     }
     turn_vec(rel, c, s);
     for (int i = 0; i < 3; i++)
         eye[i] = pivot[i] + rel[i] - eye_off[i];
+    if (ground) {
+        turn_vec(trel, c, s);
+        for (int i = 0; i < 3; i++)
+            target[i] = pivot[i] + trel[i] - target_off[i];
+    }
     turn_vec((float *)(cam + CAM_UP), c, s);
     turn_vec((float *)(cam + CAM_FORWARD), c, s);
 }
@@ -361,6 +371,11 @@ float yaw_camera_turn(const uint8_t *cam)
     return turn_for(cam);
 }
 
+int yaw_ground_pivot(const uint8_t *cam, float out[3])
+{
+    return cam == battle_camera && ground_pivot(cam, out);
+}
+
 /* Logs each change of the camera the frame's view comes from. */
 static void note_frame_camera(const uint8_t *cam)
 {
@@ -441,6 +456,10 @@ static void frame_view_started(const uint8_t *cam)
             frame_to_eye_set = 1;
         }
     }
+    if (battle_camera[CAM_ACTIVE]) /* in a Battle: its map is the one loaded */
+        ground_frame(battle_camera, turn_for(battle_camera), dt);
+    else
+        ground_reset();
     facing_update(last_view_turn);
     placement_view_turned(last_view_turn);
 }
@@ -455,7 +474,8 @@ static void *view_build_hook(float *out, const uint8_t *cam)
         return view_build(out, cam);
     _Alignas(16) uint8_t copy[CAMERA_SIZE];
     memcpy(copy, cam, CAMERA_SIZE);
-    turn_camera(copy, turn);
+    float ground[3];
+    turn_camera(copy, turn, yaw_ground_pivot(cam, ground) ? ground : NULL);
     return view_build(out, copy);
 }
 

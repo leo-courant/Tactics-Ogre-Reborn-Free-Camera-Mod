@@ -19,6 +19,7 @@
  * at a jump placed next to the exe, which goes on to the stub in this DLL.
  */
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -289,6 +290,44 @@ int hidden_sides_ray_blocked(const float p[3], const float d[3])
     if (ray_hits(m->mesh, m->count, p, d))
         return 1;
     return hs_switch.on && m->built && ray_hits(m->faces.v, m->faces.count, p, d);
+}
+
+/* Ticket 37: where the line through p along d first meets a face of the map's
+ * own mesh turned back toward -d (one a viewer looking along d sees), as the
+ * signed distance from p, taking the hit nearest p on either side. */
+int hidden_sides_ray_nearest(const float p[3], const float d[3], float *t_out)
+{
+    const mesh_entry *m = current;
+    if (!m || !m->mesh)
+        return 0;
+    const hs_vertex *v = m->mesh;
+    int found = 0;
+    float best = 0.0f;
+    for (int i = 0; i + 2 < m->count; i += 3) {
+        const float *n = v[i].nrm;
+        if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] >= 0.0f)
+            continue;
+        const float *a = v[i].pos, *b = v[i + 1].pos, *c = v[i + 2].pos;
+        float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        float h[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
+        float det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+        if (det > -1e-8f && det < 1e-8f)
+            continue;
+        float inv = 1.0f / det, s[3] = {p[0] - a[0], p[1] - a[1], p[2] - a[2]};
+        float u = inv * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
+        if (u < 0.0f || u > 1.0f)
+            continue;
+        float q[3] = {s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]};
+        float w = inv * (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]);
+        if (w < 0.0f || u + w > 1.0f)
+            continue;
+        float t = inv * (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]);
+        if (!found || fabsf(t) < fabsf(best))
+            best = t, found = 1;
+    }
+    if (found)
+        *t_out = best;
+    return found;
 }
 
 void hidden_sides_install(uint8_t *exe_base, code_range text)
