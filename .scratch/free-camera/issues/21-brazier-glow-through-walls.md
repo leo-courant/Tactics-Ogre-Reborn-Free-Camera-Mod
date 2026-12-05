@@ -6,7 +6,7 @@ Found in ticket 14 (2026-11-28). With the gate and banner gone from Almorica's c
 
 **Blocked by:** none
 
-**Status:** done (2026-11-28), awaiting the user's review: option 1 chosen by the user and built
+**Status:** done (2026-12-06), accepted by the user
 
 ## What is known
 
@@ -71,3 +71,7 @@ The user chose option 1 (hide a halo the map hides). Option 2 (effects face the 
 - Saves unchanged; game folder stock again.
 - Preview: https://claude.ai/artifact/8E86U89EayqyyhfEnBQAiN
 - **Not checked:** spell effects (also drawn through this path: they now fade when the map hides their centre, which is the intended behaviour) and other maps with braziers.
+
+## Comments
+
+- 2026-12-06, the user: "For ticket 21, we're good."
