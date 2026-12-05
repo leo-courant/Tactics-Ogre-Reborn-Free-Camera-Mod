@@ -16,6 +16,10 @@ float yaw_offset_degrees(void);
  * Angle in a Bird's-eye View, 0 when the view comes from another camera. */
 float yaw_view_degrees(void);
 
+/* How far View build turns this camera object's view right now, in degrees
+ * [0, 360): 0 for a camera that isn't turned (ticket 22). */
+float yaw_camera_turn(const uint8_t *cam);
+
 /* The frame's view as last built: the unit vector from the look-at target
  * toward the eye, turned as the view was (ticket 21). Returns 0 before the
  * first frame. */

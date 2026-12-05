@@ -1,0 +1,297 @@
+/* The camera's own moves follow the turned screen (ticket 22).
+ *
+ * Two of the game's camera moves work out a shift on screen through the
+ * frame's view, which View build turns (ADR 0002), and then carry it out
+ * along the game camera's own right and up vectors, which are never turned.
+ * Once the view is turned the two disagree: the move goes off at the Yaw
+ * Offset's angle from where it should. Where the game then corrects the move
+ * on screen, the correction feeds itself: at 180 degrees every frame pushes
+ * further the wrong way and the camera runs off the map to 1e14.
+ *
+ *   - The left stick's pan. The camera input (RVA 0x3a7cc0 in the analysis
+ *     copy) starts a one-frame move, mode 4 of the camera update (0x2914a0),
+ *     with the stick as a shift in screen pixels (camera +0x114, +0x118).
+ *     Before the update runs, the frame's camera code (0x2925f0) cuts that
+ *     shift so the middle of the screen stays over the map's box on screen
+ *     (0x28a740), measured through the turned view. Mode 4 then moves the eye
+ *     by right * x - up * y. The box on screen is also wrong once turned
+ *     (screen_box_hook below).
+ *   - Keeping a point in a box in the middle of the screen (0x3a3640, called
+ *     from 0x3a7280): it measures in the turned view how far the point is
+ *     outside, pushes the eye along right and up, and hands eye + push to "eye
+ *     from point" (0x290dc0) to start a chase (mode 2). Not yet seen running
+ *     in a test.
+ *
+ * In both we replace the push along the stock axes with the push that gives
+ * the same shift on the turned screen. The game keeps its target on a plane
+ * square to the stock forward, so the push has to lie in that plane, and the
+ * turned screen sees the plane foreshortened (edge-on near 110 and 250
+ * degrees in the Default View). So we solve for it by damped least squares:
+ * exact where the plane faces the view, never more than a few times the
+ * game's push where it doesn't, and always a step the right way.
+ *
+ * For the pan we hook the camera update's entry and, for the one call, hand
+ * mode 4 the solved shift in place of the game's, putting the game's back
+ * afterwards. For the box we redirect the eye-from-point call. With no turn
+ * both go through untouched.
+ */
+
+#include <math.h>
+#include <string.h>
+
+#include "hook.h"
+#include "keep_view.h"
+#include "log.h"
+#include "yaw.h"
+
+/* The tail of the keep-on-screen function: push + eye, eye from point
+ * (call at +0x22), the speed, the chase (call at +0x39). Unique in .text. */
+static const char EYE_FROM_POINT_CALL_PATTERN[] =
+    "4D 8B C6 48 8D 54 24 40 48 8D 4C 24 40 E8 ?? ?? ?? ?? 4D 8D 86 A0 01 00 00 48 8D 54 24 40 "
+    "48 8D 4D 80 E8 ?? ?? ?? ?? F3 0F 10 1D ?? ?? ?? ?? 48 8B D0 41 0F 28 D7 49 8B CE E8 ?? ?? ?? ?? "
+    "0F 28 BC 24 10 01 00 00";
+#define EYE_FROM_POINT_CALL 0x22
+
+/* Camera update (RVA 0x2914a0, docs/camera-code.md). Its first 16 bytes (mov
+ * r11,rsp; push rbp; push rdi; lea rbp,[r11-0x5f]; sub rsp,0xb8) hold no
+ * RIP-relative operand. */
+static const char CAMERA_UPDATE_PATTERN[] =
+    "4C 8B DC 55 57 49 8D 6B A1 48 81 EC B8 00 00 00 0F BE 81 8D 01 00 00 48 8B F9 FF C8 41 0F 29 73 D8 "
+    "0F 28 F1 83 F8 07 0F 87 ?? ?? ?? ??";
+#define CAMERA_UPDATE_STOLEN 16
+
+/* The camera object (docs/camera-code.md). The eye-from-point call's third
+ * argument is camera + CAM_FORWARD. */
+#define CAM_EYE 0x00
+#define CAM_EYE_START 0x20 /* eye at the start of a move */
+#define CAM_UP 0x60
+#define CAM_UP_START 0x80     /* up at the start of a mode 4 move */
+#define CAM_TARGET_START 0xb0 /* target at the start of a move */
+#define CAM_PAN_X 0x114       /* mode 4: the shift, screen x (pixels / zoom) */
+#define CAM_PAN_Y 0x118       /* mode 4: the shift, screen y, down */
+#define CAM_MODE 0x18d
+#define CAM_FORWARD 0x1a0
+#define MODE_PAN 4
+
+/* Damping of the least-squares solve: a push at most 1 / (2 sqrt(DAMPING)) =
+ * 5 times the game's. Where the plane faces the view the solve is exact to
+ * about 1%. */
+#define DAMPING 0.01f
+
+typedef float *(*eye_from_point_fn)(float *out, const float *point, const float *forward);
+static eye_from_point_fn eye_from_point;
+
+static float dot3(const float *a, const float *b)
+{
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/* Turn v about the vertical axis: the same turn yaw.c gives the camera. */
+static void turn_vec(float *out, const float *v, float c, float s)
+{
+    out[0] = v[0] * c + v[2] * s;
+    out[1] = v[1];
+    out[2] = -v[0] * s + v[2] * c;
+}
+
+/* The push that moves the target, inside the plane square to f, the way
+ * `push` was meant to move it on screen, for a view turned by degrees. */
+static int turned_push(float out[3], const float push[3], const float *forward, const float *up, float degrees)
+{
+    float f[3], u[3], r[3];
+    float n = sqrtf(dot3(forward, forward));
+    if (n < 1e-6f)
+        return 0;
+    for (int i = 0; i < 3; i++)
+        f[i] = forward[i] / n;
+    /* The stock screen axes: up made square to f, and right. */
+    float fu = dot3(f, up);
+    for (int i = 0; i < 3; i++)
+        u[i] = up[i] - fu * f[i];
+    n = sqrtf(dot3(u, u));
+    if (n < 1e-6f)
+        return 0;
+    for (int i = 0; i < 3; i++)
+        u[i] /= n;
+    r[0] = f[1] * u[2] - f[2] * u[1];
+    r[1] = f[2] * u[0] - f[0] * u[2];
+    r[2] = f[0] * u[1] - f[1] * u[0];
+
+    /* The shift the game meant, in screen axes (the sign of r cancels out). */
+    float sx = dot3(push, r), sy = dot3(push, u);
+    /* The turned screen's axes, and what a push along r or u does on it. */
+    float a = degrees * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
+    float rt[3], ut[3];
+    turn_vec(rt, r, c, s);
+    turn_vec(ut, u, c, s);
+    float a11 = dot3(rt, r), a12 = dot3(rt, u), a21 = dot3(ut, r), a22 = dot3(ut, u);
+    /* x = (A^T A + DAMPING I)^-1 A^T s */
+    float b1 = a11 * sx + a21 * sy, b2 = a12 * sx + a22 * sy;
+    float m11 = a11 * a11 + a21 * a21 + DAMPING, m12 = a11 * a12 + a21 * a22, m22 = a12 * a12 + a22 * a22 + DAMPING;
+    float det = m11 * m22 - m12 * m12; /* >= DAMPING^2 */
+    float x1 = (m22 * b1 - m12 * b2) / det, x2 = (m11 * b2 - m12 * b1) / det;
+    for (int i = 0; i < 3; i++)
+        out[i] = r[i] * x1 + u[i] * x2;
+    return 1;
+}
+
+static float *eye_from_point_hook(float *out, const float *point, const float *forward)
+{
+    const uint8_t *cam = (const uint8_t *)forward - CAM_FORWARD;
+    float turn = yaw_camera_turn(cam);
+    if (turn == 0.0f)
+        return eye_from_point(out, point, forward);
+    const float *eye = (const float *)(cam + CAM_EYE), *up = (const float *)(cam + CAM_UP);
+    float push[3] = {point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]}, fixed[3];
+    if (!turned_push(fixed, push, forward, up, turn))
+        return eye_from_point(out, point, forward);
+
+    static int logged;
+    if (!logged) {
+        logged = 1;
+        log_line("keep view: first push corrected at %.0f degrees: (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)",
+                 (double)turn, (double)push[0], (double)push[1], (double)push[2], (double)fixed[0],
+                 (double)fixed[1], (double)fixed[2]);
+    }
+    _Alignas(16) float moved[4] = {eye[0] + fixed[0], eye[1] + fixed[1], eye[2] + fixed[2], point[3]};
+    return eye_from_point(out, moved, forward);
+}
+
+typedef void (*camera_update_fn)(uint8_t *cam, float t);
+static camera_update_fn camera_update;
+
+/* Mode 4 moves the eye by (R * x - U * y) * k from where the move started,
+ * with U the up then and R = normalize(D x U), D the direction from that eye
+ * to that target. We hand it the x and y that make that the push which shifts
+ * the turned screen by (x, y). */
+static void camera_update_hook(uint8_t *cam, float t)
+{
+    float turn;
+    if (cam[CAM_MODE] != MODE_PAN || (turn = yaw_camera_turn(cam)) == 0.0f) {
+        camera_update(cam, t);
+        return;
+    }
+    float *px = (float *)(cam + CAM_PAN_X), *py = (float *)(cam + CAM_PAN_Y);
+    const float *eye0 = (const float *)(cam + CAM_EYE_START), *target0 = (const float *)(cam + CAM_TARGET_START);
+    const float *up = (const float *)(cam + CAM_UP_START);
+    float d[3] = {target0[0] - eye0[0], target0[1] - eye0[1], target0[2] - eye0[2]};
+    float r[3] = {d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]};
+    float rn = sqrtf(dot3(r, r)), uu = dot3(up, up);
+    float x = *px, y = *py, push[3], fixed[3];
+    if (rn < 1e-6f || uu < 1e-6f) {
+        camera_update(cam, t);
+        return;
+    }
+    for (int i = 0; i < 3; i++) {
+        r[i] /= rn;
+        push[i] = r[i] * x - up[i] * y;
+    }
+    if (!turned_push(fixed, push, d, up, turn)) {
+        camera_update(cam, t);
+        return;
+    }
+    static int logged;
+    if (!logged) {
+        logged = 1;
+        log_line("keep view: first pan turned at %.0f degrees: shift (%.3f, %.3f) -> (%.3f, %.3f)", (double)turn,
+                 (double)x, (double)y, (double)dot3(fixed, r), (double)(-dot3(fixed, up) / uu));
+    }
+    *px = dot3(fixed, r);
+    *py = -dot3(fixed, up) / uu;
+    camera_update(cam, t);
+    *px = x, *py = y; /* the game's own shift, for the clamp and the next frame */
+}
+
+/* The map's box on screen (RVA 0x28a740): out = {left, right, top, bottom}
+ * in pixels of a 480 x 270 screen, from the box's corners min and max. It
+ * projects four fixed corners, the ones that are outermost in the three stock
+ * views: left from (min x, min y, max z), top from (min x, max y, min z),
+ * right from (max x, min y, min z), bottom from (max x, min y, max z). In a
+ * turned view other corners are outermost (at 180 degrees "left" is the
+ * rightmost), the box comes out inside out, and the pan's clamp then forces
+ * the camera off. Its first 5 bytes (mov [rsp+8],rbx) hold no RIP-relative
+ * operand. */
+static const char SCREEN_BOX_PATTERN[] = "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 74 24 20 55 48 8B EC "
+                                         "48 83 EC 60 F3 0F 10 02 48 8D 05 ?? ?? ?? ?? F3 0F 10 4A 04";
+#define SCREEN_BOX_STOLEN 5
+
+typedef void (*screen_box_fn)(float *out, const float *min, const float *max, char unzoomed);
+static screen_box_fn screen_box;
+
+/* With the view turned: the box around all eight corners, each projected by
+ * the game's own function (given the corner as both min and max, it returns
+ * that corner's x twice and y twice). */
+static void screen_box_hook(float *out, const float *min, const float *max, char unzoomed)
+{
+    if (yaw_view_degrees() == 0.0f) {
+        screen_box(out, min, max, unzoomed);
+        return;
+    }
+    float box[4] = {INFINITY, -INFINITY, INFINITY, -INFINITY};
+    for (int i = 0; i < 8; i++) {
+        _Alignas(16) float c[4] = {(i & 1 ? max : min)[0], (i & 2 ? max : min)[1], (i & 4 ? max : min)[2], 1.0f};
+        float s[4];
+        screen_box(s, c, c, unzoomed);
+        box[0] = fminf(box[0], s[0]);
+        box[1] = fmaxf(box[1], s[0]);
+        box[2] = fminf(box[2], s[2]);
+        box[3] = fmaxf(box[3], s[2]);
+    }
+    memcpy(out, box, sizeof box);
+}
+
+static void install_pan(uint8_t *exe_base, code_range text)
+{
+    uint8_t *entry, *box;
+    const char *why;
+    int n = scan(text, CAMERA_UPDATE_PATTERN, &entry), nb = scan(text, SCREEN_BOX_PATTERN, &box);
+    if (n != 1 || nb != 1) {
+        log_line("keep view: camera update pattern: %d matches, screen box pattern %d; the left stick pans as stock",
+                 n, nb);
+        return;
+    }
+    void *gb = hook_entry(box, SCREEN_BOX_STOLEN, (const void *)screen_box_hook, &why);
+    if (!gb) {
+        log_line("keep view: screen box: %s; the left stick pans as stock", why);
+        return;
+    }
+    screen_box = (screen_box_fn)gb;
+    void *g = hook_entry(entry, CAMERA_UPDATE_STOLEN, (const void *)camera_update_hook, &why);
+    if (!g) {
+        log_line("keep view: camera update: %s; the left stick pans as stock", why);
+        return;
+    }
+    camera_update = (camera_update_fn)g;
+    log_line("keep view: camera update at RVA %#llx (analysis copy: 0x2914a0) and screen box at RVA %#llx "
+             "(0x28a740) hooked",
+             (unsigned long long)(entry - exe_base), (unsigned long long)(box - exe_base));
+}
+
+void keep_view_install(uint8_t *exe_base, code_range text)
+{
+    install_pan(exe_base, text);
+    uint8_t *hit;
+    int n = scan(text, EYE_FROM_POINT_CALL_PATTERN, &hit);
+    if (n != 1) {
+        log_line("keep view: keep-on-screen pattern: %d matches; keeping a point on screen is stock", n);
+        return;
+    }
+    uint8_t *call = hit + EYE_FROM_POINT_CALL;
+    eye_from_point = (eye_from_point_fn)hook_rel32_target(call);
+
+    uint8_t *tramp = hook_alloc_near(call);
+    if (!tramp) {
+        log_line("keep view: no memory near the exe for the jump; keeping a point on screen is stock");
+        return;
+    }
+    hook_write_jmp_abs(tramp, (const void *)eye_from_point_hook);
+    int64_t rel = (int64_t)(tramp - (call + 5));
+    int32_t rel32 = (int32_t)rel;
+    if (rel != rel32 || !hook_patch(call + 1, &rel32, 4)) {
+        log_line("keep view: could not redirect the eye-from-point call; keeping a point on screen is stock");
+        return;
+    }
+    log_line("keep view: keep-on-screen's eye-from-point call at RVA %#llx (analysis copy: 0x3a3a31) hooked; "
+             "eye from point RVA %#llx (0x290dc0)",
+             (unsigned long long)(call - exe_base), (unsigned long long)((uint8_t *)eye_from_point - exe_base));
+}

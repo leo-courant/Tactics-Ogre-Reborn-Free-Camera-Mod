@@ -34,6 +34,7 @@
 #include "hook.h"
 #include "hidden_sides_hook.h"
 #include "kbm.h"
+#include "keep_view.h"
 #include "log.h"
 #include "placement.h"
 #include "scan.h"
@@ -112,6 +113,7 @@ static void on_game_code_running(void *caller)
     facing_install(exe_base, exe_text);
     placement_install(exe_base, exe_text);
     yaw_install(exe_base, exe_text);
+    keep_view_install(exe_base, exe_text);
     cursor_install(exe_base, exe_text);
     glow_install(exe_base, exe_text);
     kbm_install(exe_base);

@@ -356,6 +356,11 @@ static float turn_for(const uint8_t *cam)
     return t > 359.99f || t < 0.01f ? 0.0f : t;
 }
 
+float yaw_camera_turn(const uint8_t *cam)
+{
+    return turn_for(cam);
+}
+
 /* Logs each change of the camera the frame's view comes from. */
 static void note_frame_camera(const uint8_t *cam)
 {

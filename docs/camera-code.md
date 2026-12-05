@@ -60,7 +60,7 @@ The game's picker numbers its columns left 0, middle 1, right 2; the table uses 
 
 | RVA | What it does | How it was identified |
 |---|---|---|
-| `0x2914a0` | **Camera update**, once a frame: a switch on the mode byte `+0x18d`. 0 does nothing (the camera stays where it was put). 2/3 chase the eye toward `+0x10` and the target toward `+0xb0`; 5 blends eye, target and up toward a preset whose pointer is at `+0x138`; 4/7/8 move around the target; 6 is another chase. Modes end by setting `+0x18d` back to 0. | Breakpoint: it's called every frame with `rcx` = the camera object. Decompiled. |
+| `0x2914a0` | **Camera update**, once a frame: a switch on the mode byte `+0x18d`. 0 does nothing (the camera stays where it was put). 2/3 chase the eye toward `+0x10` and the target toward `+0xb0`; 4 is the left stick's pan ([below](#the-left-sticks-pan)); 5 blends eye, target and up toward a preset whose pointer is at `+0x138`; 7/8 move around the target; 6 is another chase. Modes end by setting `+0x18d` back to 0. | Breakpoint: it's called every frame with `rcx` = the camera object. Decompiled. |
 | `0x292370` | **SetLookAt**(camera, eye, target, slot): writes eye `+0x00`, target `+0x90` and derives up `+0x60` from the world up. | Hardware watchpoint on the eye: every view step writes it here. |
 | `0x290e20` | **Eye from view**(out, target, view): eye = target + table[view] × (−50 − \|table[view]\|). Its twin at `0x290cf0` is byte-identical except for +50 in place of −50. | Decompiled; it's the only place the view index meets the table. |
 | `0x398e60` | Battle camera controller: places the camera for the cursor through `0x290e20` and `0x292370`, copies table[view] into `+0x1a0`, and recurses to keep the cursor inside the screen. | Watchpoint caller of SetLookAt during a view step. |
@@ -177,6 +177,18 @@ Found in ticket 08 (2026-11-28), statically, and checked in the game. The mod's 
 - **The input word** (RVA `0xce1a20`) is what the camera input reads: bit `0x2000000` zooms in and `0x4000000` out (the I and K keys, the right stick's up/down). It steps once per press and waits until both bits are clear, so setting one bit for one call is one zoom step (ticket 10, the mouse wheel).
 - **Keyboard and mouse** come from window messages, which the main loop takes with `PeekMessageW(PM_REMOVE)`, `TranslateMessage`, `DispatchMessageW` (`0x1602f3`…`0x16036f`); its other `PeekMessageW` calls only look for `WM_QUIT`. The pointer is read with `GetCursorPos` (four callers). DirectInput (`0x0b73a7`) serves only generic game controllers, and the one `GetAsyncKeyState` call reads Shift for text input.
 
+## The left stick's pan
+
+Found in ticket 22 (2026-11-29), statically and in the running game (watchpoints on the eye, the camera's own log of each pan frame). The mod's use of it: `mod/src/keep_view.c`.
+
+- **A pan is a one-frame camera move.** The camera input `0x3a7cc0` reads the stick each frame and calls `0x28b600`, which calls `0x292510` and sets mode 4. `0x292510` stores the shift in screen pixels divided by the zoom at `+0x114` (x) and `+0x118` (y, down). It copies the eye to `+0x20`, the target to `+0xb0` and up to `+0x80`, and sets the step count `+0x186` to 1. The input also sets `+0x18c` = 2 and stores the map's box (`0x2dc300`) at `+0x140`/`+0x150`.
+- **The clamp.** The frame's camera code `0x2925f0` runs before the camera update. With `+0x18c` = 2 it gets the map's box on screen from `0x28a740`, and `0x28aa80` turns it into how far the middle of the screen may move (margins of 112 and 104 pixels). It then cuts `+0x114`/`+0x118` so that the middle of the screen stays over the box.
+- **The box on screen** (`0x28a740`, its only caller is the clamp) projects four fixed corners through the frame's view: left from (min x, min y, max z), top from (min x, max y, min z), right from (max x, min y, min z), bottom from (max x, min y, max z). In each of the three stock views these are the outermost corners.
+- **Mode 4** (camera update `0x291831`) moves the eye by (R × x − U × y) × k from `+0x20`, where U = `+0x80`, R = normalize(D × U), D = `+0xb0` − `+0x20`, and k is the global `0xce4990`. It then drops the eye onto the plane 50 units from the origin along the forward, as every chase does, and puts the target at eye + forward × distance.
+- **Why it ran away at a turned view.** The clamp measures through the turned view (ADR 0002), but mode 4 moves along the game camera's stock R and U. At 180° the pan moves the map the opposite way on screen. The box also comes out inside out, because its fixed corners are no longer the outermost. So each frame's correction pushed further out: 7·10⁶, 10¹², 10¹⁴.
+- **Another move with the same flaw:** `0x3a3640` (called from `0x3a7280`) keeps a point inside a 200 × 100 box in the middle of the screen. It measures through the turned view and pushes along the stock right (`0x290e90`) and up, then calls "eye from point" `0x290dc0` and chase mode 2 (`0x28b590`). It wasn't seen running in ticket 22's tests.
+- **The target is always on a plane.** Every chase and pan keeps the eye on its plane, so the target stays on the plane square to the stock forward at the eye's distance. The turned view turns about that target. A screen-up pan on a turned view therefore has to lift the target off the ground: by twice the shift at 180°, and more toward 110° and 250°, where the turned view sees that plane edge-on. See ticket 37.
+
 ## Byte patterns
 
 Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relative displacements), checked for one match in the analysis copy's `.text`, and checked in the running game with `memscan scanexe`. Each matched once, at the same RVA as in the analysis copy.
@@ -216,6 +228,14 @@ Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relativ
 - Camera update `0x2914a0`:
   ```
   4C 8B DC 55 57 49 8D 6B A1 48 81 EC B8 00 00 00 0F BE 81 8D 01 00 00 48 8B F9 FF C8 41 0F 29 73 D8 0F 28 F1 83 F8 07 0F 87 ?? ?? ?? ??
+  ```
+- The map's box on screen `0x28a740` (only the clamp calls it; its first 5 bytes move to the mod's gateway):
+  ```
+  48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 74 24 20 55 48 8B EC 48 83 EC 60 F3 0F 10 02 48 8D 05 ?? ?? ?? ?? F3 0F 10 4A 04
+  ```
+- Keep a point on screen `0x3a3640`, its tail (the call to eye from point at +0x22):
+  ```
+  4D 8B C6 48 8D 54 24 40 48 8D 4C 24 40 E8 ?? ?? ?? ?? 4D 8D 86 A0 01 00 00 48 8D 54 24 40 48 8D 4D 80 E8 ?? ?? ?? ?? F3 0F 10 1D ?? ?? ?? ?? 48 8B D0 41 0F 28 D7 49 8B CE E8 ?? ?? ?? ?? 0F 28 BC 24 10 01 00 00
   ```
 - SetLookAt `0x292370`:
   ```
