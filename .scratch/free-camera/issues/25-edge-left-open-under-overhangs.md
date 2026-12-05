@@ -6,7 +6,7 @@ Found by the user on 2026-11-28 in the editor, on `bg000_02_c2_t00` (21×12): "a
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## Cause
 
@@ -65,3 +65,4 @@ In `mod/src/hidden_sides.c`:
     - See-through pixels counted by `analysis/holes/holes` (8 yaws), before → after: `bg000_02` 1590 → 120, `bg000_0C` 5684 → 210, `bg000_52_c1` 10407 → 572, `bg000_0A` 4435 → 157, `bg000_0D` 9230 → 460, `bg000_0E` 4757 → 497, `bg000_0F` 4452 → 138, `bg000_10` 5877 → 398, `bg300_51` 3094 → 99, `bg300_53_c0_t20` 8911 → 575. These counts include the other tickets' fixes.
     - Sanitizer build (the flags of `tools/hstest/run.sh`) clean on 7 maps. Golyat's edits: 289 applied, 0 missed. `mod/edits/` not touched.
   - **Not seen in the game** (the Steam client was not running). Still to look at there: a battle on one of these town maps, turned 180°, the back edge under the houses; and that the new wall's light looks right, which the offline render only guesses.
+- 2026-12-06, the user, on the new preview: "ticket is good". Accepted.
