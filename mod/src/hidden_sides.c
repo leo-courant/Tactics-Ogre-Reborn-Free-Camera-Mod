@@ -34,6 +34,9 @@
  *     darkened as the map's sides are; refreshed every frame (ticket 16).
  *  7. The new faces point -a. Back-face culling hides them from the stock
  *     camera, so the Default View is unchanged.
+ *  8. Where a roof ends in a diagonal outline less than a cell past a cell
+ *     line (a sawtooth of gables, a hip's end), the wall stands flush on that
+ *     line and the roof overhangs it as eaves (ticket 27, eave_foot).
  */
 
 #include <math.h>
@@ -54,6 +57,8 @@ typedef struct {
     int w, d;      /* cells */
     int *start;    /* w*d+1 offsets into idx */
     int *idx;      /* triangle numbers */
+    unsigned char *part; /* per cell: tops don't cover all of it (a roof's overhang or a chimney past the edge, or no top) */
+    unsigned char *outx, *outz; /* per column (w) and row (d): past the map's edge (ticket 31) */
 } grid;
 
 /* Side faces bucketed by whole s, for one direction. */
@@ -259,6 +264,125 @@ static int top_tri(const ctx *c, float x, float z, float *y)
 
 static int top_at(const ctx *c, float x, float z, float *y) { return top_tri(c, x, z, y) >= 0; }
 
+/* Marks the cells that tops cover only in part (ticket 25). On the town maps a
+ * roof's overhang or a chimney reaches up to a cell past the map's -x or -z
+ * edge, over nothing. */
+static int find_partial_cells(ctx *c)
+{
+    grid *g = &c->tops;
+    g->part = calloc((size_t)g->w * (size_t)g->d, 1);
+    if (!g->part)
+        return -1;
+    for (int cz = 0; cz < g->d; cz++)
+        for (int cx = 0; cx < g->w; cx++) {
+            int hit = 0;
+            float y;
+            for (int i = 0; i < 9; i++)
+                hit += top_at(c, g->x0 + (float)cx + (float)(1 + 2 * (i % 3)) / 6.0f,
+                              g->z0 + (float)cz + (float)(1 + 2 * (i / 3)) / 6.0f, &y);
+            g->part[cz * g->w + cx] = hit < 9; /* a sliver can miss every sample: a chimney 0.12 past the edge */
+        }
+    /* Past the map's edge (ticket 31): the columns and rows from the grid's
+     * border in where no cell is covered whole. There only an overhang reaches. */
+    g->outx = calloc((size_t)g->w, 1), g->outz = calloc((size_t)g->d, 1);
+    if (!g->outx || !g->outz)
+        return -1;
+    for (int cx = 0; cx < g->w; cx++)
+        for (int cz = 0; cz < g->d; cz++)
+            if (!g->part[cz * g->w + cx])
+                g->outx[cx] = 2; /* 2: has a whole cell */
+    for (int cz = 0; cz < g->d; cz++)
+        for (int cx = 0; cx < g->w; cx++)
+            if (!g->part[cz * g->w + cx])
+                g->outz[cz] = 2;
+    for (int dir = 0; dir < 2; dir++) {
+        for (int i = 0; i < g->w && g->outx[dir ? g->w - 1 - i : i] != 2; i++)
+            g->outx[dir ? g->w - 1 - i : i] = 1;
+        for (int i = 0; i < g->d && g->outz[dir ? g->d - 1 - i : i] != 2; i++)
+            g->outz[dir ? g->d - 1 - i : i] = 1;
+    }
+    return 0;
+}
+
+/* Is the solid side of a whole cell line, at s along it, past the map's edge?
+ * On the town maps a hip roof's end reaches a cell past the -x edge, with
+ * nothing under it: across its end the top drops to nothing, and a wall went
+ * down to the ground there, standing out of the map (bg000_0C_c2_t00, ticket 31).
+ * Off-grid lines (a chimney's sides past the edge) are kept. */
+static int past_edge(const ctx *c, int axis, float plane, float s)
+{
+    const grid *g = &c->tops;
+    if (fabsf(plane - roundf(plane)) >= EPS_PLANE)
+        return 0;
+    int ca = (int)roundf(plane - (axis == 0 ? g->x0 : g->z0)), cs = (int)floorf(s - (axis == 0 ? g->z0 : g->x0));
+    int cx = axis == 0 ? ca : cs, cz = axis == 0 ? cs : ca;
+    return (cx >= 0 && cx < g->w && g->outx[cx] == 1) || (cz >= 0 && cz < g->d && g->outz[cz] == 1);
+}
+
+/* The top on the low side of a plane, which the new face rises from. Across a
+ * whole cell line, a cell that tops cover only in part (an overhang) is not
+ * ground: the wall under it goes down to the ground (ticket 25). Otherwise the
+ * overhang counted as the solid running on past the line, and the map's edge
+ * under a house was left open from top to bottom (bg000_02_c2_t00). */
+static int ground_beyond(const ctx *c, float plane, float x, float z, float *y)
+{
+    const grid *g = &c->tops;
+    if (fabsf(plane - roundf(plane)) < EPS_PLANE) {
+        int cx = (int)floorf(x - g->x0), cz = (int)floorf(z - g->z0);
+        if (cx >= 0 && cz >= 0 && cx < g->w && cz < g->d && g->part[cz * g->w + cx]) {
+            *y = c->ground;
+            return 0;
+        }
+    }
+    return top_at(c, x, z, y);
+}
+
+/* Where, going back from a whole cell line at s, the top first falls by more
+ * than a roof's slope: in sixteenths of a cell (1..16), or 0 if it doesn't
+ * within the cell. *after gets the top there (the ground if none). */
+static int eave_end(const ctx *c, int axis, float plane, float s, float *after)
+{
+    float prev, h;
+    if (!top_at(c, axis == 0 ? plane - EPS_PLANE : s, axis == 0 ? s : plane - EPS_PLANE, &prev))
+        return 0;
+    for (int i = 1; i <= 16; i++) {
+        float a = plane - (float)i / 16.0f + (i == 16 ? EPS_PLANE : 0);
+        if (!top_at(c, axis == 0 ? a : s, axis == 0 ? s : a, &h))
+            h = c->ground;
+        if (h < prev - 0.25f) {
+            *after = h;
+            return i;
+        }
+        prev = h;
+    }
+    return 0;
+}
+
+/* Eaves (ticket 27). Across a whole cell line the top can run on level, yet end
+ * less than a cell further along a diagonal outline: the sawtooth of gables at
+ * the end of a row of houses (bg000_0B), a hip's end. Planes run along x or z,
+ * so nothing closed the house there and its back stood open. The roof past the
+ * line is then eaves: the wall stands flush on the line, down to the top below
+ * the eaves. An outline running along the line is not eaves: it has its own
+ * plane. Returns 1 and the foot's height if the top at (plane, s), of height
+ * U, runs on into eaves. */
+static int eave_foot(const ctx *c, int axis, float plane, float s, float *L)
+{
+    if (fabsf(plane - roundf(plane)) >= EPS_PLANE)
+        return 0;
+    float after, a1, a2, far;
+    int k = eave_end(c, axis, plane, s, &after);
+    if (!k)
+        return 0;
+    if (eave_end(c, axis, plane, s + 0.2f, &a1) == k && eave_end(c, axis, plane, s - 0.2f, &a2) == k)
+        return 0;
+    float a = plane - 1.0f + EPS_PLANE;
+    if (!top_at(c, axis == 0 ? a : s, axis == 0 ? s : a, &far))
+        far = c->ground;
+    *L = fmaxf(fminf(after, far), c->ground);
+    return 1;
+}
+
 /* The material of the top at (x, z), as the atlas column (1/16 of its width)
  * of the top triangle there: each map's atlas keeps one material per column
  * (water in one, grass in another; which column varies by map). NO_EDGE when
@@ -283,7 +407,13 @@ static edges edges_at(const ctx *c, int axis, float plane, float s, int k, int l
     float lx = axis == 0 ? plane + (float)low * EPS_PLANE : s, lz = axis == 0 ? s : plane + (float)low * EPS_PLANE;
     float hx = axis == 0 ? plane - (float)low * EPS_PLANE : s, hz = axis == 0 ? s : plane - (float)low * EPS_PLANE;
     float foot, top;
-    int fm = material_at(c, lx, lz, &foot), tm = material_at(c, hx, hz, &top);
+    int fm = NO_EDGE, tm = material_at(c, hx, hz, &top);
+    if (ground_beyond(c, plane, lx, lz, &foot))
+        fm = material_at(c, lx, lz, &foot);
+    else
+        foot = c->ground;
+    if (low < 0 && foot >= top - MIN_DROP && eave_foot(c, axis, plane, s, &foot))
+        fm = NO_EDGE; /* under eaves */
     edges e = {NO_EDGE, NO_EDGE, 0, 0, 0, 0, 0};
     if (k >= (int)floorf(top / STEP + 0.5f) - 1)
         e.head = (short)tm;
@@ -789,13 +919,20 @@ static int add_top(const ctx *c, float x, float z, float k, hs_colour_src *cs, i
  * upper edge, blended towards the top in front of its foot by height, as the
  * stock sides are lit. The RGB is then darkened by how much darker the map's
  * sides are than its tops (the baked light comes from one side). */
+static void near_light_at(const ctx *c, int axis, float ux, float uz, float lx, float lz, float y, hs_colour_src *cs);
 static void near_light(const ctx *c, int axis, float plane, float s, float y, hs_colour_src *cs)
+{
+    float ux = axis == 0 ? plane + EPS_PLANE : s, uz = axis == 0 ? s : plane + EPS_PLANE;
+    float lx = axis == 0 ? plane - EPS_PLANE : s, lz = axis == 0 ? s : plane - EPS_PLANE;
+    near_light_at(c, axis, ux, uz, lx, lz, y, cs);
+}
+
+/* The same, with the solid's top read at (ux, uz) and the top in front at (lx, lz). */
+static void near_light_at(const ctx *c, int axis, float ux, float uz, float lx, float lz, float y, hs_colour_src *cs)
 {
     memset(cs->lit, 0, sizeof cs->lit);
     memset(cs->lw, 0, sizeof cs->lw);
     cs->scale = c->light[axis];
-    float ux = axis == 0 ? plane + EPS_PLANE : s, uz = axis == 0 ? s : plane + EPS_PLANE;
-    float lx = axis == 0 ? plane - EPS_PLANE : s, lz = axis == 0 ? s : plane - EPS_PLANE;
     float U, L;
     if (!top_at(c, ux, uz, &U)) {
         cs->scale = 0; /* no top above: keep the far side's light */
@@ -966,6 +1103,37 @@ static void emit_from(ctx *c, int axis, float plane, const float (*poly)[2], int
 static void fill_rest(ctx *c, int axis, float plane, const float (*poly)[2], int n, float behind, const poly_set *got,
                       edges seek, int pick, int cat, int depth);
 
+/* Is the solid at (plane, s, y) a thin board: a +a face stands within
+ * BOARD_DEPTH beyond the plane, and past it the top is below y? Some props are
+ * cut-outs modelled on a face or two, their outline traced by the triangles:
+ * the gallows on bg214_01's stone block is a board a sixth of a cell thick,
+ * capped by a strip of top. Under the cap, pieces outside the board's outline
+ * have no face behind them; built with a borrowed tile, they filled the whole
+ * rectangle under the cap, a tall slab standing out of the cut-out from behind.
+ * Such pieces are dropped; those inside the outline mirror the board. */
+#define BOARD_DEPTH 0.3f
+static int thin_board(const ctx *c, int axis, float plane, float s, float y)
+{
+    float x = axis == 0 ? plane + BOARD_DEPTH : s, z = axis == 0 ? s : plane + BOARD_DEPTH, h;
+    if (top_at(c, x, z, &h) && h >= y)
+        return 0;
+    const strip *st = &c->side[axis ? 1 : 0][0];
+    int sa = axis == 0 ? 2 : 0, k = (int)floorf(s - st->s0);
+    if (k < 0 || k >= st->n)
+        return 0;
+    for (int i = st->start[k]; i < st->start[k + 1]; i++) {
+        int t = st->idx[i];
+        float pa = P(c, t, 0)[axis], lo = 1e30f, hi = -1e30f;
+        if (pa <= plane + EPS_PLANE || pa > plane + BOARD_DEPTH)
+            continue;
+        for (int j = 0; j < 3; j++)
+            lo = fminf(lo, P(c, t, j)[sa]), hi = fmaxf(hi, P(c, t, j)[sa]);
+        if (lo <= s + EPS_PLANE && hi >= s - EPS_PLANE)
+            return 1;
+    }
+    return 0;
+}
+
 static void emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, float floor_y)
 {
     float area = 0, cs = 0, cy = 0;
@@ -1064,6 +1232,8 @@ static void emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], in
         fprintf(stderr, "no source: axis %c plane %.3f s %.3f y %.2f steps\n", axis ? 'z' : 'x', plane, cs, cy / STEP);
 #endif
         c->st.no_source++;
+        if (thin_board(c, axis, plane, cs, cy))
+            return;
         src = (c->flags & HS_MATCH_EDGES) ? matching_side(c, axis, plane, cs, cy, seek, NAN, pick, &cost) : -1;
         if (src < 0 && (src = nearest_side(c, axis, plane, cs, cy)) < 0)
             return;
@@ -1282,9 +1452,9 @@ static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, fl
     qsort(cuts, (size_t)n, sizeof *cuts, cmp_float);
     for (int i = 0; i + 1 < n; i++) {
         float s0 = cuts[i], s1 = cuts[i + 1];
-        if (s1 - s0 < 1e-3f || s1 < smin || s0 > smax)
+        if (s1 - s0 < 1e-3f || s1 < smin || s0 > smax || past_edge(c, axis, plane, (s0 + s1) * 0.5f))
             continue;
-        float d = fminf(1e-3f, (s1 - s0) * 0.25f);
+        float d = fminf(1e-2f, (s1 - s0) * 0.25f); /* well inside the stretch: a 45-degree edge crossing at its end runs through (plane + EPS_PLANE, s1 - EPS_PLANE) */
         float in[2], out[2];
         for (int j = 0; j < 2; j++) {
             float s = j ? s1 - d : s0 + d;
@@ -1292,8 +1462,10 @@ static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, fl
             if (!top_at(c, x, z, &in[j]))
                 goto next;
             x = axis == 0 ? plane - EPS_PLANE : s, z = axis == 0 ? s : plane - EPS_PLANE;
-            if (!top_at(c, x, z, &out[j]) || out[j] < c->ground)
+            if (!ground_beyond(c, plane, x, z, &out[j]) || out[j] < c->ground)
                 out[j] = c->ground;
+            if (out[j] >= in[j] - MIN_DROP)
+                eave_foot(c, axis, plane, s, &out[j]);
         }
         /* Stretch the samples, taken just inside the stretch, to its ends. */
         float span = (s1 - d) - (s0 + d), su = (in[1] - in[0]) / span, sl = (out[1] - out[0]) / span;
@@ -1356,6 +1528,56 @@ static int build_axis(ctx *c, int axis, const int *ups, int nups)
     return c->oom ? -1 : 0;
 }
 
+/* ---- ticket 33: boards drawn from both sides ---- */
+
+/* Does the new triangle have no tile the editor can name? Marked by a normal
+ * with a trace of the other horizontal axis. Edits and light levelling skip it. */
+static int unpaintable(const hs_vertex *v) { return v->nrm[0] != 0 && v->nrm[2] != 0; }
+
+/* Some props are cut-outs: boards modelled on a +x and a +z face, their outline
+ * traced by the triangles, with a strip of top as a cap. The gallows on
+ * bg214_01's stone block is one, a sixth of a cell thick. Turned, the board
+ * facing away was culled and nothing stood for it: only one face of the
+ * gallows showed. Every +a triangle of such a board is drawn again facing -a,
+ * in place, with its own texture and colours.
+ *
+ * A board: BOARD_DEPTH behind the face the top is below it, or there is none
+ * (no solid behind it). A railing or a fence post is one too. */
+static int build_boards(ctx *c)
+{
+    for (int t = 0; t < c->tris && !c->oom; t++) {
+        const float *n = N(c, t);
+        int axis = n[0] >= SIDE_MIN ? 0 : n[2] >= SIDE_MIN ? 2 : -1;
+        if (axis < 0)
+            continue;
+        int sa = axis == 0 ? 2 : 0;
+        float a = P(c, t, 0)[axis], s = 0, y = 0, deep;
+        for (int i = 0; i < 3; i++)
+            s += P(c, t, i)[sa] / 3, y += P(c, t, i)[1] / 3;
+        float x = axis == 0 ? a - BOARD_DEPTH : s, z = axis == 0 ? s : a - BOARD_DEPTH;
+        if (top_at(c, x, z, &deep) && deep >= y - 0.05f)
+            continue;
+        if (!grow(c, 3))
+            break;
+        static const int order[3] = {0, 2, 1};
+        c->osrc[c->on / 3] = (uint32_t)(3 * t);
+        if (c->flags & HS_RECORD_TILES)
+            memset(&c->oshow[c->on / 3], 0, sizeof *c->oshow);
+        for (int j = 0; j < 3; j++) {
+            hs_vertex *v = &c->ov[c->on];
+            hs_colour_src *cs = &c->ocs[c->on];
+            *v = c->v[3 * t + order[j]];
+            v->nrm[0] = v->nrm[1] = v->nrm[2] = 0;
+            v->nrm[axis] = -1.0f, v->nrm[sa] = 1e-6f; /* unpaintable */
+            memset(cs, 0, sizeof *cs);
+            cs->src[0] = cs->src[1] = cs->src[2] = (uint32_t)(3 * t + order[j]);
+            cs->w[0] = 1;
+            c->on++;
+        }
+    }
+    return c->oom ? -1 : 0;
+}
+
 static uint32_t blend(const hs_vertex *mesh, const hs_colour_src *cs, int lit_here);
 static float luminance(uint32_t col);
 
@@ -1396,6 +1618,8 @@ static void level_light(ctx *c)
             continue;
         }
         const hs_vertex *v = &c->ov[i];
+        if (unpaintable(v))
+            continue;
         int axis = v->nrm[0] != 0 ? 0 : 2;
         long long k = ((long long)lroundf(v->pos[axis] * 64.0f) + (1 << 20)) * 4096 * 2 +
                       ((long long)lroundf(v->pos[1] / STEP) + 2048) * 2 + (axis ? 1 : 0);
@@ -1640,6 +1864,8 @@ static int apply_edits(ctx *c, const hs_edit *edits, int n, hs_faces *out)
     for (int i = 0; i < nt; i++) {
         hs_vertex tri[3];
         memcpy(tri, &c->ov[3 * i], sizeof tri);
+        if (unpaintable(&tri[0]))
+            continue; /* a board's other side: no tile the editor can name (ticket 33) */
         int axis = tri[0].nrm[0] != 0 ? 0 : 2, sa = axis == 0 ? 2 : 0;
         float cs = (tri[0].pos[sa] + tri[1].pos[sa] + tri[2].pos[sa]) / 3;
         float cy = (tri[0].pos[1] + tri[1].pos[1] + tri[2].pos[1]) / 3;
@@ -1789,7 +2015,7 @@ int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *
     }
 
     int rc = -1;
-    if (build_grid(&c, ups, nups) < 0)
+    if (build_grid(&c, ups, nups) < 0 || find_partial_cells(&c) < 0)
         goto done;
     for (int a = 0; a < 2; a++)
         for (int s = 0; s < 2; s++)
@@ -1797,7 +2023,7 @@ int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *
                 goto done;
     if (build_tiles(&c) < 0)
         goto done;
-    if (build_axis(&c, 0, ups, nups) < 0 || build_axis(&c, 2, ups, nups) < 0)
+    if (build_axis(&c, 0, ups, nups) < 0 || build_axis(&c, 2, ups, nups) < 0 || build_boards(&c) < 0)
         goto done;
     if (nedits > 0 && apply_edits(&c, edits, nedits, out) < 0)
         goto done;
@@ -1810,7 +2036,7 @@ int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *
 done:
     out->stats = c.st;
     free(ups);
-    free(c.tops.start), free(c.tops.idx);
+    free(c.tops.start), free(c.tops.idx), free(c.tops.part), free(c.tops.outx), free(c.tops.outz);
     free(c.tile);
     for (int a = 0; a < 2; a++)
         for (int s = 0; s < 2; s++)
@@ -2067,6 +2293,8 @@ int hs_format_edit(const hs_edit *e, char *buf, int size)
     char a[32], b[32], r[4][32];
     put_num(a, sizeof a, e->plane);
     int n;
+    if (e->kind == 0) /* a face with no tile of its own (a board's other side, ticket 33): a comment line */
+        return snprintf(buf, (size_t)size, "#");
     if (e->kind == HS_SRC_SIDE) {
         put_num(b, sizeof b, e->src_plane);
         n = snprintf(buf, (size_t)size, "-%c %s %d %d side %c%c %s %d %d", e->axis ? 'z' : 'x', a, e->s, e->k,
