@@ -38,6 +38,10 @@ Tools: `tools/mapfile/decrypt.py` (decryption) and `tools/mapfile/bgmap.py` (rea
      - Units: x and z in cells, y in steps of 1/√6 (0.408).
      - A second stream follows: count × 8 bytes, two colours per vertex.
    - Sections B and E to J weren't decoded.
+   - **Painted story rooms (ticket 33).** 39 map files carry one more texture inside section D, after the mesh: `bgNNN_XX_p00`, 2048×2048, BC7 (three files also have a `p01`). It is a painted picture of the whole scene in the Default View. They are the 38 `bg2xx` files (the event rooms) and `bg009_03`; no other file has one.
+     - **The game shows the picture, not the atlas.** Seen in the game for `bg206_01` (ticket 05's capture `m1-yaw000.png` is its `p00`). The mesh's UVs still point into the section C atlas, which on these maps is a leftover: a checkerboard on `bg206_01`, a tower wall on `bg214_01`'s guillotine. How the game lays the picture on the mesh wasn't looked at (the exe has an `mTexProj` constant).
+     - **The mesh is a stand-in under the picture.** Drawn from the Default View at 64·√2 pixels per unit, `bg214_01`'s mesh lies exactly on its picture: the painted guillotine is one flat +x board (x = 7, z 5 to 6) and a +z triangle under its rope, the wooden platform a plain block.
+     - **`tools/hstest/render.c` and the editor draw these files with the atlas**, so they don't show what the game shows: ticket 39. The mod never turns the view there: story scenes play through camera slot 1 ([camera-code.md](camera-code.md)).
 5. **`bg_common.dat`** has another layout and wasn't decoded. The map objects' geometry is probably there.
 
 ## Terrain: a height grid with only the stock-facing faces
