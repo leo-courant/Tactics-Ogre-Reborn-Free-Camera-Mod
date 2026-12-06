@@ -74,6 +74,8 @@ done                                the user marked this mesh finished (the mod 
 holes roof back open at the -x edge  the user marked holes or missing pieces, with an optional note (the mod ignores it)
 ```
 
+`story room` is one more line, written only by the export into `story-rooms.txt` (see Story rooms): the meshes the file names get no Hidden Sides.
+
 - **The tile:** the new face's direction (`-x` or `-z`), its plane (the x or z where it stands), its cell along the other axis, and its height step (whole steps of 1/√6 from 0).
 - **What it shows:**
   - `side F PLANE CELL STEP`: the side tile of the map facing F (`+x`, `-x`, `+z`, `-z`) at that plane, cell and step.
@@ -100,7 +102,17 @@ holes roof back open at the -x edge  the user marked holes or missing pieces, wi
 A card is listed only if none of its files has a battlefield's name: `bg000_05` stays, as its `op_bg000_05(unused)` mesh is one map with Golyat's west quarter.
 
 - A name hides its whole card: its variants and its map's other meshes (same-maps.txt).
-- Only the editor's list reads it. The mod, `make install` and the export don't: Hidden Sides and painted tiles still apply on every map.
+- Only the editor's list reads it. The mod, `make install` and the export don't: Hidden Sides and painted tiles apply on every map but the story rooms, which are found another way (below).
+
+## Story rooms
+
+The story scenes' rooms (ticket 40) are drawn by the game as a painted picture of the whole scene over a stand-in mesh ([docs/battle-maps.md](../../docs/battle-maps.md), "Painted story rooms"). Anything the mod adds there would be wrong, so they are left as the game draws them.
+
+- **Found in the map files:** a file that carries a painted picture (`bgNNN_XX_p00`) is a story room's, and so is every mesh of its map. That is the 38 `bg2xx` files and `bg009_03`: 24 meshes. Nothing is listed by hand.
+- **Your files are kept.** Edits files for story rooms stay in `mod/edits/`, but the export leaves them out, so the game never reads them. `meshes.py check` names them.
+- **`story-rooms.txt`**, written by the export next to the maps' files: a `story room` line, then one `mesh` line per story-room mesh. The mod builds no Hidden Sides and applies no painted tiles to a mesh it names, and its log says so.
+- `check` refuses a map where some files carry a picture and others don't: a battle map would lose its Hidden Sides.
+- The editor still shows these maps (with "show all", as `not-battles.txt` names them all), with the atlas, not the picture (ticket 39).
 - No battle table naming a Battle's map file was found (ticket 23 says where it was looked for), so the list is kept by hand from the names; the game's files don't change.
 
 ## For scripts
@@ -110,6 +122,7 @@ A card is listed only if none of its files has a battlefield's name: `bg000_05` 
 - every edits file names meshes of map files (maps with several files are noted: the export merges them);
 - `same-maps.txt` names known map files, at least two meshes a line, and each mesh on one line only;
 - `not-battles.txt` names known map files;
+- no map has files with a painted picture and files without (story rooms);
 - the generator itself (`tools/hstest`, the mod's own parser) accepts each map's file as exported and applies it to each mesh of the map. Painted tiles that find no new face are listed but don't fail the check.
 
 `meshes.py similar` compares every two meshes of the same size, as their triangles rounded to 0.01 in any vertex order. It lists the pairs that share at least 80% of their triangles (the triangles both have over the triangles either has). Above 0.92 they were all one map; between 0.80 and 0.90 some were and some were only flat strips alike, so the list is checked by eye. The result is cached in `analysis/editor/cache/similar.json`.

@@ -2201,9 +2201,11 @@ static int parse_edit(char **tok, int nt, hs_edit *e)
 }
 
 int hs_parse_edits(const char *text, int count, uint32_t sum, hs_edit **edits, int *meshes, int *matched,
-                   int *bad_line)
+                   int *story_room, int *bad_line)
 {
     *edits = NULL, *meshes = 0, *matched = 0, *bad_line = 0;
+    if (story_room)
+        *story_room = 0;
     int n = 0, cap = 0, line = 0;
     const char *p = text;
     while (*p) {
@@ -2250,6 +2252,11 @@ int hs_parse_edits(const char *text, int count, uint32_t sum, hs_edit **edits, i
             continue; /* the editor's mark that the user finished this mesh; nothing to build */
         if (!strcmp(tok[0], "holes"))
             continue; /* the user's mark that this mesh has holes or missing pieces to fix, with an optional note */
+        if (!strcmp(tok[0], "story") && nt == 2 && !strcmp(tok[1], "room")) {
+            if (story_room) /* story-rooms.txt (ticket 40): these meshes get no Hidden Sides */
+                *story_room = 1;
+            continue;
+        }
         if (n == cap) {
             cap = cap ? 2 * cap : 64;
             hs_edit *grown = realloc(*edits, sizeof **edits * (size_t)cap);

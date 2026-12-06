@@ -65,7 +65,7 @@ int main(int argc, char **argv)
         long esize;
         char *text = slurp(argv[4], &esize);
         int meshes, matched, bad;
-        nedits = hs_parse_edits(text, count, hs_mesh_sum(v, count), &edits, &meshes, &matched, &bad);
+        nedits = hs_parse_edits(text, count, hs_mesh_sum(v, count), &edits, &meshes, &matched, NULL, &bad);
         if (nedits < 0) {
             fprintf(stderr, "%s:%d: not an edit\n", argv[4], bad);
             return 1;

@@ -102,6 +102,8 @@ KNOWN LIMITS
   structures may still look plain or patchy from behind. Maps are being
   finished by hand: the files in tor-free-camera-edits say which of the
   game's own tiles each new side shows (one file per map, no game images).
+  Its story-rooms.txt names the rooms of the story scenes, which the game
+  draws as a painted picture: the mod leaves those as the game draws them.
   Without the folder the mod fills every side by its own rules.
 - Controllers the game reads through DirectInput instead of XInput (for
   example a PlayStation controller with Steam Input turned off) don't get

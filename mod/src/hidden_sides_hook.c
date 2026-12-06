@@ -111,7 +111,13 @@ static void dump_mesh(const hs_vertex *mesh, int count, uint32_t sum)
  * DLL, one file per map, made with tools/editor. Each names the mesh it was
  * painted on (vertex count and hs_mesh_sum), or several when one map comes as
  * several meshes (ticket 24), which is how a loaded mesh finds its file. The folder is read again whenever a mesh is built (once per map),
- * so a changed file takes effect at the next map, or on switching hs.py modes. */
+ * so a changed file takes effect at the next map, or on switching hs.py modes.
+ *
+ * Story rooms (ticket 40): the folder's story-rooms.txt, written at install by
+ * tools/editor/meshes.py, names under a `story room` mark the meshes the game
+ * draws as a painted picture over a stand-in mesh. Those get no Hidden Sides and
+ * no painted tiles, in every hs.py mode: the game draws them as it does
+ * without the mod. */
 #define EDITS_ON 0x100
 #define EDITS_DIR L"tor-free-camera-edits"
 
@@ -132,11 +138,13 @@ static char *read_text(const wchar_t *path)
     return text;
 }
 
-/* The edits painted on this mesh, or NULL (*n = 0). Free the result. */
-static hs_edit *find_edits(int count, uint32_t sum, int *n, wchar_t *file, int file_size)
+/* The edits painted on this mesh, or NULL (*n = 0). Free the result. *story is
+ * set if a file with the story room mark names the mesh; then there are no
+ * edits, and file names that file. */
+static hs_edit *find_edits(int count, uint32_t sum, int *n, int *story, wchar_t *file, int file_size)
 {
-    wchar_t pattern[MAX_PATH], path[MAX_PATH];
-    *n = 0;
+    wchar_t pattern[MAX_PATH], path[MAX_PATH], story_file[104];
+    *n = 0, *story = 0;
     file[0] = 0;
     if (!mod_file_path(EDITS_DIR L"\\*.txt", pattern, MAX_PATH))
         return NULL;
@@ -153,15 +161,20 @@ static hs_edit *find_edits(int count, uint32_t sum, int *n, wchar_t *file, int f
         if (!text)
             continue;
         hs_edit *e;
-        int meshes, matched, bad;
-        int ne = hs_parse_edits(text, count, sum, &e, &meshes, &matched, &bad);
+        int meshes, matched, story_room, bad;
+        int ne = hs_parse_edits(text, count, sum, &e, &meshes, &matched, &story_room, &bad);
         free(text);
         if (ne < 0) {
             if (bad)
                 log_line("hidden sides: %ls line %d is not an edit; file skipped", fd.cFileName, bad);
             continue;
         }
-        if (matched && !found) {
+        if (matched && story_room) {
+            if (!*story)
+                lstrcpynW(story_file, fd.cFileName, 104);
+            *story = 1;
+            free(e);
+        } else if (matched && !found) {
             found = e, *n = ne;
             lstrcpynW(file, fd.cFileName, file_size);
         } else {
@@ -169,6 +182,10 @@ static hs_edit *find_edits(int count, uint32_t sum, int *n, wchar_t *file, int f
         }
     } while (FindNextFileW(find, &fd));
     FindClose(find);
+    if (*story) {
+        free(found), found = NULL, *n = 0;
+        lstrcpynW(file, story_file, file_size);
+    }
     return found;
 }
 
@@ -195,9 +212,18 @@ static mesh_entry *find_or_build(const hs_vertex *mesh, int count, int flags)
     LARGE_INTEGER f, t0, t1;
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&t0);
-    int nedits = 0;
+    int nedits = 0, story = 0;
     wchar_t file[104];
-    hs_edit *edits = flags & EDITS_ON ? find_edits(count, sum, &nedits, file, 104) : NULL;
+    hs_edit *edits = find_edits(count, sum, &nedits, &story, file, 104);
+    if (story) {
+        dump_mesh(mesh, count, sum);
+        log_line("hidden sides: mesh %p (%d vertices, key %d %08x): a story room (%ls): drawn as the game draws it, "
+                 "no Hidden Sides built, no painted tiles applied",
+                 (void *)mesh, count, count, sum, file);
+        return slot; /* built = 0: draws nothing, and isn't looked up again for this mesh */
+    }
+    if (!(flags & EDITS_ON))
+        free(edits), edits = NULL, nedits = 0;
     int rc = hs_build_edited(mesh, count, flags & ~EDITS_ON, edits, nedits, &slot->faces);
     free(edits);
     QueryPerformanceCounter(&t1);

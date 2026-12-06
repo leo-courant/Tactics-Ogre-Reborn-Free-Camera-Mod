@@ -40,11 +40,18 @@ be widened in hs_mesh_sum, the hook and the editor together.
   meshes.py export DIR [--crlf]
                      write one edits file per map into DIR (never mod/edits) as the game
                      reads it: one mesh line per mesh of the map (same-maps.txt), and the
-                     map's files merged.
+                     map's files merged; story rooms left out, and story-rooms.txt.
 
 Not every map file is a Battle's map (ticket 23): not-battles.txt, beside this script, lists
 by hand the cutscene stages, small rooms and test maps, each with why. The editor's map list
 hides them unless "show all" is on; the mod and the export don't look at it.
+
+Story rooms (ticket 40) are found in the map files themselves: a file that carries a painted
+picture of the whole scene (bgNNN_XX_p00, ticket 33; the 38 bg2xx files and bg009_03) is one,
+and so is every mesh of its map. The game draws the picture over a stand-in mesh, so the mod
+leaves them as the game draws them: `export` leaves their edits files out (mod/edits keeps them)
+and writes story-rooms.txt, a mesh line per story-room mesh under a `story room` mark, which
+tells the mod to build no Hidden Sides there.
 
 Options: --bg DIR (the game's Data/bg), --edits DIR (default mod/edits), --same FILE
 (default same-maps.txt), --not-battles FILE (default not-battles.txt).
@@ -73,6 +80,7 @@ NOT_BATTLES = os.path.join(HERE, 'not-battles.txt')
 SIMILAR = 0.8  # `similar` lists pairs sharing at least this share of their triangles
 DEFAULT_BG = os.path.expanduser('~/.local/share/Steam/steamapps/common/Tactics Ogre Reborn/Data/bg')
 MAP_RE = re.compile(r'^bg\d{3}_[0-9A-F]{2}_.*\.dat$')  # battle maps (not bg_common.dat)
+STORY_FILE = 'story-rooms.txt'  # written by export into the game's folder, never into mod/edits
 EDIT_RE = re.compile(r'^-[xz] \S+ -?\d+ -?\d+ (side|top|rect)( |$)')  # an edit line, roughly; the C has the last word
 
 
@@ -92,13 +100,15 @@ def key_of(raw):
 
 
 def _survey_one(path):
-    raw = BgMap(path).raw_vertices
+    m = BgMap(path)
+    raw = m.raw_vertices
     geo = hashlib.sha1(b''.join(raw[36 * i:36 * i + 24] for i in range(len(raw) // 36))).hexdigest()
-    return {'key': key_of(raw), 'geometry': geo[:16]}
+    return {'key': key_of(raw), 'geometry': geo[:16], 'picture': bool(m.pictures)}
 
 
 def survey(bg):
-    """{map name: {'key', 'geometry'}} for every battle map in bg, cached by file size and time."""
+    """{map name: {'key', 'geometry', 'picture'}} for every battle map in bg, cached by file size and
+    time. picture: the file carries a painted picture of the scene (a story room's, ticket 40)."""
     os.makedirs(CACHE, exist_ok=True)
     cache_p = os.path.join(CACHE, 'keys.json')
     try:
@@ -112,7 +122,7 @@ def survey(bg):
         st = os.stat(os.path.join(bg, f))
         stamp = '%d %d' % (st.st_size, st.st_mtime_ns)
         c = cache.get(f[:-4])
-        if c and c.get('stamp') == stamp:
+        if c and c.get('stamp') == stamp and 'picture' in c:
             out[f[:-4]] = c
         else:
             todo.append((f[:-4], stamp))
@@ -173,6 +183,30 @@ def hidden_maps(keys, fam, nb):
     """{the map's first mesh key: why} for every map that not-battles.txt names a file of.
     A name hides the whole map: its variants and its other meshes (same-maps.txt)."""
     return {fam[keys[n]['key']][0]: why for n, why in nb.items() if n in keys}
+
+
+def story_rooms(keys, fam):
+    """{mesh key: [its map files]} for every mesh of a story room (ticket 40): a map one of whose files
+    carries a painted picture of the scene. The game draws the picture over a stand-in mesh, so the
+    mod builds no Hidden Sides there and applies no painted tiles."""
+    pic = {keys[n]['key'] for n in keys if keys[n]['picture']}
+    out = {}
+    for n in sorted(keys):
+        k = keys[n]['key']
+        if any(f in pic for f in fam[k]):
+            out.setdefault(k, []).append(n)
+    return out
+
+
+def story_problems(keys, story):
+    """A story room's map with a file that carries no picture: a battle map would lose its Hidden Sides."""
+    out = []
+    for k, names in story.items():
+        plain = [n for n in names if not keys[n]['picture']]
+        if plain:
+            out.append(f'mesh {k} is a story room\'s (a file of its map carries a painted picture), but '
+                       f'{" ".join(plain)} carries none: the mod would build it no Hidden Sides')
+    return out
 
 
 def same_problems(keys, same):
@@ -298,7 +332,7 @@ def family_files(fam, by_key, key):
 
 def problems(keys, groups, files, same=(), nb=None):
     """Everything `check` refuses, one line each."""
-    out = same_problems(keys, same)
+    out = same_problems(keys, same) + story_problems(keys, story_rooms(keys, families(keys, same)))
     out += [f'not-battles.txt: no map file {n}' for n in (nb or {}) if n not in keys]
     for k, names in clashes(keys, groups).items():
         out.append(f'key {k} is shared by different meshes: {" ".join(names)}')
@@ -375,19 +409,50 @@ def by_map(keys, same, files):
     return out
 
 
+def battle_maps(keys, same, files):
+    """by_map without the story rooms' maps, and [the story rooms' edits files] apart (ticket 40)."""
+    story = story_rooms(keys, families(keys, same))
+    maps, left = [], []
+    for main, fs in by_map(keys, same, files):
+        if files[main]['key'] in story:
+            left += fs
+        else:
+            maps.append((main, fs))
+    return maps, left
+
+
+def story_text(keys, same):
+    """story-rooms.txt as the game reads it: the `story room` mark, then a mesh line per story-room
+    mesh, naming its map files in a comment."""
+    story = story_rooms(keys, families(keys, same))
+    lines = ['# Story rooms (ticket 40), written by tools/editor/meshes.py export. Each mesh below is a map',
+             '# whose files carry a painted picture of the scene (_p00), which the game draws over a stand-in',
+             '# mesh. The mod builds no Hidden Sides there and applies no painted tiles: the game draws these',
+             '# rooms as it does without the mod.',
+             'story room']
+    for k, names in sorted(story.items(), key=lambda kv: kv[1][0]):
+        lines.append('mesh %d %s  # %s' % (int(k.split()[0]), k.split()[1], ' '.join(names)))
+    return '\n'.join(lines) + '\n', len(story)
+
+
 def export(keys, same, edits_dir, dst, crlf=False):
-    """Writes one edits file per map into dst as the game reads it (merged). Returns how many."""
+    """Writes one edits file per map into dst as the game reads it (merged), leaving out the story
+    rooms, and story-rooms.txt. Returns (maps written, story-room meshes, edits files left out)."""
     d = os.path.realpath(dst)
     if any(d == os.path.realpath(e) or d.startswith(os.path.realpath(e) + os.sep) for e in (edits_dir, EDITS)):
         raise SystemExit(f'export: {dst} is the edits folder; the painted files are never rewritten')
     fam = families(keys, same)
     os.makedirs(dst, exist_ok=True)
-    maps = by_map(keys, same, edit_files(edits_dir))
+    maps, left = battle_maps(keys, same, edit_files(edits_dir))
+    nl = '\r\n' if crlf else '\n'
     for main, fs in maps:
         text = merged([open(os.path.join(edits_dir, f), encoding='utf-8').read() for f in fs], fam)
-        with open(os.path.join(dst, main), 'w', encoding='utf-8', newline='\r\n' if crlf else '\n') as out:
+        with open(os.path.join(dst, main), 'w', encoding='utf-8', newline=nl) as out:
             out.write(text.replace('\r\n', '\n'))
-    return len(maps)
+    text, n = story_text(keys, same)
+    with open(os.path.join(dst, STORY_FILE), 'w', encoding='utf-8', newline=nl) as out:
+        out.write(text)
+    return len(maps), n, left
 
 
 def applied(bg, keys, groups, files, edits_dir, same=()):
@@ -399,7 +464,7 @@ def applied(bg, keys, groups, files, edits_dir, same=()):
     fam = families(keys, same)
     bad, notes = [], []
     with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-        for main, fs in by_map(keys, same, files):
+        for main, fs in battle_maps(keys, same, files)[0]:
             if any(files[f]['bad'] or files[f]['key'] not in groups for f in fs):
                 continue  # already reported
             p = os.path.join(tmp, main)
@@ -453,7 +518,9 @@ def main():
     if a.what == 'export':
         if not a.dir:
             ap.error('export needs a folder')
-        print(f'exported {export(keys, same, a.edits, a.dir, a.crlf)} maps\' edits files to {a.dir}')
+        n, story, left = export(keys, same, a.edits, a.dir, a.crlf)
+        print(f'exported {n} maps\' edits files to {a.dir}, and {STORY_FILE} ({story} story-room meshes, '
+              f'drawn as the game draws them; left out: {" ".join(left) or "nothing"})')
         return 0
     files = edit_files(a.edits)
     if a.what == 'holes':
@@ -468,6 +535,10 @@ def main():
     more, notes = applied(a.bg, keys, groups, files, a.edits, same)
     bad += more
     notes += merges(keys, same, files)
+    story = story_rooms(keys, families(keys, same))
+    left = battle_maps(keys, same, files)[1]
+    notes.append(f'story rooms (ticket 40): {len(story)} meshes, {sum(len(n) for n in story.values())} map files; '
+                 f'their edits files are kept but left out of the export: {" ".join(left) or "none"}')
     shared = sum(1 for n in groups.values() if len(n) > 1)
     print(f'{len(keys)} map files, {len(groups)} meshes ({shared} shared by variants), '
           f'{len(clashes(keys, groups))} key clashes, {len(same)} maps with several meshes, '

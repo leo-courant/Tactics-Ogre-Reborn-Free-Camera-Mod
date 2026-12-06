@@ -25,12 +25,14 @@ A map file is encrypted (decrypt.py), then a zip holding one file, "pack":
          count vertices of 36 bytes: position xyz, normal xyz (f32), colour (BGRA u32),
          uv (f32); a non-indexed triangle list, triangle k = vertices 3k..3k+2.
          Units: x and z in cells, y in steps of 1/sqrt(6). A second stream follows
-         (count, 8 bytes per vertex: two colours).
-  C      textures (names like bg000_00_c1_t00-<hash>)
+         (count, 8 bytes per vertex: two colours). The 39 story-room files then carry
+         one or two painted pictures as btx, named bgNNN_XX_p00-<hash> (ticket 33).
+  C     textures (names like bg000_00_c1_t00-<hash>)
 """
 import io
 import math
 import os
+import re
 import struct
 import sys
 import zipfile
@@ -64,6 +66,20 @@ class BgMap:
          self.maxh) = struct.unpack_from('<6H', self.b, 0x40)
         self.verts = self._vertices()
         self.tris = [self.verts[3 * k:3 * k + 3] for k in range(len(self.verts) // 3)]
+        self.pictures = self._pictures()
+
+    def _pictures(self):
+        """Names of the painted pictures in section D, after the mesh (bgNNN_XX_p00-<hash>, ticket 33):
+        only the story rooms have one, and the game draws it instead of the atlas."""
+        d, b = self.sections['D'], self.b
+        end = min([o for o in self.sections.values() if o > d] or [len(b)])
+        out, i = [], b.find(b'btx\0', d, end)
+        while i >= 0:
+            name = b[i + 0x34:i + 0x80].split(b'\0')[0].decode(errors='replace')
+            if re.search(r'_p\d\d-', name):
+                out.append(name)
+            i = b.find(b'btx\0', i + 4, end)
+        return out
 
     def _vertices(self):
         d = self.sections['D']

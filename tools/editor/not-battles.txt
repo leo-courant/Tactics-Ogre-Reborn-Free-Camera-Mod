@@ -1,5 +1,6 @@
 # Maps that are not Battles (ticket 23): the editor's map list hides them unless "show all" is on.
-# The mod is not affected: Hidden Sides still run on every map the game loads.
+# The mod is not affected: Hidden Sides run on every map the game loads, except the story rooms,
+# which meshes.py finds by their painted picture, not by this list (ticket 40).
 #
 # One map file a line, then why. A name hides its whole card: the files with its mesh and
 # the other meshes of its map (same-maps.txt). `meshes.py check` refuses a name that is no
