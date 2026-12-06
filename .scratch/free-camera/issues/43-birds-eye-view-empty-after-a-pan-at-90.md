@@ -6,7 +6,7 @@ Found by the agent on ticket 18 (2026-12-06), in passing; not caused by that tic
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-06)
 
 ## What happens
 
