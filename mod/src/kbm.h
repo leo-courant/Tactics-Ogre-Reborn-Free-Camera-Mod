@@ -10,7 +10,7 @@ void kbm_install(uint8_t *exe_base);
 
 /* Once a frame, from the pad poll (camera_mode.c): acts on the keys and the
  * mouse. awaiting: whether the game is Awaiting Input. */
-void kbm_tick(double now, float dt, int awaiting);
+void kbm_tick(double now, int awaiting);
 
 /* Whether the keyboard's Camera Mode is on (the pad is then kept neutral). */
 int kbm_camera_mode(void);

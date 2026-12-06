@@ -32,19 +32,13 @@ int yaw_frame_to_eye(float out[3]);
 
 /* Turning the Yaw Offset (ticket 08). The turn shows from the next frame. */
 
-/* Turns it by degrees at once (a Free Turn's step); stops any eased turn. */
-void yaw_turn_by(float degrees);
-
 /* Turns it by degrees, eased over about the game's own view step (0.3 s for
- * a quarter). Added to an eased turn in progress, so flicks chain. */
+ * a quarter). Added to an eased turn in progress, so Quarter Turns chain. */
 void yaw_animate_by(float degrees);
 
-/* Eases it the short way round to degrees (settling, Reset Camera). */
+/* Eases it the short way round to degrees (a Quarter Turn, Reset Camera). */
 void yaw_animate_to(float degrees);
 
 /* Where the Yaw Offset is heading: the end of the eased turn in progress,
  * else the offset itself, in [0, 360). */
 float yaw_target_degrees(void);
-
-/* Whether an eased turn is in progress. */
-int yaw_animating(void);

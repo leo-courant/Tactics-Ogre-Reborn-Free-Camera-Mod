@@ -15,7 +15,5 @@ void camera_mode_install(uint8_t *exe_base, code_range text, uint8_t *pad_poll);
  * names the device for the log. "Right" is the way the game's own right-stick
  * view step turns. */
 void camera_quarter_turn(int right, const char *by); /* eased, to the next Quarter Angle */
-void camera_free_turn(float degrees_right);          /* at once */
-void camera_settle(const char *by);                  /* onto a Quarter Angle, if near one */
 void camera_reset(const char *by);                   /* Reset Camera, eased */
 void camera_zoom_step(int in);                       /* one step of the game's zoom, next frame */

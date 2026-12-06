@@ -14,7 +14,7 @@ This departs from [ADR 0002](0002-yaw-through-the-game-camera.md)'s rule of neve
 
 ## Consequences
 
-- **Quarter turns only.** A sprite has four facings. Between Quarter Angles the nearest one is shown. The switch happens 5° past the halfway point, so a Yaw Offset of exactly 45° doesn't flicker.
+- **Quarter turns only.** A sprite has four facings. Between Quarter Angles the nearest one is shown. The switch happens 5° past the halfway point, so a Yaw Offset of exactly 45° doesn't flicker. Because no facing matches an angle in between, the camera itself turns in Quarter Turns only ([ADR 0005](0005-quarter-turns-only.md)), so the view is between Quarter Angles only during a turn's animation.
 - **Up to a quarter of a second of lag.** A sprite picks up the new table entry at its next keyframe. That's at most 16 ticks when idle. Animations with longer keyframes switch later.
 - **Every sprite bank is turned**, not only units, so spell and effect animations that use directions turn too. Not checked yet.
 - **A few places still use the unturned direction.** Three draw paths mirror an extra offset (sprite `+0x54`) for odd directions (`0x2e2a51`, `0x2e236e`, `0x2e33e0`). The front/back anchor check `0x2e2770` does too. The offset is 0 when idle; attack and knockback animations haven't been checked. That belongs with sprite placement (ticket 15).

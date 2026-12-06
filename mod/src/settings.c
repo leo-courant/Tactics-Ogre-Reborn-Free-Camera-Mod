@@ -2,7 +2,9 @@
  *
  * A plain .ini: [sections], name = value, and comments after ; or #. Names
  * and values are not case-sensitive. Each entry is checked on its own: a bad
- * one keeps its default and is logged, the rest still apply. */
+ * one keeps its default and is logged, the rest still apply. Entries of the
+ * Free Turn, gone in ticket 38, are skipped without a word: a player's older
+ * file still has them. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,9 +16,6 @@
 #include "settings.h"
 
 static const settings DEFAULTS = {
-    .stick_turn_speed = 120.0f,
-    .mouse_turn_speed = 0.25f,
-    .settle_degrees = 10.0f,
     .pad_camera_mode = PAD_LT,
     .pad_reset_camera = XINPUT_GAMEPAD_LEFT_THUMB,
     .key_camera_mode = VK_TAB,
@@ -120,16 +119,6 @@ static int parse_bool(const char *v, int *out)
     return 0;
 }
 
-static int parse_float(const char *v, float lo, float hi, float *out)
-{
-    char *end;
-    double d = strtod(v, &end);
-    if (end == v || *end || d < lo || d > hi)
-        return 0;
-    *out = (float)d;
-    return 1;
-}
-
 static char *trim(char *s)
 {
     while (*s == ' ' || *s == '\t')
@@ -156,16 +145,11 @@ static int apply(settings *s, const char *section, const char *name, const char 
 #define IS(sec, n) (!lstrcmpiA(section, sec) && !lstrcmpiA(name, n))
 #define BAD(what) (problem(line, "%s: \"%s\" isn't " what "; keeping the default", name, v), 1)
     int i;
-    if (IS("camera", "stick_turn_speed"))
-        return parse_float(v, 1, 1000, &s->stick_turn_speed) || BAD("a speed from 1 to 1000");
-    if (IS("camera", "mouse_turn_speed"))
-        return parse_float(v, 0.01f, 10, &s->mouse_turn_speed) || BAD("a speed from 0.01 to 10");
-    if (IS("camera", "settle_degrees"))
-        return parse_float(v, 0, 45, &s->settle_degrees) || BAD("from 0 to 45");
+    if (IS("camera", "stick_turn_speed") || IS("camera", "mouse_turn_speed") || IS("camera", "settle_degrees") ||
+        IS("camera", "invert_mouse_turn"))
+        return 1; /* the Free Turn's, gone (ticket 38) */
     if (IS("camera", "invert_stick_turn"))
         return parse_bool(v, &s->invert_stick_turn) || BAD("true or false");
-    if (IS("camera", "invert_mouse_turn"))
-        return parse_bool(v, &s->invert_mouse_turn) || BAD("true or false");
     if (IS("camera", "invert_stick_zoom"))
         return parse_bool(v, &s->invert_stick_zoom) || BAD("true or false");
     if (IS("camera", "invert_wheel_zoom"))
@@ -277,12 +261,9 @@ static void read_file(const wchar_t *path)
 
     current = s;
     loaded = 1;
-    log_line("settings: read tor-free-camera.ini (%d problem%s): stick %.0f deg/s, mouse %.2f deg/px, settle %.0f deg, "
-             "invert stick turn %d, mouse turn %d, stick zoom %d, wheel zoom %d; pad camera mode %#x, reset %#x, %s "
-             "stick; keys camera mode %#x, quarter turns %#x/%#x, reset %#x",
-             problems, problems == 1 ? "" : "s", (double)s.stick_turn_speed, (double)s.mouse_turn_speed,
-             (double)s.settle_degrees, s.invert_stick_turn, s.invert_mouse_turn, s.invert_stick_zoom,
-             s.invert_wheel_zoom, s.pad_camera_mode, s.pad_reset_camera, s.pad_left_stick ? "left" : "right",
+    log_line("settings: read tor-free-camera.ini (%d problem%s): invert stick turn %d, stick zoom %d, wheel zoom %d; "
+             "pad camera mode %#x, reset %#x, %s stick; keys camera mode %#x, quarter turns %#x/%#x, reset %#x",
+             problems, problems == 1 ? "" : "s", s.invert_stick_turn, s.invert_stick_zoom, s.invert_wheel_zoom, s.pad_camera_mode, s.pad_reset_camera, s.pad_left_stick ? "left" : "right",
              s.key_camera_mode, s.key_turn_left, s.key_turn_right, s.key_reset_camera);
 }
 

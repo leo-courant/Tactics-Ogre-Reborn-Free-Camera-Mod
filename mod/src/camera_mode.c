@@ -28,17 +28,19 @@
  * LT by default) the game gets a neutral pad, with one exception: when the
  * camera stick is pushed mostly up or down, that becomes the right stick's
  * up/down alone, so the game steps its own zoom.
- *   - Camera stick left/right: the turn starts at once as a Free Turn. Let
- *     go within FLICK_SECONDS and it's a Quarter Turn: an eased turn on to
- *     the next Quarter Angle that way. Held longer, it stays a Free Turn, and
- *     on letting go it settles onto a Quarter Angle within the settle setting.
+ *   - Camera stick left/right: each push past STICK_START is one Quarter
+ *     Turn that way, eased on to the next Quarter Angle. The stick has to
+ *     come back inside STICK_CENTRE before the next push counts; holding it
+ *     does nothing more. A push during a turn adds to it, so pushes chain.
+ *     There is no Free Turn (ticket 38, ADR 0005): the view only rests on a
+ *     Quarter Angle.
  *   - Reset button (L3): Reset Camera, eased.
  *   - The Camera Mode button let go within TAP_SECONDS, with nothing else
  *     touched: the game gets a press of TAP_REPLAY_SECONDS (so L2's Chariot
  *     Tarot keeps working).
  * Letting go, or the game no longer Awaiting Input, ends Camera Mode and
  * keeps the Yaw Offset. While the keyboard's Camera Mode is on, the pad is
- * neutral too. Speeds, inverts and bindings come from settings.c.
+ * neutral too. Inverts and bindings come from settings.c.
  */
 
 #include <math.h>
@@ -75,7 +77,6 @@ static const char CAMERA_INPUT_PATTERN[] =
 #define TAP_REPLAY_POLLS 3
 #define STICK_START 0.5f       /* a stick gesture starts past this */
 #define STICK_CENTRE 0.3f      /* and ends back inside this */
-#define FLICK_SECONDS 0.2      /* a turn let go sooner is a Quarter Turn */
 /* Pushing the stick right (or a Quarter Turn right) turns the view the way
  * the game's own right-stick view step does: its right Bird's-eye View turns
  * the map anticlockwise on screen, which is a falling Yaw Offset (cursor.c:
@@ -164,12 +165,6 @@ static float wrap(float d)
     return d < 0.0f ? d + 360.0f : d;
 }
 
-static float off_by(float a, float b)
-{
-    float d = wrap(b - a);
-    return d > 180.0f ? d - 360.0f : d;
-}
-
 /* The next Quarter Angle from base in direction dir (+1: a rising offset). */
 static float next_quarter(float base, int dir)
 {
@@ -178,32 +173,12 @@ static float next_quarter(float base, int dir)
     return wrap(q * 90.0f);
 }
 
-static void quarter_turn_from(float base, int dir, const char *by)
-{
-    float q = next_quarter(base, dir);
-    yaw_animate_to(q);
-    log_line("camera mode: Quarter Turn to %.0f degrees (%s)", (double)q, by);
-}
-
+/* From where the Yaw Offset is heading, so a turn during a turn adds to it. */
 void camera_quarter_turn(int right, const char *by)
 {
-    quarter_turn_from(yaw_target_degrees(), right ? RIGHT_TURN : -RIGHT_TURN, by);
-}
-
-void camera_free_turn(float degrees_right)
-{
-    yaw_turn_by((float)RIGHT_TURN * degrees_right);
-}
-
-void camera_settle(const char *by)
-{
-    float y = yaw_offset_degrees(), q = wrap(roundf(y / 90.0f) * 90.0f);
-    if (fabsf(off_by(y, q)) <= settings_get()->settle_degrees) {
-        yaw_animate_to(q);
-        log_line("camera mode: Free Turn (%s) let go at %.0f degrees, settling on %.0f", by, (double)y, (double)q);
-    } else {
-        log_line("camera mode: Free Turn (%s) let go at %.0f degrees", by, (double)y);
-    }
+    float q = next_quarter(yaw_target_degrees(), right ? RIGHT_TURN : -RIGHT_TURN);
+    yaw_animate_to(q);
+    log_line("camera mode: Quarter Turn to %.0f degrees (%s)", (double)q, by);
 }
 
 void camera_reset(const char *by)
@@ -227,9 +202,6 @@ typedef struct {
     int touched;             /* anything but the Camera Mode button used: not a tap */
     int reset_was_down;
     int gesture, stick_wait; /* stick_wait: deflected on entry; wait for the centre */
-    double gesture_at;
-    int gesture_right;
-    float gesture_base;      /* where the Yaw Offset was heading when the turn began */
     /* After Camera Mode: inputs hidden until let go, and the tap replay. */
     WORD hide_buttons;
     int hide_lt, hide_rt, hide_ls, hide_rs;
@@ -262,20 +234,9 @@ static int held(const XINPUT_GAMEPAD *g, uint32_t b)
     return (g->wButtons & b) != 0;
 }
 
-/* The camera stick's turn gesture ends: a flick is a Quarter Turn; a held
- * turn settles onto a Quarter Angle if it's close to one. */
-static void end_turn(pad_state *p, double now)
-{
-    if (now - p->gesture_at < FLICK_SECONDS)
-        quarter_turn_from(p->gesture_base, p->gesture_right ? RIGHT_TURN : -RIGHT_TURN, "stick flick");
-    else
-        camera_settle("stick");
-    p->gesture = GESTURE_NONE;
-}
-
 /* One pad state in Camera Mode: steers the camera, and returns what the game
  * gets (neutral, or just the right stick's up/down for the zoom). */
-static XINPUT_GAMEPAD camera_mode_input(pad_state *p, const XINPUT_GAMEPAD *g, double now, float dt)
+static XINPUT_GAMEPAD camera_mode_input(pad_state *p, const XINPUT_GAMEPAD *g)
 {
     const settings *s = settings_get();
     XINPUT_GAMEPAD out;
@@ -304,27 +265,13 @@ static XINPUT_GAMEPAD camera_mode_input(pad_state *p, const XINPUT_GAMEPAD *g, d
             break;
         if (fabsf(x) >= fabsf(axis(sy))) {
             p->gesture = GESTURE_TURN;
-            p->gesture_at = now;
-            p->gesture_right = (x > 0.0f) != (s->invert_stick_turn != 0);
-            p->gesture_base = yaw_target_degrees();
+            camera_quarter_turn((x > 0.0f) != (s->invert_stick_turn != 0), "stick");
         } else {
             p->gesture = GESTURE_ZOOM;
             log_line("camera mode: zoom %s (stick)", (sy > 0) != (s->invert_stick_zoom != 0) ? "up" : "down");
         }
         break;
-    case GESTURE_TURN:
-        if (size < STICK_CENTRE) {
-            end_turn(p, now);
-            break;
-        }
-        /* A flick chained onto an eased turn lets that turn run on. */
-        if (yaw_animating() && now - p->gesture_at < FLICK_SECONDS)
-            break;
-        float u = (fabsf(x) - 0.25f) / 0.75f;
-        u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
-        float deg = s->stick_turn_speed * u * u * dt;
-        camera_free_turn(p->gesture_right ? deg : -deg);
-        break;
+    case GESTURE_TURN: /* the turn was made on the push; wait for the centre */
     case GESTURE_ZOOM:
         if (size < STICK_CENTRE)
             p->gesture = GESTURE_NONE;
@@ -362,8 +309,6 @@ static void hide_held(pad_state *p, const XINPUT_GAMEPAD *g)
 
 static void leave_camera_mode(pad_state *p, const XINPUT_GAMEPAD *g, double now, int button_down)
 {
-    if (p->gesture == GESTURE_TURN)
-        end_turn(p, now);
     p->camera_mode = 0;
     p->gesture = GESTURE_NONE;
     hide_held(p, g);
@@ -424,8 +369,6 @@ static int hidden(const pad_state *p, uint32_t b)
 static void filter(DWORD index, XINPUT_GAMEPAD *g, double now, int awaiting)
 {
     pad_state *p = &pads[index];
-    float dt = p->last_t > 0.0 ? (float)(now - p->last_t) : 0.0f;
-    dt = dt < 0.0f ? 0.0f : dt > 0.1f ? 0.1f : dt;
     p->last_t = now;
     uint32_t mode = settings_get()->pad_camera_mode;
     int down = held(g, mode);
@@ -448,7 +391,7 @@ static void filter(DWORD index, XINPUT_GAMEPAD *g, double now, int awaiting)
 
     if (p->camera_mode) {
         XINPUT_GAMEPAD raw = *g;
-        *g = camera_mode_input(p, &raw, now, dt);
+        *g = camera_mode_input(p, &raw);
         return;
     }
     gameplay_input(p, g, now);
@@ -465,11 +408,8 @@ static DWORD WINAPI get_state_hook(DWORD index, XINPUT_STATE *state)
     double now = now_seconds();
     int awaiting = awaiting_input(now);
     if (index == 0 && GetCurrentThreadId() == thread) {
-        static double last;
-        float dt = last > 0.0 ? (float)(now - last) : 0.0f;
-        last = now;
         settings_poll();
-        kbm_tick(now, dt < 0.0f ? 0.0f : dt > 0.1f ? 0.1f : dt, awaiting);
+        kbm_tick(now, awaiting);
     }
     if (index >= XUSER_MAX_COUNT || !state)
         return r;

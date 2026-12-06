@@ -2,7 +2,7 @@ Tactics Ogre Reborn Free Camera @VERSION@
 ==========================================
 
 Turn the battle camera all the way round in Tactics Ogre: Reborn (Steam, PC).
-In a Battle, you can turn the view in quarter turns or freely, see behind
+In a Battle, you can turn the view a quarter turn at a time, see behind
 walls and cliffs, and the cursor keys follow the turned screen. Units stand
 and face the right way at every angle, and each Battle starts from the game's
 own view.
@@ -60,9 +60,9 @@ choosing a destination, target or facing, and in the command menus. Story
 scenes play in the game's own view, and your angle comes back afterwards.
 
 Controller (Camera Mode: hold L2 / LT)
-  Hold L2, flick the right stick left/right   Quarter turn (90 degrees)
-  Hold L2, hold the right stick left/right    Free turn; let go near a
-                                              quarter turn and it settles
+  Hold L2, push the right stick left/right    Quarter turn (90 degrees);
+                                              let the stick come back to
+                                              the middle for the next one
   Hold L2, right stick up/down                Zoom
   Hold L2, press L3                           Reset Camera
   Tap L2 quickly                              L2 as usual (Chariot Tarot)
@@ -73,8 +73,6 @@ Controller (Camera Mode: hold L2 / LT)
 Keyboard and mouse
   R / T                        Quarter turn left / right
   F                            Reset Camera (works at any time)
-  Hold Tab, move the mouse     Free turn; it settles near a quarter turn
-                               when the mouse stops
   Hold Tab, mouse wheel        Zoom
 
   While Tab is held, the game gets no keys, clicks or mouse movement.
@@ -86,10 +84,9 @@ the battle menu) work as before.
 SETTINGS
 --------
 
-tor-free-camera.ini, in the game folder, holds every binding, the turn speeds,
-the settle distance and options to reverse each direction. Every entry is
-explained inside the file. Changes take effect within a second, even while
-the game runs. If an entry is wrong, the mod keeps its default and
+tor-free-camera.ini, in the game folder, holds every binding and options to
+reverse each direction. Every entry is explained inside the file. Changes
+take effect within a second, even while the game runs. If an entry is wrong, the mod keeps its default and
 tor-free-camera.log says which line and why. Delete the file to get the
 defaults back.
 

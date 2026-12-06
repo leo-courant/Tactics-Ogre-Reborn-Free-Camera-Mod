@@ -38,7 +38,7 @@ in DllMain: pad poll pattern: 0 matches                       <- code still encr
 waiting for decryption: redirected the exe's _initterm_e import (slot RVA 0x65bbc0)
 game code running: first _initterm_e call from .text, return RVA 0x550b7b (analysis copy: 0x550b7b), ...
 after decryption: pad poll found at 000000014010A420 (RVA 0x10a420, analysis copy: 0x10a420), 1 match; pad table at RVA 0xfc5910 ...
-settings: read tor-free-camera.ini (0 problems): stick 120 deg/s, mouse 0.25 deg/px, settle 10 deg, ...
+settings: read tor-free-camera.ini (0 problems): invert stick turn 0, stick zoom 0, wheel zoom 0; ...
 hidden sides: group draw at RVA 0x37d6aa (analysis copy: 0x37d6aa) hooked; ... switch at ...
 facing: sprite bank at RVA 0xd69dd0 (analysis copy: 0xd69dd0), 25 slots
 placement: unit sprite offset at RVA 0x35fcc0 (analysis copy: 0x35fcc0); reference (1, 0, -1) at RVA 0x688db0 (0x688db0) now read from ...
@@ -49,7 +49,7 @@ camera mode: camera input at RVA 0x3a7cc0 (analysis copy: 0x3a7cc0) hooked, inpu
 proxy: real dinput8.dll loaded ...
 ```
 
-Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, each time the Yaw Offset comes to rest at a new value adds `yaw offset: N degrees`, each Camera Mode event adds a `camera mode:` line (on, off and why, Quarter Turn, Free Turn let go, zoom, Reset Camera, tap passed on, each naming the device), each read of the settings file adds a `settings:` line with the values in effect and a line per problem, each new caller of the camera input adds `camera mode: camera input called from RVA ...: Awaiting Input`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
+Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 vertices): 5094 new vertices, 849 pieces ...`. Each camera object View build is given adds a line once (`yaw: View build used camera slot N`), each change of the camera the frame's view comes from adds `yaw: frame view from camera slot N`, a Battle's start adds `yaw: battle camera activated (Battle start): Reset Camera`, each time the Yaw Offset comes to rest at a new value adds `yaw offset: N degrees`, each Camera Mode event adds a `camera mode:` line (on, off and why, Quarter Turn, zoom, Reset Camera, tap passed on, each naming the device), each read of the settings file adds a `settings:` line with the values in effect and a line per problem, each new caller of the camera input adds `camera mode: camera input called from RVA ...: Awaiting Input`, and each change of the quarter turn units are shown at adds `facing: units shown turned by N quarter turns`. The "switch" address is for `tools/memscan/hs.py`, which turns Hidden Sides off and on in the running game for before/after captures. It's an analysis aid, not a player setting.
 
 ## Painted tiles (ticket 19)
 
@@ -66,27 +66,25 @@ Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 ver
 - While the ray is blocked, the effect fades out over 0.12 s (its vertex colour scaled), and it fades back the same way. With no turn the call goes through untouched.
 - The quads still face the Default View, so an effect seen from a turned view looks squashed. Making them face the turned camera is a possible follow-up (ticket 21, option 2).
 
-## Camera Mode (tickets 08 and 10)
+## Camera Mode (tickets 08, 10 and 38)
 
-Defaults; every binding, speed and invert is in the settings file below.
+Defaults; every binding and invert is in the settings file below. The camera turns in Quarter Turns only ([ADR 0005](adr/0005-quarter-turns-only.md)): the view rests on 0°, 90°, 180° or 270°.
 
 | Device | Does |
 |---|---|
-| Controller | Hold L2 while the game is Awaiting Input. Right stick left/right: a flick is a Quarter Turn, a hold is a Free Turn (settles onto a Quarter Angle within 10°). Right stick up/down: the game's zoom. L3: Reset Camera. Nothing else reaches the game. A quick L2 tap (under 0.25 s, nothing else touched) reaches the game as an L2 press when it's let go. |
-| Keyboard and mouse | R / T: a Quarter Turn left / right while Awaiting Input. F: Reset Camera, at any time. Hold Tab while Awaiting Input: moving the mouse left/right is a Free Turn (it settles when the mouse stops for 0.25 s or Tab is let go), the wheel steps the game's zoom, and no key, button or mouse movement reaches the game. |
+| Controller | Hold L2 while the game is Awaiting Input. Right stick left/right: each push is one Quarter Turn that way; the stick has to come back to the middle before the next, and holding it does nothing more. A push during a turn adds to it, so two quick pushes end 180° round. Right stick up/down: the game's zoom. L3: Reset Camera. Nothing else reaches the game. A quick L2 tap (under 0.25 s, nothing else touched) reaches the game as an L2 press when it's let go. |
+| Keyboard and mouse | R / T: a Quarter Turn left / right while Awaiting Input. F: Reset Camera, at any time. Hold Tab while Awaiting Input: the wheel steps the game's zoom, the pointer stays where it was, and no key, button or mouse movement reaches the game. Moving the mouse doesn't turn the camera. |
 
 How it works: the comments at the top of `mod/src/camera_mode.c` (controller, Awaiting Input, zoom) and `mod/src/kbm.c` (keyboard and mouse). Ticket 06's debug keys (`[ ] \`) are gone. The Yaw Offset is still a float right after the marker `TORFC-YAW-OFFST` in the DLL's data (its address is in the log), so an analysis tool can set any angle directly. With the harness, keys go through `tor.sh key` (e.g. `tor.sh key r`, `tor.sh key t`; for a held key, `tor.sh xdo keydown Tab` ... `keyup Tab`), the mouse through `tor.sh xdo mousemove_relative -- DX 0` and `click 4` / `click 5` for the wheel.
 
 ## Settings file
 
-`tor-free-camera.ini`, next to the DLL in the game folder. If it's missing, the mod writes it with the defaults and a comment on each entry. It's read again within a second of any change, so edits take effect in the running game. Each entry is checked on its own: a bad value, an unknown name or a line that isn't `name = value` keeps the default for that entry, and the log says which line and why. If two keyboard actions share a key, or the controller's two buttons are the same, those bindings go back to their defaults. Code: `mod/src/settings.c`.
+`tor-free-camera.ini`, next to the DLL in the game folder. If it's missing, the mod writes it with the defaults and a comment on each entry. It's read again within a second of any change, so edits take effect in the running game. Each entry is checked on its own: a bad value, an unknown name or a line that isn't `name = value` keeps the default for that entry, and the log says which line and why. If two keyboard actions share a key, or the controller's two buttons are the same, those bindings go back to their defaults. The Free Turn's entries, gone in ticket 38 (`stick_turn_speed`, `mouse_turn_speed`, `settle_degrees`, `invert_mouse_turn`), are skipped without a word, so an older file still loads cleanly. Code: `mod/src/settings.c`.
 
 | Section | Entry | Default | |
 |---|---|---|---|
-| `[camera]` | `stick_turn_speed` | 120 | Free Turn with a stick, degrees a second at full tilt (1–1000) |
-| | `mouse_turn_speed` | 0.25 | Free Turn with the mouse, degrees per pixel (0.01–10) |
-| | `settle_degrees` | 10 | A Free Turn let go this near a Quarter Angle settles onto it; 0 never (0–45) |
-| | `invert_stick_turn`, `invert_mouse_turn`, `invert_stick_zoom`, `invert_wheel_zoom` | false | Reverse each direction |
+| `[camera]` | `invert_stick_turn` | false | Reverse the stick's Quarter Turns |
+| | `invert_stick_zoom`, `invert_wheel_zoom` | false | Reverse each zoom direction |
 | `[controller]` | `camera_mode` | LT | Any of A B X Y LB RB LT RT Back Start L3 R3 Up Down Left Right |
 | | `reset_camera` | L3 | Same names |
 | | `camera_stick` | right | `right` or `left` |

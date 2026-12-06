@@ -13,10 +13,7 @@
 #define PAD_RT 0x20000u
 
 typedef struct {
-    float stick_turn_speed; /* Free Turn, degrees a second at full tilt */
-    float mouse_turn_speed; /* Free Turn, degrees per pixel of mouse movement */
-    float settle_degrees;   /* a Free Turn let go this near a Quarter Angle settles on it; 0 never */
-    int invert_stick_turn, invert_mouse_turn, invert_stick_zoom, invert_wheel_zoom;
+    int invert_stick_turn, invert_stick_zoom, invert_wheel_zoom;
 
     uint32_t pad_camera_mode, pad_reset_camera; /* button bits (one each) */
     int pad_left_stick;                          /* 1: the left stick turns and zooms */

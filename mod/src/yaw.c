@@ -38,7 +38,8 @@
  * that view is turned (ticket 15).
  *
  * The player turns the offset through Camera Mode (camera_mode.c, kbm.c),
- * with yaw_turn_by and the eased yaw_animate_by/_to below. Ticket 06's debug
+ * with the eased yaw_animate_by/_to below, in Quarter Turns only (ADR 0005):
+ * the offset rests on a Quarter Angle except during a turn. Ticket 06's debug
  * keys ([ ] \) were removed in ticket 10.
  */
 
@@ -150,15 +151,9 @@ float yaw_target_degrees(void)
     return t;
 }
 
-void yaw_turn_by(float degrees)
-{
-    LOCK();
-    set_yaw(yaw.degrees + degrees);
-    UNLOCK();
-}
-
 /* 0.3 s for a quarter turn, as the game's own view step; shorter turns
- * (settling) are quicker, longer ones (Reset Camera from 180) slower. */
+ * (what is left of one) are quicker, longer ones (Reset Camera from 180,
+ * chained Quarter Turns) slower. */
 #define QUARTER_TURN_SECONDS 0.3f
 
 void yaw_animate_by(float degrees)
@@ -181,11 +176,6 @@ void yaw_animate_to(float degrees)
     LOCK();
     yaw_animate_by(shortest(yaw_target_degrees(), degrees));
     UNLOCK();
-}
-
-int yaw_animating(void)
-{
-    return anim.on;
 }
 
 static void step_animation(float dt)
