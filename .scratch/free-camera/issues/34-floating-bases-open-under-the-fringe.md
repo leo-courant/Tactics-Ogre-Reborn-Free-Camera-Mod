@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** done (2026-12-06), awaiting the user's decision on the previews
+**Status:** in progress (2026-12-06, round 4 of the previews)
 
 ## What was found
 
@@ -179,3 +179,5 @@ Nothing is in the mod and the game was not run. The prototype is `analysis/ticke
   - Before that the user asked "do you recommend a or b"; the dispatcher recommended B, on condition that the hole through the middle of `bg111_05` at 180° is closed and `bg112_01` stays as it is today. The user has not chosen between A and B.
   - Dispatcher's reading of the screenshot: in both proposals the new walls hang under the island as flat sheets with nothing behind or under them (in A long curtains, in B shorter flaps and one hairline sliver), so from the turned view they read as paper, not rock. The round 2 notes already say "the underside itself is not drawn". The "today" picture in that close-up also has a white band along its bottom, which looks like a fault of the picture.
 - 2026-12-06, agent: round 3 built as previews only (one proposal: closed bodies, solid mid-wall tiles, a floating test that leaves bg112_01 as today). Page: https://claude.ai/artifact/LMpao6yNqrDLLSMmQbx5MH. Waiting for the user's decision; the faults left are listed in "Round 3".
+
+- 2026-12-06, the user, on round 3: the dispatcher looked at `spot-now.jpg`, `bg111_10` at 90° and `bg111_03` at 270°, said bare flat pieces remain (a row of thin legs and pale sheets under `bg111_03` at 270°, a leg and pale faces on `bg111_10` at 90°), and recommended another round that closes the game's own narrow legs with hidden front-facing faces before anything goes into the mod, and a separate needs-triage ticket for the half-transparent tiles higher up the walls. The user: "go with your recommendation". The tiles are ticket 46.
