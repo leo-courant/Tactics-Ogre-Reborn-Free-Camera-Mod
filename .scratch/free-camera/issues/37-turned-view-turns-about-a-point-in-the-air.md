@@ -6,7 +6,7 @@ Found in ticket 22 (2026-11-29).
 
 **Blocked by:** 22
 
-**Status:** in progress (2026-12-06: tested in the game; the four checks pass and a crash it caused is fixed, but at 180° moving the cursor off the screen now runs the camera off the map; needs the user's decision, see "Left to do")
+**Status:** ready-for-agent (2026-12-06: the user chose option 1 of "Left to do"; build and test it)
 
 ## What happens
 
@@ -130,3 +130,7 @@ Written as each check ran. Pictures are in `analysis/harness/` (not in git).
   - It is the ground pivot itself, not the crash fix. A test build with switches (not committed) gave in one session: crash fix off, the same runaway (gain about 2 a press); ground pivot off (turned about the target, as before), the camera stays near Denam (`t37m-rest180-dpad-nopivot.png`).
   - Tried, not enough: easing the kept height toward the target's own (in place of the map's) while the game moves the camera. That cured it at rest on Denam (the target moves about 2 units in 10 presses and stops, `t37n-rest180-dpad.png`) but not after a pan (runaway from the first press).
   - Why, as far as known: the game's cursor following decides where to move the camera by measuring through View build, assuming the view moves with the target. With the pivot on the ground below a target that has left the ground, a move of the target moves the turned view by about twice as much and not in the same direction (the ground point slides along the line of sight), so each correction overshoots. The keep-point hook of ticket 22 (`keep view: first push corrected`) never ran, so it isn't that path.
+
+## Comments
+
+- 2026-12-06, the user, after the explainer https://claude.ai/artifact/1XVhUNJu2emYHc1RQUjfNZ : "go with option 1". That is: the view turns about the ground point only after a left-stick pan, and goes back to turning about the target once the game next moves the camera itself (cursor past the screen's edge, next unit, AI turn). The one shift of the picture at that moment is accepted.
