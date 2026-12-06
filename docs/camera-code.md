@@ -88,6 +88,7 @@ The current Preset View isn't a single number. It is a stack of layers, and the 
 Order of precedence: `+0x14`, then `+0x10`, `+0x0c`, `+0x08`, and finally `+0x04`.
 
 - **Stepping the view.** The per-frame camera input `0x3a7cc0` reads the right stick or J/L and calls SetPlayerView `0x397a60`. That writes `+0x04` and calls ChangeView `0x3988e0`. ChangeView installs a per-frame callback, `0x398450`, which turns forward and up from the old table entry to the new one about an axis over about 0.3 s (`ctl+0x124` = 120). The battle menu's Camera picker uses `0x397b50`, which is ChangeView without writing `+0x04`.
+- **Where a view step puts the target** (ticket 43, statically and traced in the game). ChangeView, given no cell, starts from the cursor's cell: it projects the cell's point (`0x2dc4a0`) through View build of the battle camera, keeps that place on screen inside the margins (controller `+0x15c`, `+0x160`), and calls `0x399ad0` twice, which sets the camera up for the new view, builds its view and finds the point at a screen position on the plane at the cell's height: A at the middle, B at the cursor's place. The new target is cell − (B − A), so the cursor keeps its place on screen. Then, **for the Bird's-eye Views only**, a clamp keeps the screen over the map: `0x3993a0` (only ChangeView calls it, at `0x398b99`) sets the camera up for the new view on that target, builds its view, projects the same four fixed corners of the map's box (`0x2dc300`, call at `0x3994cd`) as the pan's box does, and `0x28aa80` gives how far the middle is outside the box's margins. ChangeView moves the target by that along the world axes (right Bird's-eye: x and z; left: z and x; times `0xce4990`) and copies it back (`0x398c5c`). On a turned view the corners and the axes are both wrong, as in the pan: at 180° a step from Denam put the target 23 cells off the map. `mod/src/keep_view.c` hands the clamp the stock view and the map's box turned back about the target, and turns the move it makes by the view's turn.
 - **Snap-back** is the battle jobs setting layers:
   - `ChangeInputCameraModeJob` (`0x3b1300`): when the game takes control it sets `+0x08` = 0 through `0x397930`, which forces the Default View; when the player gets control back, `0x3979c0` sets `+0x08` = 3, which falls back to the player's view.
   - `ChangeInputTypeCameraModeJob` (`0x3b1360`) picks between those two from the acting unit. That it keys on AI versus player control is a guess.
@@ -260,6 +261,14 @@ Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relativ
 - Cursor move's placing of the camera `0x35f379` (`lea r8,[battle camera]` at +0, the call to eye from view at +0x2b):
   ```
   4C 8D 05 ?? ?? ?? ?? 48 8D 55 97 48 8D 4D 97 E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 44 8B C0 48 8D 55 97 48 8D 4D F7 E8 ?? ?? ?? ?? 0F 28 05 ?? ?? ?? ?? 4C 8D 45 E7 48 8D 55 F7 0F 29 45 E7 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B7 0F
+  ```
+- ChangeView's clamp `0x398b48` (the call to the clamp `0x3993a0` at +0x51, the copy of the moved target back at +0x10c, checked by its bytes; ticket 43):
+  ```
+  4C 8D 45 A0 48 8D 55 80 48 8D 4D 50 E8 ?? ?? ?? ?? 4C 8D 44 24 70 48 8D 55 50 48 8D 4C 24 40 E8 ?? ?? ?? ?? 49 8D 9E 90 00 00 00 48 8B CB 48 8D 54 24 40 E8 ?? ?? ?? ?? 48 8D 44 24 40 48 8B D3 4C 8D 4C 24 30 48 89 44 24 20 4C 8D 45 50 41 8B CF E8 ?? ?? ?? ?? 48 8B D3 48 8D 4C 24 50 E8 ?? ?? ?? ?? F3 0F 10 4C 24 30 44 0F 2F C1 F3 0F 10 15 ?? ?? ?? ?? 77 13 F3 0F 10 45 54
+  ```
+- The clamp's call for the map's box `0x3994b2` (call `0x2dc300` at +0x1b):
+  ```
+  48 8D 15 ?? ?? ?? ?? 48 8D 4C 24 50 E8 ?? ?? ?? ?? 48 8D 54 24 50 48 8D 4C 24 40 E8 ?? ?? ?? ?? F3 0F 10 44 24 40 4C 8D 44 24 20
   ```
 - Keep a point on screen `0x3a3640`, its tail (the call to eye from point at +0x22):
   ```

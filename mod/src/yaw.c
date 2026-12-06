@@ -454,12 +454,24 @@ static void frame_view_started(const uint8_t *cam)
     placement_view_turned(last_view_turn);
 }
 
+static int hold_stock;
+
+void yaw_hold_stock(int on)
+{
+    hold_stock = on;
+}
+
+const uint8_t *yaw_battle_camera(void)
+{
+    return battle_camera;
+}
+
 static void *view_build_hook(float *out, const uint8_t *cam)
 {
     note_camera(cam);
     if (frame_view_return ? __builtin_return_address(0) == frame_view_return : cam == battle_camera)
         frame_view_started(cam);
-    float turn = turn_for(cam);
+    float turn = hold_stock && cam == battle_camera ? 0.0f : turn_for(cam);
     if (turn == 0.0f)
         return view_build(out, cam);
     _Alignas(16) uint8_t copy[CAMERA_SIZE];

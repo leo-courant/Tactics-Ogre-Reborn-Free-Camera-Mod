@@ -25,6 +25,15 @@ float yaw_camera_turn(const uint8_t *cam);
  * which kind (ground.h's PIVOT_*). PIVOT_TARGET: about the target. */
 int yaw_ground_pivot(const uint8_t *cam, float out[3]);
 
+/* The battle camera object (slot 0 of the game's camera array), or NULL
+ * before yaw_install found it. */
+const uint8_t *yaw_battle_camera(void);
+
+/* While on, View build builds the battle camera's view as stock, unturned
+ * (yaw_camera_turn still says how far it would turn). For a measure the mod
+ * turns itself (keep_view.c, ticket 43). Same thread, within one call. */
+void yaw_hold_stock(int on);
+
 /* The frame's view as last built: the unit vector from the look-at target
  * toward the eye, turned as the view was (ticket 21). Returns 0 before the
  * first frame. */

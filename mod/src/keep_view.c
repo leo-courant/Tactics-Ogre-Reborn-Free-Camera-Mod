@@ -275,6 +275,186 @@ static void install_cursor(uint8_t *exe_base, code_range text)
              (unsigned long long)(cursor_camera - exe_base));
 }
 
+/* The view step's clamp (ticket 43).
+ *
+ * A view step (ChangeView, 0x3988e0 in the analysis copy) works out the new
+ * view's target so the cursor keeps its place on screen, measured through View
+ * build, so on the turned screen: right on a turned view. Then, for the
+ * Bird's-eye Views only, it keeps the screen over the map: 0x3993a0 sets the
+ * camera up for the new view on that target, builds its view, projects four
+ * fixed corners of the map's box (0x2dc300) and returns how far the middle of
+ * the screen is outside the box's margins, and ChangeView moves the target by
+ * that along the stock world axes. Turned, both go wrong, as the pan's clamp
+ * did (ticket 22): the fixed corners aren't the outermost (at 90 and 180
+ * degrees the box came out inside out) and the move points sideways or back
+ * on screen. A step from Denam at 180 degrees put the target 23 cells off the
+ * map.
+ *
+ * A view turned by a turn R about the target T sees the map as the stock view
+ * sees the map turned back about T. So during 0x3993a0 we have View build
+ * build the stock view and hand the clamp the box around the map's eight
+ * corners turned back by R about T: its four fixed corners are the outermost
+ * again, and its measure is the turned view's. The stock-axis move s it then
+ * works out is a move on that stock screen; the move that does the same on
+ * the turned screen is R s, which we make where ChangeView copies the moved
+ * target back (0x398c5c). The new view turns about its target (a game move
+ * puts the pivot back on the target, ground.c), as the clamp assumes. With no
+ * turn, or in the Default View (no clamp), everything goes through untouched.
+ */
+
+/* ChangeView from building the clamp's inputs to its call to the clamp
+ * (0x3993a0, call at +0x51), analysis copy 0x398b48. Unique in .text. */
+static const char STEP_CLAMP_CALL_PATTERN[] =
+    "4C 8D 45 A0 48 8D 55 80 48 8D 4D 50 E8 ?? ?? ?? ?? 4C 8D 44 24 70 48 8D 55 50 48 8D 4C 24 40 E8 ?? ?? ?? ?? "
+    "49 8D 9E 90 00 00 00 48 8B CB 48 8D 54 24 40 E8 ?? ?? ?? ?? 48 8D 44 24 40 48 8B D3 4C 8D 4C 24 30 48 89 44 "
+    "24 20 4C 8D 45 50 41 8B CF E8 ?? ?? ?? ?? 48 8B D3 48 8D 4C 24 50 E8 ?? ?? ?? ?? F3 0F 10 4C 24 30 44 0F 2F "
+    "C1 F3 0F 10 15 ?? ?? ?? ?? 77 13 F3 0F 10 45 54";
+#define STEP_CLAMP_CALL 0x51
+/* The first vector copy in the pattern (call at +0x33), and the one that
+ * copies the moved target back (lea rdx,[rsp+0x50]; mov rcx,rbx; call), at
+ * +0x10c. */
+#define STEP_FIRST_COPY_CALL 0x33
+#define STEP_COPY_BACK 0x10c
+static const uint8_t STEP_COPY_BACK_BYTES[] = {0x48, 0x8D, 0x54, 0x24, 0x50, 0x48, 0x8B, 0xCB, 0xE8};
+
+/* The clamp's call for the map's box (0x2dc300, call at +0x1b), analysis copy
+ * 0x3994b2. Unique in .text. */
+static const char STEP_BOX_CALL_PATTERN[] = "48 8D 15 ?? ?? ?? ?? 48 8D 4C 24 50 E8 ?? ?? ?? ?? 48 8D 54 24 50 48 8D 4C "
+                                            "24 40 E8 ?? ?? ?? ?? F3 0F 10 44 24 40 4C 8D 44 24 20";
+#define STEP_BOX_CALL 0x1b
+
+#define VIEW_DEFAULT 0
+#define CAM_TARGET 0x90
+#define CAM_TARGET_OFFSET 0xc0
+
+typedef void (*step_clamp_fn)(int view, float *target, float *box, float *x, float *y);
+typedef void (*map_box_fn)(float *min, float *max);
+typedef float *(*copy4_fn)(float *dst, const float *src);
+static step_clamp_fn step_clamp;
+static map_box_fn map_box;
+static copy4_fn copy4;
+static int in_step_clamp;
+static float step_turn; /* the turn the clamp measured for, until the target is copied back */
+
+static void step_clamp_hook(int view, float *target, float *box, float *x, float *y)
+{
+    step_turn = 0.0f;
+    if (view == VIEW_DEFAULT || !yaw_battle_camera()) { /* ChangeView clamps the Bird's-eye Views only */
+        step_clamp(view, target, box, x, y);
+        return;
+    }
+    in_step_clamp = 1;
+    yaw_hold_stock(1);
+    step_clamp(view, target, box, x, y);
+    yaw_hold_stock(0);
+    in_step_clamp = 0;
+}
+
+/* The map's box, for the clamp only: on a turned view, the box around its
+ * corners turned back about the target the clamp set the camera on. */
+static void step_box_hook(float *min, float *max)
+{
+    map_box(min, max);
+    if (!in_step_clamp)
+        return;
+    const uint8_t *cam = yaw_battle_camera();
+    float turn = yaw_camera_turn(cam);
+    step_turn = turn;
+    if (turn == 0.0f)
+        return;
+    const float *t = (const float *)(cam + CAM_TARGET), *to = (const float *)(cam + CAM_TARGET_OFFSET);
+    float px = t[0] + to[0], pz = t[2] + to[2];
+    float a = -turn * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
+    float lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+    for (int i = 0; i < 4; i++) {
+        float dx = (i & 1 ? max : min)[0] - px, dz = (i & 2 ? max : min)[2] - pz;
+        float rx = px + dx * c + dz * s, rz = pz - dx * s + dz * c;
+        lo[0] = fminf(lo[0], rx), hi[0] = fmaxf(hi[0], rx);
+        lo[1] = fminf(lo[1], rz), hi[1] = fmaxf(hi[1], rz);
+    }
+    min[0] = lo[0], min[2] = lo[1];
+    max[0] = hi[0], max[2] = hi[1];
+}
+
+/* ChangeView copies the target its clamp moved (src) back over the one it
+ * moved from (dst). On a turned view the move was worked out on the stock
+ * screen: turn it by the view's turn. */
+static float *step_copy_hook(float *dst, const float *src)
+{
+    float turn = step_turn;
+    step_turn = 0.0f;
+    float dx = src[0] - dst[0], dz = src[2] - dst[2];
+    if (turn == 0.0f || dx * dx + dz * dz < 1e-12f)
+        return copy4(dst, src);
+    float a = turn * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
+    float mx = dx * c + dz * s, mz = -dx * s + dz * c;
+    static int logged;
+    if (logged < 40) {
+        logged++;
+        log_line("keep view: view step's clamp at %.0f degrees: target (%.3f, %.3f, %.3f), move (%.3f, %.3f) -> "
+                 "(%.3f, %.3f)%s",
+                 (double)turn, (double)dst[0], (double)dst[1], (double)dst[2], (double)dx, (double)dz, (double)mx,
+                 (double)mz, logged == 40 ? "; no more of these lines" : "");
+    }
+    _Alignas(16) float moved[4] = {dst[0] + mx, src[1], dst[2] + mz, src[3]};
+    return copy4(dst, moved);
+}
+
+/* Redirects the call rel32 at call to hook through a page near the exe; the
+ * call's old target in *old. */
+static int redirect_call(uint8_t *call, const void *hook, void **old)
+{
+    if (call[0] != 0xE8)
+        return 0;
+    uint8_t *tramp = hook_alloc_near(call);
+    if (!tramp)
+        return 0;
+    *old = hook_rel32_target(call);
+    hook_write_jmp_abs(tramp, hook);
+    int64_t rel = (int64_t)(tramp - (call + 5));
+    int32_t rel32 = (int32_t)rel;
+    return rel == rel32 && hook_patch(call + 1, &rel32, 4);
+}
+
+static void install_step(uint8_t *exe_base, code_range text)
+{
+    uint8_t *hit, *box_hit;
+    int n = scan(text, STEP_CLAMP_CALL_PATTERN, &hit), nb = scan(text, STEP_BOX_CALL_PATTERN, &box_hit);
+    if (n != 1 || nb != 1) {
+        log_line("keep view: view step clamp pattern: %d matches, its box call %d; view steps are stock", n, nb);
+        return;
+    }
+    uint8_t *copy_back = hit + STEP_COPY_BACK;
+    if (memcmp(copy_back, STEP_COPY_BACK_BYTES, sizeof STEP_COPY_BACK_BYTES) != 0 ||
+        hook_rel32_target(copy_back + 8) != hook_rel32_target(hit + STEP_FIRST_COPY_CALL)) {
+        log_line("keep view: ChangeView's copy of the clamped target isn't at +%#x; view steps are stock",
+                 STEP_COPY_BACK);
+        return;
+    }
+    void *old;
+    /* The copy first: until the other two are in, it only copies. */
+    if (!redirect_call(copy_back + 8, (const void *)step_copy_hook, &old)) {
+        log_line("keep view: could not redirect ChangeView's copy; view steps are stock");
+        return;
+    }
+    copy4 = (copy4_fn)old;
+    if (!redirect_call(box_hit + STEP_BOX_CALL, (const void *)step_box_hook, &old)) {
+        log_line("keep view: could not redirect the clamp's box call; view steps are stock");
+        return;
+    }
+    map_box = (map_box_fn)old;
+    if (!redirect_call(hit + STEP_CLAMP_CALL, (const void *)step_clamp_hook, &old)) {
+        log_line("keep view: could not redirect ChangeView's clamp call; view steps are stock");
+        return;
+    }
+    step_clamp = (step_clamp_fn)old;
+    log_line("keep view: view step clamp call at RVA %#llx (analysis copy: 0x398b99), its box call at RVA %#llx "
+             "(0x3994cd) and the copy back at RVA %#llx (0x398c5c) hooked",
+             (unsigned long long)(hit + STEP_CLAMP_CALL - exe_base),
+             (unsigned long long)(box_hit + STEP_BOX_CALL - exe_base),
+             (unsigned long long)(copy_back + 8 - exe_base));
+}
+
 typedef void (*camera_update_fn)(uint8_t *cam, float t);
 static camera_update_fn camera_update;
 
@@ -391,6 +571,7 @@ void keep_view_install(uint8_t *exe_base, code_range text)
 {
     install_pan(exe_base, text);
     install_cursor(exe_base, text);
+    install_step(exe_base, text);
     uint8_t *hit;
     int n = scan(text, EYE_FROM_POINT_CALL_PATTERN, &hit);
     if (n != 1) {
