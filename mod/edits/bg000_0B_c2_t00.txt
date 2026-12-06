@@ -2,7 +2,7 @@
 #   bg000_0B_c2_t00 bg000_0B_c2_t20
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 10695 14874f09
-holes the back of some houses in the center uphill have some holes in their backs
+done
 -x 0 0 10 side +x 13 5 10 m
 -x 0 0 11 side +x 13 5 11 m
 -x 0 0 12 side +x 13 5 12 m
@@ -98,6 +98,36 @@ holes the back of some houses in the center uphill have some holes in their back
 -x 0 15 10 side +x 13 0 10 m
 -x 0 15 11 side +x 13 0 11 m
 -x 0 15 12 side +x 13 0 12 m
+-x 5.875 2 10 side +z 3 6 12
+-x 5.875 2 11 side +z 3 6 12
+-x 5.875 2 12 side +z 3 6 12
+-x 5.875 2 13 side +z 3 6 12
+-x 5.875 2 14 side +z 3 6 12
+-x 5.875 2 15 side +z 3 6 12
+-x 6 2 10 side +z 3 6 12
+-x 6 2 11 side +z 3 6 12
+-x 6 2 12 side +z 3 6 12
+-x 6 2 13 side +z 3 6 12
+-x 15 12 8 side +x 18 15 7
+-x 15 13 8 side +x 18 15 7
+-x 15 14 8 side +x 18 15 7
+-x 16 0 10 side +x 18 15 7
+-x 16 1 10 side +x 18 15 7
+-x 16 2 10 side +x 18 15 7
+-x 20 1 8 side +x 18 15 7
+-x 20 1 9 side +x 4 18 13 m
+-x 20 2 8 side +x 18 15 7
+-x 20 2 9 side +x 4 18 13 m
+-x 20 3 8 side +x 18 15 7
+-x 20 3 9 side +x 4 18 13 m
+-x 20 4 8 side +x 4 18 13 m
+-x 20 4 9 side +x 4 18 13 m
+-x 20 5 8 side +x 4 18 13 m
+-x 20 5 9 side +x 4 18 13 m
+-x 23 5 6 side +x 18 15 7
+-x 23 6 6 side +x 18 15 7
+-x 23 7 6 side +x 18 15 7
+-x 23 8 6 side +x 18 15 7
 -z 0 0 10 side +x 13 5 10
 -z 0 0 11 side +x 13 5 11
 -z 0 0 12 side +x 13 5 12
@@ -137,3 +167,31 @@ holes the back of some houses in the center uphill have some holes in their back
 -z 0 12 10 side +x 13 5 10
 -z 0 12 11 side +x 13 5 11
 -z 0 12 12 side +x 13 5 12
+-z 0 16 8 side +z 3 18 9
+-z 0 16 9 side +z 3 18 9
+-z 0 16 10 side +z 3 18 9
+-z 0 17 8 side +z 3 18 9
+-z 0 17 9 side +z 3 18 9
+-z 0 17 10 side +z 3 18 9
+-z 1 20 8 side +z 3 18 9
+-z 1 21 8 side +z 3 18 9
+-z 1 21 9 side +z 3 18 9
+-z 8.875 2 10 side +z 3 6 12 m
+-z 8.875 2 11 side +z 3 6 12 m
+-z 8.875 2 12 side +z 3 6 12 m
+-z 8.875 2 13 side +z 3 6 12 m
+-z 8.875 2 14 side +z 3 6 12 m
+-z 9 2 10 side +z 3 6 12 m
+-z 9 2 11 side +z 3 6 12 m
+-z 9 2 12 side +z 3 6 12 m
+-z 9 2 13 side +z 3 6 12 m
+-z 9 2 14 side +z 3 6 12 m
+-z 12 15 8 side +z 3 18 9
+-z 12 16 8 side +z 3 18 9
+-z 14 2 14 side +z 3 6 12 m
+-z 14 2 15 side +z 3 6 12 m
+-z 14 9 13 side +z 3 6 12 m
+-z 14 9 14 side +z 3 6 12 m
+-z 14 10 12 side +z 3 6 12 m
+-z 14 10 13 side +z 3 6 12 m
+-z 14 10 14 side +z 3 6 12 m

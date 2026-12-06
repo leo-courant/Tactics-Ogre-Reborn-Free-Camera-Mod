@@ -2,4 +2,3 @@
 #   bg214_01_c0_t00
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 8595 73f5f179
-holes there is a weird upwardly stretched 2d structure near the lake on the stoen block

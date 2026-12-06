@@ -1,7 +1,12 @@
-# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with these meshes:
 #   bg000_04_c0_t00
+#   bg000_51_c0_t00
+#   bg300_51_c0_t00 bg300_51_c0_t20
+# They are one map (tools/editor/same-maps.txt); a tile a mesh doesn't have is skipped there.
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 16461 257e6f7c
+mesh 14637 db48254c
+mesh 14808 7a0a6810
 done
 -x -0.125 13 0 side +z 30 9 1 m
 -x -0.125 13 1 side +z 30 9 2 m
@@ -15,9 +20,9 @@ done
 -x -0.125 13 9 side +z 30 9 2 m
 -x -0.125 13 10 side +z 30 9 1 m
 -x -0.125 13 11 side +z 30 9 2 m
--x -0.125 13 12 side +z 30 9 1 m
--x -0.125 13 13 side +z 30 9 2 m
--x -0.125 13 14 side +z 30 9 1 m
+-x -0.125 13 12 side +x 4 18 11 m
+-x -0.125 13 13 side +x 4 18 12 m
+-x -0.125 13 14 side +x 4 18 13 m
 -x -0.125 13 15 top 0 11
 -x -0.125 13 16 top 0 11
 -x -0.125 13 17 top 0 11
@@ -186,9 +191,9 @@ done
 -x 0 10 9 side +z 30 9 2 m
 -x 0 10 10 side +z 30 9 1 m
 -x 0 10 11 side +z 30 9 2 m
--x 0 10 12 side +z 30 9 1 m
--x 0 10 13 side +z 30 9 2 m
--x 0 10 14 side +z 30 9 1 m
+-x 0 10 12 side +x 4 18 11 m
+-x 0 10 13 side +x 4 18 12 m
+-x 0 10 14 side +x 4 18 13 m
 -x 0 10 15 top 0 11
 -x 0 10 16 top 0 11
 -x 0 10 17 top 0 11
@@ -204,9 +209,9 @@ done
 -x 0 11 9 side +z 30 9 2 m
 -x 0 11 10 side +z 30 9 1 m
 -x 0 11 11 side +z 30 9 2 m
--x 0 11 12 side +z 30 9 1 m
--x 0 11 13 side +z 30 9 2 m
--x 0 11 14 side +z 30 9 1 m
+-x 0 11 12 side +x 4 17 11 m
+-x 0 11 13 side +x 4 17 12 m
+-x 0 11 14 side +x 4 17 13 m
 -x 0 11 15 top 0 11
 -x 0 11 16 top 0 11
 -x 0 11 17 top 0 11
@@ -222,9 +227,9 @@ done
 -x 0 12 9 side +z 30 9 2 m
 -x 0 12 10 side +z 30 9 1 m
 -x 0 12 11 side +z 30 9 2 m
--x 0 12 12 side +z 30 9 1 m
--x 0 12 13 side +z 30 9 2 m
--x 0 12 14 side +z 30 9 1 m
+-x 0 12 12 side +x 4 16 11 m
+-x 0 12 13 side +x 4 16 12 m
+-x 0 12 14 side +x 4 18 13
 -x 0 12 15 top 0 11
 -x 0 12 16 top 0 11
 -x 0 12 17 top 0 11
@@ -240,9 +245,9 @@ done
 -x 0 13 9 side +z 30 9 2 m
 -x 0 13 10 side +z 30 9 1 m
 -x 0 13 11 side +z 30 9 2 m
--x 0 13 12 side +z 30 9 1 m
--x 0 13 13 side +z 30 9 2 m
--x 0 13 14 side +z 30 9 1 m
+-x 0 13 12 side +x 4 15 11 m
+-x 0 13 13 side +x 4 15 12 m
+-x 0 13 14 side +x 4 15 13 m
 -x 0 13 15 top 0 11
 -x 0 13 16 top 0 11
 -x 0 13 17 top 0 11
@@ -268,9 +273,9 @@ done
 -x 0 15 8 side +z 30 9 2 m
 -x 0 15 9 side +z 30 9 1 m
 -x 0 15 10 side +z 30 9 2 m
--x 0 15 11 side +z 30 9 1 m
--x 0 15 12 side +z 30 9 2 m
--x 0 15 13 side +z 30 9 1 m
+-x 0 15 11 side +x 4 18 11 m
+-x 0 15 12 side +x 4 18 12 m
+-x 0 15 13 side +x 4 18 13 m
 -x 0 15 14 side +z 30 9 2 m
 -x 0 16 0 side +z 30 9 2 m
 -x 0 16 1 side +z 30 9 1 m
@@ -283,9 +288,9 @@ done
 -x 0 16 8 side +z 30 9 2 m
 -x 0 16 9 side +z 30 9 1 m
 -x 0 16 10 side +z 30 9 2 m
--x 0 16 11 side +z 30 9 1 m
--x 0 16 12 side +z 30 9 2 m
--x 0 16 13 side +z 30 9 1 m
+-x 0 16 11 side +x 4 17 11 m
+-x 0 16 12 side +x 4 17 12 m
+-x 0 16 13 side +x 4 17 13 m
 -x 0 16 14 side +z 30 9 2 m
 -x 0 17 0 side +z 30 9 1 m
 -x 0 17 1 side +z 30 9 2 m
@@ -298,9 +303,9 @@ done
 -x 0 17 8 side +z 30 9 1 m
 -x 0 17 9 side +z 30 9 2 m
 -x 0 17 10 side +z 30 9 1 m
--x 0 17 11 side +z 30 9 2 m
--x 0 17 12 side +z 30 9 1 m
--x 0 17 13 side +z 30 9 2 m
+-x 0 17 11 side +x 4 16 11 m
+-x 0 17 12 side +x 4 16 12 m
+-x 0 17 13 side +x 4 18 13
 -x 0 18 0 side +z 30 9 2 m
 -x 0 18 1 side +z 30 9 1 m
 -x 0 18 2 side +z 30 9 2 m
@@ -312,9 +317,9 @@ done
 -x 0 18 8 side +z 30 9 2 m
 -x 0 18 9 side +z 30 9 1 m
 -x 0 18 10 side +z 30 9 2 m
--x 0 18 11 side +z 30 9 1 m
--x 0 18 12 side +z 30 9 2 m
--x 0 18 13 side +z 30 9 1 m
+-x 0 18 11 side +x 4 15 11 m
+-x 0 18 12 side +x 4 15 12 m
+-x 0 18 13 side +x 4 15 13 m
 -x 0 18 14 side +z 30 9 2 m
 -x 0 19 0 side +z 30 9 1 m
 -x 0 19 1 side +z 30 9 2 m
@@ -327,9 +332,9 @@ done
 -x 0 19 8 side +z 30 9 1 m
 -x 0 19 9 side +z 30 9 2 m
 -x 0 19 10 side +z 30 9 1 m
--x 0 19 11 side +z 30 9 2 m
--x 0 19 12 side +z 30 9 1 m
--x 0 19 13 side +z 30 9 2 m
+-x 0 19 11 side +x 4 18 11 m
+-x 0 19 12 side +x 4 18 12 m
+-x 0 19 13 side +x 4 18 13 m
 -x 0 20 0 side +z 30 9 1 m
 -x 0 20 1 side +z 30 9 2 m
 -x 0 20 2 side +z 30 9 1 m
@@ -341,9 +346,9 @@ done
 -x 0 20 8 side +z 30 9 1 m
 -x 0 20 9 side +z 30 9 2 m
 -x 0 20 10 side +z 30 9 1 m
--x 0 20 11 side +z 30 9 2 m
--x 0 20 12 side +z 30 9 1 m
--x 0 20 13 side +z 30 9 2 m
+-x 0 20 11 side +x 4 17 11 m
+-x 0 20 12 side +x 4 17 12 m
+-x 0 20 13 side +x 4 17 13 m
 -x 0 21 0 side +z 30 9 2 m
 -x 0 21 1 side +z 30 9 1 m
 -x 0 21 2 side +z 30 9 2 m
@@ -355,9 +360,9 @@ done
 -x 0 21 8 side +z 30 9 2 m
 -x 0 21 9 side +z 30 9 1 m
 -x 0 21 10 side +z 30 9 2 m
--x 0 21 11 side +z 30 9 1 m
--x 0 21 12 side +z 30 9 2 m
--x 0 21 13 side +z 30 9 1 m
+-x 0 21 11 side +x 4 16 11 m
+-x 0 21 12 side +x 4 16 12 m
+-x 0 21 13 side +x 4 18 13
 -x 0 21 14 side +z 30 9 2 m
 -x 0 22 0 side +z 30 9 1 m
 -x 0 22 1 side +z 30 9 2 m
@@ -370,9 +375,9 @@ done
 -x 0 22 8 side +z 30 9 1 m
 -x 0 22 9 side +z 30 9 2 m
 -x 0 22 10 side +z 30 9 1 m
--x 0 22 11 side +z 30 9 2 m
--x 0 22 12 side +z 30 9 1 m
--x 0 22 13 side +z 30 9 2 m
+-x 0 22 11 side +x 4 15 11 m
+-x 0 22 12 side +x 4 15 12 m
+-x 0 22 13 side +x 4 15 13 m
 -x 0 23 0 side +z 30 9 2 m
 -x 0 23 1 side +z 30 9 1 m
 -x 0 23 2 side +z 30 9 2 m
@@ -384,9 +389,9 @@ done
 -x 0 23 8 side +z 30 9 2 m
 -x 0 23 9 side +z 30 9 1 m
 -x 0 23 10 side +z 30 9 2 m
--x 0 23 11 side +z 30 9 1 m
--x 0 23 12 side +z 30 9 2 m
--x 0 23 13 side +z 30 9 1 m
+-x 0 23 11 side +x 4 18 11 m
+-x 0 23 12 side +x 4 18 12 m
+-x 0 23 13 side +x 4 18 13 m
 -x 0 23 14 side +z 30 9 2 m
 -x 0 24 0 side +z 30 9 2 m
 -x 0 24 1 side +z 30 9 1 m
@@ -399,9 +404,9 @@ done
 -x 0 24 8 side +z 30 9 2 m
 -x 0 24 9 side +z 30 9 1 m
 -x 0 24 10 side +z 30 9 2 m
--x 0 24 11 side +z 30 9 1 m
--x 0 24 12 side +z 30 9 2 m
--x 0 24 13 side +z 30 9 1 m
+-x 0 24 11 side +x 4 17 11 m
+-x 0 24 12 side +x 4 17 12 m
+-x 0 24 13 side +x 4 17 13 m
 -x 0 24 14 side +z 30 9 2 m
 -x 0 25 0 side +z 30 9 1 m
 -x 0 25 1 side +z 30 9 2 m
@@ -414,9 +419,9 @@ done
 -x 0 25 8 side +z 30 9 1 m
 -x 0 25 9 side +z 30 9 2 m
 -x 0 25 10 side +z 30 9 1 m
--x 0 25 11 side +z 30 9 2 m
--x 0 25 12 side +z 30 9 1 m
--x 0 25 13 side +z 30 9 2 m
+-x 0 25 11 side +x 4 16 11 m
+-x 0 25 12 side +x 4 16 12 m
+-x 0 25 13 side +x 4 18 13
 -x 0 26 0 side +z 30 9 2 m
 -x 0 26 1 side +z 30 9 1 m
 -x 0 26 2 side +z 30 9 2 m
@@ -428,9 +433,9 @@ done
 -x 0 26 8 side +z 30 9 2 m
 -x 0 26 9 side +z 30 9 1 m
 -x 0 26 10 side +z 30 9 2 m
--x 0 26 11 side +z 30 9 1 m
--x 0 26 12 side +z 30 9 2 m
--x 0 26 13 side +z 30 9 1 m
+-x 0 26 11 side +x 4 15 11 m
+-x 0 26 12 side +x 4 15 12 m
+-x 0 26 13 side +x 4 15 13 m
 -x 0 26 14 side +z 30 9 2 m
 -x 0 27 0 side +z 30 9 2 m
 -x 0 27 1 side +z 30 9 1 m
@@ -464,6 +469,12 @@ done
 -x 0 29 7 side +z 30 9 2 m
 -x 0 29 8 side +z 30 9 1 m
 -x 0 29 9 side +z 30 9 2 m
+-x 4 5 15 side +x 4 16 11 m
+-x 4 5 16 side +x 4 16 11 m
+-x 4 6 15 side +x 4 15 11 m
+-x 4 6 16 side +x 4 15 11 m
+-x 4 7 15 side +x 4 18 11 m
+-x 4 7 16 side +x 4 18 11 m
 -z -0.125 13 9 side +x 14 1 10
 -z -0.125 13 10 side +x 14 1 9
 -z -0.125 13 11 top 8 13 m
@@ -666,8 +677,8 @@ done
 -z 0 13 6 side +z 30 9 1
 -z 0 13 7 side +z 30 9 2
 -z 0 13 8 side +x 14 1 9
--z 0 13 9 side +z 30 9 2
--z 0 13 10 side +z 30 9 1
+-z 0 13 9 side +x 14 1 9
+-z 0 13 10 side +x 14 1 9
 -z 0 13 11 top 8 13 m
 -z 0 13 12 top 8 13 m
 -z 0 13 13 top 8 13 m
@@ -739,3 +750,32 @@ done
 -z 0 28 1 side +x 30 3 1
 -z 0 29 0 side +z 30 9 1
 -z 0 29 1 side +x 30 3 1
+-z 4 8 13 side +z 14 10 9
+-z 4 9 11 side +z 14 10 9
+-z 4 9 12 side +z 14 10 9
+-z 4 9 13 side +z 14 10 9
+-z 5 4 15 side +z 14 10 9
+-z 5 4 16 side +z 14 10 9
+-z 5 5 15 side +z 14 10 9
+-z 5 5 16 side +z 14 10 9
+-z 5 6 15 side +z 14 10 9
+-z 5 6 16 side +z 14 10 9
+-z 5 7 15 side +z 14 10 9
+-z 5 7 16 side +z 14 10 9
+-z 11 6 10 side +z 14 10 9
+-z 11 7 10 side +z 14 10 9
+-z 11 8 10 side +z 14 10 9
+-z 11 9 10 side +z 14 10 9
+-z 15 0 11 side +z 14 10 9
+-z 15 0 12 side +z 14 10 9
+-z 15 0 13 side +z 14 10 9
+-z 15 1 11 side +z 14 10 9
+-z 15 1 12 side +z 14 10 9
+-z 15 1 13 side +z 14 10 9
+-z 15 2 11 side +z 14 10 9
+-z 15 2 12 side +z 14 10 9
+-z 15 2 13 side +z 14 10 9
+-z 15 3 11 side +z 14 10 9
+-z 15 3 12 side +z 14 10 9
+-z 15 3 13 side +z 14 10 9
+-z 15 3 14 side +z 14 10 9
