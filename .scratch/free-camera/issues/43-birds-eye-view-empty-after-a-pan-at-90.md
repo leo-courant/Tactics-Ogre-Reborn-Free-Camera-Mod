@@ -6,7 +6,7 @@ Found by the agent on ticket 18 (2026-12-06), in passing; not caused by that tic
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## What happens
 
@@ -138,3 +138,5 @@ Restarted 18:28 with this ticket's build (logged as `0.1.0-t43`, `analysis/ticke
 ## Comments
 
 - 2026-12-06, the user, triage, on the dispatcher's recommendation of ready-for-agent: "ok go with your recommebdation".
+
+- 2026-12-06, the user: "43 is good." Accepted, the step back as built included (the cursor keeps its place on screen).
