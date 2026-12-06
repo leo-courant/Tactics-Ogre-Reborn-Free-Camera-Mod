@@ -6,7 +6,7 @@ Asked by the user, 2026-12-06, when told Golyat had not been reached: "for the c
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## Why
 
@@ -68,3 +68,7 @@ Written as found.
 - [x] If the Chariot Tarot can be reached: after a rewind on a turned view the map objects show the right side; if it can't be reached in reasonable time, said plainly with how far the game was progressed. Not reached: locked at Golyat and at the Gates of Almorica (turn 3); stopped there
 - [x] The way to reach these places written into `docs/testing.md`, so the next agent doesn't have to find it again
 - [x] Saves: the backup's hashes and the hashes afterwards, and which files changed and why
+
+## Comments
+
+- 2026-12-06, the user, after the dispatcher listed ticket 44 first among what waited: "its good". Read as accepting ticket 44 (the crates). The Chariot rewind check stays undone; the two questions (restore the autosave, a save with the Chariot unlocked) were not answered.
