@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** done (2026-12-06), awaiting the user's review of the proposal
+**Status:** in progress (2026-12-06), review round 7
 
 ## What was found
 
@@ -505,3 +505,7 @@ Checker increases (`r6/tools/worse.py r5 g`):
   - Everything not flagged is accepted as it is in round 5: it must not get worse.
 - 2026-12-06, the user, on the "no thickness" fault (relayed by the dispatcher during round 6): "you can tell the agent that one way to check is that for each side, the depth needs to be at least 1. unsure if there's a mathematical rule of check for the jagged edges though". Agent: added as the checker's depth check. "1" is taken as one cell (see "Round 6").
 - 2026-12-06, agent: round 6 built as previews only. The pit is purple, the loose tile and the sliver are gone, and every block is at least one cell deep. On `bg111_13`, no jaggedness measure separates it from the accepted maps; the saw-teeth under its corners are gone. Page: https://claude.ai/artifact/9JfJAsfcU81P1tHt71yuZ8. Waiting for the user's review; what remains is listed in "Round 6".
+- 2026-12-06, the user, on round 6: "I think it's good. Where it's jagged, I think it's by design, perhaps. I'll check myself. I've added screenshots where I found small texture gaps in the walls." Round 6 is accepted but for those gaps; the jagged bottom of `bg111_13` is left as it is (the user will look in the game). The seven screenshots, in `analysis/ticket34/r7/user-faults/` (crops of round 6's page, named by map and angle):
+  - `bg111_11-270.png`, `bg111_01-270.png`, `bg111_02-270.png`, `bg111_03-270.png`, `bg111_05-90.png`, `bg111_07-90.png`, `bg111_10-270.png`.
+  - The gaps are small patches of sky (yellow) showing through or between wall faces: narrow slots between two blocks, small squares inside a wall, notches at a wall's foot. The user marked none of them; the agent finds them in each picture.
+  - Everything not flagged is accepted as it is in round 6: it must not get worse.
