@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** done (2026-12-06), awaiting the user's decision on the previews
+**Status:** in progress (2026-12-06, review round 1 of the previews)
 
 ## What was found
 
@@ -101,3 +101,7 @@ Which proposal goes into the mod: A, B, or neither (and what still looks wrong)?
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
 - 2026-12-06, agent: round 2 built as previews only (two proposals A and B, one rule for all maps, ground maps byte-identical). Page: https://claude.ai/artifact/MyvTqRqHDFGRaPWmWC3VAg. Waiting for the user to choose A, B or neither.
+
+- 2026-12-06, the user, on the round 2 preview, with a screenshot of one of its close-ups (today, proposal A, proposal B; kept as `analysis/ticket34/user-2026-12-06-bare-faces.png`): "furthermore none of the 2 proposals are without fault: (image). they both show 2d faces that are bare".
+  - Before that the user asked "do you recommend a or b"; the dispatcher recommended B, on condition that the hole through the middle of `bg111_05` at 180° is closed and `bg112_01` stays as it is today. The user has not chosen between A and B.
+  - Dispatcher's reading of the screenshot: in both proposals the new walls hang under the island as flat sheets with nothing behind or under them (in A long curtains, in B shorter flaps and one hairline sliver), so from the turned view they read as paper, not rock. The round 2 notes already say "the underside itself is not drawn". The "today" picture in that close-up also has a white band along its bottom, which looks like a fault of the picture.
