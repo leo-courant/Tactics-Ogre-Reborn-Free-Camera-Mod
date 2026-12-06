@@ -36,3 +36,11 @@ In `mod/src/hidden_sides.c`:
 - Not yet seen in the game.
 
 ## Comments
+
+- 2026-12-06, preview for review (no code changed): https://claude.ai/artifact/4RZ8r1zPWnG5cUf7jyGzMC
+  - **Before / after:** after is today's generator (`49f5752`); before is the same source with only this ticket's rule off (`past_edge` always 0, in a private copy). Your painted tiles (copies of the edits files; `mod/edits/` not touched) are applied to both on `bg000_02`, `0C`, `0D`, `0F`, `10`. The sky is bright yellow; pink marks pixels that moved by 16 or more of 255, pale blue fainter shifts.
+  - **Pictures** (`analysis/ticket31/pics/`, gitignored; `index.html` there is the page). 11 cases, each `NAME-before.jpg`, `NAME-after.jpg`, `NAME-changed.jpg`: `bg000_0C_c2_t00-135`, `bg000_0C_c2_t00-180-close`, `bg000_0D_c2_t00-135`, `bg000_0D_c2_t00-180-close`, `bg000_0F_c1_t00-135`, `bg000_0F_c1_t00-180-close`, `bg000_0A_c2_t00-135`, `bg000_10_c0_t00-135`, `bg000_0E_c0_t00-225`, `bg000_02_c2_t00-225`, `bg300_53_c0_t20-135`. Pink: 1.4% to 10.4% of each picture. Tools in `analysis/ticket31/tools/` and `src/`.
+  - **What they show:** on each map the strip standing out past the edge, from the ground to the roof, is gone and the roof's hip end overhangs the sky. Only triangles past the edge are removed (none added) on all 11 meshes rendered.
+  - **Your painted tiles that no longer apply** (counts reproduced: `0C` 651 → 628, `0D` 518 → 487, `0F` 167 → 140): on `bg000_0C` the wall at z 4 (steps 0–18 the −x edge's stone `side +x 24 3`, 19–21 `top 1 9`) and the top step of the wall at z 11; on `bg000_0D` z 4, 31 steps of sandstone `side +x 16 14`; on `bg000_0F` z 6, 27 steps of `side +x 16 8`. The before pictures show them.
+  - **Looks off after:** on `bg000_0D` a small dark window fragment shows in the edge wall where the strip stood (x 0, z 4, steps 21–22): tiles the strip hid, never painted. Paintable.
+  - **For the user to decide:** whether losing the painted strips on `0C`, `0D`, `0F` matters (they stood outside the map).

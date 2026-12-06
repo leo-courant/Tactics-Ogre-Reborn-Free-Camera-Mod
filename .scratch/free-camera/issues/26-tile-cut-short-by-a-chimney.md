@@ -38,3 +38,13 @@ In `mod/src/hidden_sides.c` (`emit_from`, `subtract`, `fill_rest`):
 
 - Ticket 27: a house's back left open under a hip roof (`bg000_07`), a separate cause.
 - Ticket 28: floating maps' hanging walls have gaps (`bg021_04`).
+
+## Comments
+
+- 2026-12-06, preview for review (no code changed): https://claude.ai/artifact/2HQ1v1YDVitWC3obbVjrCh
+  - **Before / after:** after is today's generator (`49f5752`); before is the same source with only this ticket's rule off (the `fill_rest` call in `emit_piece` removed, in a private copy). Your painted tiles are applied to both on `bg000_05`, `bg000_08`, `bg000_0D`. The sky is bright yellow; pink marks pixels that moved by 16 or more of 255, pale blue fainter shifts (a wall row's light levelled again).
+  - **Pictures** (`analysis/ticket26/pics/`, gitignored; `index.html` there is the page). 7 cases, each `NAME-before.jpg`, `NAME-after.jpg`, `NAME-changed.jpg`: `bg000_05_c0_t00-270-house`, `bg000_05_c0_t00-270-close`, `bg000_08_c0_t00-135-close-a`, `bg000_08_c0_t00-135-close-b`, `bg000_0E_c0_t00-135-close`, `bg300_53_c0_t20-270-close`, `bg000_0D_c2_t00-180-close`. Pink: 0.15% to 3.6% of each picture. The tools that made them are in `analysis/ticket26/tools/` and `src/`.
+  - **What they show:** the reported hole on `bg000_05` (x 0, z 17, step 16) is closed and shows the tile you painted there. Triangle holes beside hips on `bg000_08` (two houses), `bg000_0E` and `bg300_53` t20 are closed.
+  - **Looks wrong after:** on `bg000_0D` (x 2, z 25, beside a chimney) there is no face further back, so the fill is laid over a whole tile chosen by matching edges: the map edge's sandstone earth, a dirt patch in the house's wall. On `bg000_08` (house at z 20, unpainted) the fill's half-timbering does not line up with the tile beside it. Both are paintable in the editor.
+  - **Today's reach:** with tickets 25, 27, 29 and 33 in, switching this rule off still changes all 45 town-map files tried (`bg000_*`, `bg300_*`, `bg301_0C`); it adds about 1 to 39 tiles' worth of wall per file, most on `bg000_08` (39) and `bg000_0D` (27).
+  - **Question:** where a fill has nothing behind it inside a house (`bg000_0D`), should it prefer the same house's wall over the map edge's earth? That would be a new ticket.
