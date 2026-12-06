@@ -6,7 +6,7 @@ Asked by the user on 2026-11-28 in the editor, on `bg014_0B_c2_t00`: "can we re-
 
 **Blocked by:** none
 
-**Status:** done (2026-11-28), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user on the previews
 
 ## Cause
 
@@ -35,3 +35,7 @@ All 394 map files from the game folder. 55 of them had not been decoded by the e
 
 - Seen from the front, the new walls now reach below the map's own front edges, so a camera turned to look under the front edge sees the back of a new wall. The stock game looks under that edge too.
 - Ragged edges (`bg214_01`, `bg215_01`) and ticket 27 (hip roofs) are other causes.
+
+## Comments
+
+- 2026-12-06, the user: "29 is good, all the afters in the previews are good, i would still need to check myself." Accepted on the previews; the user will still look in the game themselves, and a fault found there comes back as a new comment.

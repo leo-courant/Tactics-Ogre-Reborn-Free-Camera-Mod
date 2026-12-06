@@ -6,7 +6,7 @@ Asked by the user, 2026-12-06: "for story maps, have them rendreed normally in g
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## Why
 
@@ -72,3 +72,7 @@ Asked by the user, 2026-12-06: "for story maps, have them rendreed normally in g
 - The editor still lists the story rooms under "show all" and draws them with the atlas (ticket 39). Painting them now changes nothing in the game; the check names their files as left out.
 - Without the `tor-free-camera-edits` folder (a player who copies only the DLL) the mod has no list and builds Hidden Sides on story rooms as before. The release README says the folder carries `story-rooms.txt`.
 - `/tmp` (a 3.1 GB tmpfs) was full during this work, mostly other sessions' scratch folders. Work files went to `analysis/ticket40/` instead.
+
+## Comments
+
+- 2026-12-06, the user: "40 is good, i see no difference." Accepted.

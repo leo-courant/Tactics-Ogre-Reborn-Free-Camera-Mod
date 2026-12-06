@@ -6,7 +6,7 @@ Found in ticket 22 (2026-11-29).
 
 **Blocked by:** 22
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## What happens
 
@@ -193,3 +193,5 @@ Session started 12:35; saves hashed before (`analysis/t37/saves-before-opt1.sha2
 ## Comments
 
 - 2026-12-06, the user, after the explainer https://claude.ai/artifact/1XVhUNJu2emYHc1RQUjfNZ : "go with option 1". That is: the view turns about the ground point only after a left-stick pan, and goes back to turning about the target once the game next moves the camera itself (cursor past the screen's edge, next unit, AI turn). The one shift of the picture at that moment is accepted.
+
+- 2026-12-06, the user: "37 is good." Accepted (option 1, with the glide as built).
