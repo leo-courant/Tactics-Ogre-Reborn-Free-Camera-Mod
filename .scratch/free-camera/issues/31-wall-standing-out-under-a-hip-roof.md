@@ -6,7 +6,7 @@ Found by the user on 2026-11-29 in the editor, on `bg000_0C_c2_t00` (24×21): "w
 
 **Blocked by:** none
 
-**Status:** done (2026-11-29), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## Cause
 
@@ -44,3 +44,5 @@ In `mod/src/hidden_sides.c`:
   - **Your painted tiles that no longer apply** (counts reproduced: `0C` 651 → 628, `0D` 518 → 487, `0F` 167 → 140): on `bg000_0C` the wall at z 4 (steps 0–18 the −x edge's stone `side +x 24 3`, 19–21 `top 1 9`) and the top step of the wall at z 11; on `bg000_0D` z 4, 31 steps of sandstone `side +x 16 14`; on `bg000_0F` z 6, 27 steps of `side +x 16 8`. The before pictures show them.
   - **Looks off after:** on `bg000_0D` a small dark window fragment shows in the edge wall where the strip stood (x 0, z 4, steps 21–22): tiles the strip hid, never painted. Paintable.
   - **For the user to decide:** whether losing the painted strips on `0C`, `0D`, `0F` matters (they stood outside the map).
+
+- 2026-12-06, the user, on the preview: "26 and 31 are good". Accepted, the painted tiles on the removed strips of `bg000_0C`, `0D` and `0F` included (the edits files keep those lines; they are skipped).

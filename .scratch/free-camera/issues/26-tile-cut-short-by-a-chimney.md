@@ -6,7 +6,7 @@ Found by the user on 2026-11-28 in the editor, on `bg000_05_c0_t00` (30×30): a 
 
 **Blocked by:** none
 
-**Status:** done (2026-11-28), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## Cause
 
@@ -48,3 +48,5 @@ In `mod/src/hidden_sides.c` (`emit_from`, `subtract`, `fill_rest`):
   - **Looks wrong after:** on `bg000_0D` (x 2, z 25, beside a chimney) there is no face further back, so the fill is laid over a whole tile chosen by matching edges: the map edge's sandstone earth, a dirt patch in the house's wall. On `bg000_08` (house at z 20, unpainted) the fill's half-timbering does not line up with the tile beside it. Both are paintable in the editor.
   - **Today's reach:** with tickets 25, 27, 29 and 33 in, switching this rule off still changes all 45 town-map files tried (`bg000_*`, `bg300_*`, `bg301_0C`); it adds about 1 to 39 tiles' worth of wall per file, most on `bg000_08` (39) and `bg000_0D` (27).
   - **Question:** where a fill has nothing behind it inside a house (`bg000_0D`), should it prefer the same house's wall over the map edge's earth? That would be a new ticket.
+
+- 2026-12-06, the user, on the preview: "26 and 31 are good". Accepted. The open question (should a fill with nothing behind it prefer the house's own wall over the map edge's earth, as on `bg000_0D`) was not answered; no ticket was written for it.
