@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** in progress (2026-12-06, review round 1 of the previews)
+**Status:** done (2026-12-06), awaiting the user's decision on the previews
 
 ## What was found
 
@@ -97,6 +97,79 @@ Nothing is in the mod. The prototype is a private copy of the generator, `analys
 
 Which proposal goes into the mod: A, B, or neither (and what still looks wrong)? And is it all right that `bg112_01` gets worse until a better test is found, and that `bg111_13`, marked done, changes?
 
+## Round 3 (2026-12-06): one proposal, closed bodies
+
+Page with the pictures: https://claude.ai/artifact/LMpao6yNqrDLLSMmQbx5MH
+
+Nothing is in the mod and the game was not run. The prototype is `analysis/ticket34/src/hidden_sides.r3.c` (env `T34=10240`), a private copy like round 2's; `mod/src/` is untouched.
+
+### What was found
+
+- **The screenshot** is round 2's close-up of `bg111_10` at 90° (window 720,540 to 1680,1080 of the full view).
+- **The white band** in its "today" picture is not in the picture file (no white rows). It is the browser drawing a picture that had not finished loading. The round 3 pages use progressive pictures on a grey placeholder.
+- **Round 2's pictures did not cut out transparent texels.** The stalactite tiles are transparent between the points (alpha 0 over a dark matte). The game draws them cut out, and round 2's renders drew them as dark solid strips. All round 3 pictures cut them out (render `ALPHA=1`). With that, today's deep walls are a lattice of holes: they are built of stalactite tiles from top to bottom.
+- **Why round 2 had sheets:** the mod adds only −x and −z faces. A block's other sides (+x, +z) can only be the game's own. Any new wall that goes lower than the game's side beside it has nothing closing it, so it hangs as a flat sheet from some angle.
+
+### The rule (one rule, no per-map tuning)
+
+1. **Floating test:** as in round 2, but only edge columns whose outermost game side is at the map's real edge count (within half a cell of the outermost top in that row). `bg112_01` (a room in a black plane) scores 0.00, so it stays byte for byte as today. Floating maps score 0.53 to 1.00; the highest ground map is 0.16 (`bg014_0D_c3`).
+2. **Bodies:** a cell whose game sides hang on nothing reaches their lowest foot. Other cells take the island's thickness from the cells in front (+x, +z), capped at the map's median fringe thickness, so a deep cliff or waterfall doesn't drag everything behind it down.
+3. **Closed bodies:** a cell goes no lower than the game's own side at its front edge (+x, +z). That side closes the block, so every new wall ends where the game's rock beside it ends, and nothing new hangs as a sheet. The game's side is scanned through windows of any size.
+4. **Solid tiles mid-wall:** the stalactite tiles (cut out, up to 3 rows above an open foot) are used only on a wall's lowest row. Higher rows take the first solid tile above them in the same texture column.
+- **Tried and dropped:**
+  - Round 2 B's carry across holes with the new tiles: sheets stay where the depth crosses a gap.
+  - The thickness carry without closed bodies: flaps under every deep cliff.
+  - Keeping only the sides seen from the camera's foot: it dropped bodies that are needed.
+  - Closed bodies that stop at the first window in the game's side: it lifted the cliff under `bg111_10`'s walkway and opened a slot.
+
+### What it does
+
+- **`bg111_10` 90° (the screenshot):** the curtains and flaps are gone. New walls meet the game's rock at corners. Enclosed sky: 37,844 px today, 7,520 now. Mid-wall cut-out pixels: 142,447 today, 365 now.
+- **`bg111_05`:** the hole through the middle at 180° is closed (27,332 → 3,832). At 90° there is more sky than today (19k → 40k): the map is separate blocks with no floor between them, which today's deep walls hid.
+- **`bg111_07`:** solid. The pillars are gone.
+- **`bg022_01`:** solid, where today is a lattice of holes.
+- **`bg112_01`:** identical to today.
+- **The 12 other floating maps** lose their block and their cut-out lattice.
+- **`bg111_06`:** the user has since noted "holes on sides" on it in the editor; it is now solid.
+
+### Faults left (all on the page, section 5)
+
+- **The game's own narrow legs.** Some of the game's own sides hang deep as one narrow face, and today's deep walls hid them. Now they hang alone:
+  - Worst: `bg111_03` at 270° (a row of legs).
+  - Also `bg111_01` 270°, `bg111_06` and `bg111_12` 180°, `bg111_11` 270°.
+  - A new back wall would make a pillar at 180°/270° but a flap at 90°. Closing them needs faces toward the 0° front placed where 0° can't see them: a new kind of face for the generator and the editor.
+- **Other stock pieces now visible:**
+  - `bg111_10` 90°: a 1/16-cell hairline left of the waterfall; pale cliff faces at the right end with a small wedge of sky (also there today).
+  - `bg111_07`: the waterfall at 90°; a thin dark stand at 270°; teal flecks at 180°/270°.
+- **New slivers:**
+  - `bg111_10` 270°: hairline slits where new walls step back; loose rock points under the walkway.
+  - `bg111_05` 270°: one small pillar with a thin sliver.
+  - `bg022_01` 180°: one pillar split by a slit of sky.
+- **Deep keel:** `bg111_10` 180° keeps a deep closed body where the game's cliff goes to about −5.
+- **Half-transparent tiles higher up:** they stay on some maps (`bg111_01`, `bg111_08`, `bg111_11` at 180°). Today's walls have more of them. This needs its own ticket, because it changes every wall's tiles, on ground maps too.
+- **`bg206_01`** (story room, no effect in the game) becomes an open frame at 180°.
+
+### Checks
+
+- Census (`tools/census-r3.sh`, today against round 3 on all 398 files): 382 identical, 16 changed (round 2's 17 minus `bg112_01`). List: `census/diff-r3.txt`; scores: `census/edges-r3.txt`.
+- Front: all 16 rendered at 0°, 0 pixels changed (asserted by `tools/r3mkpage.py`).
+- Built with `-Wall -Wextra -Werror`. Run under the address and undefined-behaviour sanitizers on all 398 files: no error, same output as the plain build.
+- `mod/edits/`: none of the 16 has painted tiles (six carry only the user's notes). Nothing there was written.
+
+### Pictures
+
+- Page: `analysis/ticket34/r3/page/index.html`.
+- Pictures: `r3/page/img/MAP-YAW-{today,now}.jpg`, close-ups `MAP-YAW-close-{today,now}.jpg`, the screenshot's spot `spot-{today,A,B,now}.jpg`.
+- Numbers: `r3/page/img/stats.txt`.
+- Made by `tools/r3page.py` and `tools/r3mkpage.py` (hand-written parts in `r3/page/notes.html`).
+- Review crops: `r3/look/`.
+
+### The question for the user
+
+1. Does round 3 go into the mod as shown?
+2. Are the faults left acceptable for now? Above all, the game's own narrow legs (`bg111_03` at 270°), plus the few slivers and the deep keel under `bg111_10`. Or should the legs be closed first, with hidden front-facing faces (another round)?
+3. Should the half-transparent tiles higher up the walls get their own ticket?
+
 ## Comments
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
@@ -105,3 +178,4 @@ Which proposal goes into the mod: A, B, or neither (and what still looks wrong)?
 - 2026-12-06, the user, on the round 2 preview, with a screenshot of one of its close-ups (today, proposal A, proposal B; kept as `analysis/ticket34/user-2026-12-06-bare-faces.png`): "furthermore none of the 2 proposals are without fault: (image). they both show 2d faces that are bare".
   - Before that the user asked "do you recommend a or b"; the dispatcher recommended B, on condition that the hole through the middle of `bg111_05` at 180° is closed and `bg112_01` stays as it is today. The user has not chosen between A and B.
   - Dispatcher's reading of the screenshot: in both proposals the new walls hang under the island as flat sheets with nothing behind or under them (in A long curtains, in B shorter flaps and one hairline sliver), so from the turned view they read as paper, not rock. The round 2 notes already say "the underside itself is not drawn". The "today" picture in that close-up also has a white band along its bottom, which looks like a fault of the picture.
+- 2026-12-06, agent: round 3 built as previews only (one proposal: closed bodies, solid mid-wall tiles, a floating test that leaves bg112_01 as today). Page: https://claude.ai/artifact/LMpao6yNqrDLLSMmQbx5MH. Waiting for the user's decision; the faults left are listed in "Round 3".
