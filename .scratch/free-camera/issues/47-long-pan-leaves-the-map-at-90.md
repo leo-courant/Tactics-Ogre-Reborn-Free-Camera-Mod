@@ -6,7 +6,7 @@ Found by the agent on ticket 43 (2026-12-06), in passing.
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## What happens
 
@@ -78,3 +78,7 @@ Session 23:23 to 23:47, game muted, save 001 highlighted in the load list before
 - Preview: https://claude.ai/artifact/C88VwusmQ2QnmyjGibz4yy (files in `analysis/ticket47/preview/`). Look first at 180° up and 270° up, before and after, against 0° up.
 - In the game: a Battle on Denam's turn, B for the free cursor, T twice (180°), hold the left stick up for a few seconds: the pan stops with the map's near edge still on screen (before: backdrop only). The same with T once (270°). At 0° and 90° a long pan up ends as before, with the castle's top in a corner.
 - The decision this leaves to you: the stock game's own limit (the middle may end over backdrop at every angle) is kept. Keeping the middle of the screen over the map itself would be a stricter rule than the game's, at 0° too; not built.
+
+## Comments
+
+- 2026-12-06, the user, after the dispatcher pointed at the two pictures that changed (pan up at 180° and 270°): "ok it's good. move on". Accepted. The stricter rule (the middle of the screen always over the map) was not asked for; the game's own rule stays.
