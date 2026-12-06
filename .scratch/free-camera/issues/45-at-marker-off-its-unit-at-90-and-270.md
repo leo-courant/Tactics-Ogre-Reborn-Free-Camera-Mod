@@ -6,7 +6,7 @@ Found by the agent on ticket 44 (2026-12-06), in passing.
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** in progress (2026-12-06)
 
 ## What happens
 

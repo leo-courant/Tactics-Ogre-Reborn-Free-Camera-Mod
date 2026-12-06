@@ -6,7 +6,7 @@ Found by the agent on ticket 43 (2026-12-06), in passing.
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** ready-for-agent (triaged by the user, 2026-12-06: "do your recommendation")
 
 ## What happens
 
