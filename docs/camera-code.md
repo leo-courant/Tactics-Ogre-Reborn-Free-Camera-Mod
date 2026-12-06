@@ -149,6 +149,16 @@ Found in ticket 15 (2026-11-27), statically and in the running game (breakpoints
 - **They stop cancelling when only the view turns.** The mod turns the view, not the camera object (ADR 0002), so the angle half turns and the correction doesn't. Measured: (0, 0, 0) at 0° and 180°, (0, 0, −1) at 90°, (−1, 0, 0) at 270°, blended in between (45°: (0, 0, −0.5)). Units and props are drawn up to a whole cell away from their shadows and cursor box. Writing the camera object instead (`turn.py`) turns both halves, and the vector is then wrong at 180° as well.
 - **Turning the reference by the Yaw Offset restores the stock vector exactly.** The angle between two directions turned the same way is unchanged. Checked at every 45°, in the Default View and the Bird's-eye View: the vector matched its stock value bit for bit.
 
+## Map objects
+
+Found in ticket 18 (2026-12-06), statically and in the running game at the Gates of Almorica (memory reads and writes, a breakpoint). Golyat's crates, barrel and sign weren't reached; that they work the same way is likely but unchecked.
+
+- **They are sprites, drawn like units.** Bushes, rocks, braziers and the like aren't in the map mesh. Each is an object with vtable `0x688ce0` (constructor `0x35dd70`, base `0x3a2560`) in the battle's draw-list manager (`[battle + 0x1b40]`: an array of up to 0xf8 object pointers, count at `+0x7c0`), the same one that holds the units. `0x3a2610` queues every active object (`+0x10`) of that manager each frame (see [Unit placement](#unit-placement)). At Almorica: 15 units and 30 map objects.
+- **Same layout as a unit.** Position at `+0x20` (the cell's centre), direction at `+0x30`, sprite at `+0x40` with the fields of [Unit facing](#unit-facing). Every map object at Almorica has direction 0, x offset 0. The quad is built along the billboard axes, so a map object always faces the camera; during a turn it is a flat upright cut-out.
+- **Their sprite data has the four facings too.** Each is one picture (a 128×128 `MapobjNN` texture of the map pack), but its SAS3 direction table reads, per animation: 0 = the picture, 1 = mirrored, 2 = the picture, 3 = mirrored. Almorica's bushes and rocks share bank slot 14, its braziers slot 18. That data isn't in the map pack or in `bg_common.dat`; where it's loaded from wasn't followed.
+- **Single-frame objects never look their facing up again.** A sprite reads the table only in SetAnimation (`0x2e2820`) and at each new keyframe. The braziers' flame animates, so they pick up a changed table entry within a frame or two; the bushes, rocks and the unlit stand have one keyframe that never ends (`+0x0a` = `ffff`), so they keep whatever they were given at the start of the Battle. Calling the sprite's set-direction `0x2e0cd0` (SetAnimation with its own animation; base SetDir `0x3a2c50`, vtable slot 1, only calls it when the direction changes) makes one read the table again. Writing the flip byte `+0x1e` also mirrors a map object in place, since its x offset is 0.
+- **What the mod does to them** ([ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md) turns every bank slot): at 90° and 270° the animated ones show the mirrored picture and the single-frame ones don't. Ticket 18 has the options and the preview.
+
 ## Cursor directions
 
 Found in ticket 09 (2026-11-28), statically, and checked in the game.

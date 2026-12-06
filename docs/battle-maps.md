@@ -43,7 +43,7 @@ Tools: `tools/mapfile/decrypt.py` (decryption) and `tools/mapfile/bgmap.py` (rea
      - **The mesh is a stand-in under the picture.** Drawn from the Default View at 64·√2 pixels per unit, `bg214_01`'s mesh lies exactly on its picture: the painted guillotine is one flat +x board (x = 7, z 5 to 6) and a +z triangle under its rope, the wooden platform a plain block.
      - **`tools/hstest/render.c` and the editor draw these files with the atlas**, so they don't show what the game shows: ticket 39. The mod never turns the view there: story scenes play through camera slot 1 ([camera-code.md](camera-code.md)).
      - **The mod leaves them as the game draws them** (ticket 40): no Hidden Sides, no painted tiles. `BgMap.pictures` lists a file's pictures; `tools/editor/meshes.py` derives the story rooms from it at install.
-5. **`bg_common.dat`** has another layout and wasn't decoded. The map objects' geometry is probably there.
+5. **`bg_common.dat`** has another layout and wasn't decoded. The map objects have no geometry: they are sprites ([camera-code.md](camera-code.md#map-objects)), and their sprite data isn't in it (ticket 18).
 
 ## Terrain: a height grid with only the stock-facing faces
 
@@ -89,7 +89,7 @@ Captures (in `analysis/harness/`, gitignored):
 1. **Load.** `BgManager` (code around `0x2da000`–`0x2e1000`) keeps the whole decrypted `pack` on the heap for the Battle.
    - The game rewrites every vertex's colour alpha byte: 0xff in the file, 2 to 30 in memory. It roughly tracks height, purpose unknown.
    - A `BgColorMimeAnime` object holds a pointer to the vertex block and animates its colours.
-2. **Every frame, the map render function (`0x37cf30`) records commands into a command list** (the same mechanism as the view matrix, [camera-code.md](camera-code.md)). It draws the map objects first (records at its `+0xbd70`, 0x120 bytes each), then the map mesh. For each group of the mesh (0x2c-byte records):
+2. **Every frame, the map render function (`0x37cf30`) records commands into a command list** (the same mechanism as the view matrix, [camera-code.md](camera-code.md)). It first runs an offscreen pass over the records at its `+0xbd70` (count at `+0xbd18`, 0x120 bytes each: each binds a target, draws a list of quads and clears a dirty flag at `+0x78`; probably the map's blended texture layers), then draws the map mesh. These records aren't the map objects, which are sprites drawn with the units (ticket 18, [camera-code.md](camera-code.md#map-objects)). For each group of the mesh (0x2c-byte records):
    1. Set blend and state, and bind the group's texture slot.
    2. Command 9, set vertex pointer: the address of the group's first vertex in the CPU copy (`0x1a05d0`).
    3. Command 0x24, draw: triangle list, vertex count (`0x1a0ce0`).
@@ -154,7 +154,7 @@ Built in ticket 13: [hidden-sides-build.md](hidden-sides-build.md). The texture 
 
 - **Walls in front of the battlefield.** Seen from behind, the castle hides much of Almorica once it's solid. 13 or a new ticket needs a decision: accept it, fade it, or cut away walls near the camera.
 - **Off-axis walls.** Maps like `bg006_01` have walls at an angle; the generator needs a rule for them.
-- **Map objects.** Their geometry (probably `bg_common.dat`) wasn't decoded. Ticket 05 found props hold up from every side.
+- **Map objects.** Answered in ticket 18: they are sprites, not geometry ([camera-code.md](camera-code.md#map-objects)). (Ticket 05's "props hold up from every side" was about trees and rocks modelled in the mesh.)
 - **The rewritten vertex alpha.** What does the game put there? It matters for what new vertices should carry.
 - **The prebuilt-buffer path.** When does the game take it (flag `0xf2dd30`)? A hook on the CPU path would miss it.
 
