@@ -21,6 +21,14 @@
  *     outside, pushes the eye along right and up, and hands eye + push to "eye
  *     from point" (0x290dc0) to start a chase (mode 2). Not yet seen running
  *     in a test.
+ *   - The cursor following (ticket 41). The cursor move (0x35f110), on each
+ *     step of the cursor, measures how far the new cell is outside the
+ *     screen's margins (0x397680, through the frame's turned matrix), pushes
+ *     the eye by that along the stock right (0x290e90) and up, and hands eye
+ *     + push to "eye from view" (0x290e20, call at 0x35f3a4) to start a chase.
+ *     At 180 degrees the push moved the picture the opposite way on screen, so
+ *     the cursor ended further out and the next push was twice as big: the
+ *     camera ran off the map after a few presses.
  *
  * In both we replace the push along the stock axes with the push that gives
  * the same shift on the turned screen. The game keeps its target on a plane
@@ -36,11 +44,16 @@
  *     we solve by damped least squares: exact where the plane faces the view,
  *     never more than a few times the game's push where it doesn't, and always
  *     a step the right way.
+ *   - The game's own moves (the keep-point box, the cursor following) always
+ *     use the solve about the target: from the move's first frame the pivot
+ *     moves with the target (PIVOT_EASING, ground.c), even if it was on the
+ *     ground when the move was worked out.
  *
  * For the pan we hook the camera update's entry and, for the one call, hand
  * mode 4 the solved shift in place of the game's, putting the game's back
- * afterwards. For the box we redirect the eye-from-point call. With no turn
- * both go through untouched.
+ * afterwards. For the box we redirect the eye-from-point call, and for the
+ * cursor following the cursor move's eye-from-view call. With no turn each
+ * goes through untouched.
  */
 
 #include <math.h>
@@ -177,8 +190,7 @@ static float *eye_from_point_hook(float *out, const float *point, const float *f
         return eye_from_point(out, point, forward);
     const float *eye = (const float *)(cam + CAM_EYE), *up = (const float *)(cam + CAM_UP);
     float push[3] = {point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]}, fixed[3];
-    float ground[3];
-    if (!turned_push(fixed, push, forward, up, turn, yaw_ground_pivot(cam, ground) == PIVOT_GROUND))
+    if (!turned_push(fixed, push, forward, up, turn, 0))
         return eye_from_point(out, point, forward);
 
     static int logged;
@@ -190,6 +202,77 @@ static float *eye_from_point_hook(float *out, const float *point, const float *f
     }
     _Alignas(16) float moved[4] = {eye[0] + fixed[0], eye[1] + fixed[1], eye[2] + fixed[2], point[3]};
     return eye_from_point(out, moved, forward);
+}
+
+/* The cursor move's placing of the camera (ticket 41): from lea r8,[battle
+ * camera] (disp32 at +3) through push + eye, the view index, eye from view
+ * (call at +0x2b) and the chase (call at +0x4a). Unique in .text (analysis
+ * copy: 0x35f379). */
+static const char CURSOR_EYE_CALL_PATTERN[] =
+    "4C 8D 05 ?? ?? ?? ?? 48 8D 55 97 48 8D 4D 97 E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? "
+    "44 8B C0 48 8D 55 97 48 8D 4D F7 E8 ?? ?? ?? ?? 0F 28 05 ?? ?? ?? ?? 4C 8D 45 E7 48 8D 55 F7 "
+    "0F 29 45 E7 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F B7 0F";
+#define CURSOR_EYE_CAMERA_LEA 0x00
+#define CURSOR_EYE_CALL 0x2b
+
+typedef float *(*eye_from_view_fn)(float *out, const float *point, int view);
+static eye_from_view_fn eye_from_view;
+static const uint8_t *cursor_camera;
+
+/* The cursor move hands eye from view the eye plus the push along the stock
+ * right and up that would bring the cursor's cell back inside the margins of
+ * the stock screen. We hand it the eye plus the push that does so on the
+ * turned screen. With no shift the push is 0 either way. */
+static float *cursor_eye_hook(float *out, const float *point, int view)
+{
+    const uint8_t *cam = cursor_camera;
+    float turn = yaw_camera_turn(cam);
+    if (turn == 0.0f)
+        return eye_from_view(out, point, view);
+    const float *eye = (const float *)(cam + CAM_EYE), *up = (const float *)(cam + CAM_UP);
+    const float *forward = (const float *)(cam + CAM_FORWARD);
+    float push[3] = {point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]}, fixed[3];
+    if (dot3(push, push) < 1e-10f || !turned_push(fixed, push, forward, up, turn, 0))
+        return eye_from_view(out, point, view);
+
+    static int logged;
+    if (logged < 40) {
+        logged++;
+        log_line("keep view: cursor following at %.0f degrees: push (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)%s",
+                 (double)turn, (double)push[0], (double)push[1], (double)push[2], (double)fixed[0],
+                 (double)fixed[1], (double)fixed[2], logged == 40 ? "; no more of these lines" : "");
+    }
+    _Alignas(16) float moved[4] = {eye[0] + fixed[0], eye[1] + fixed[1], eye[2] + fixed[2], point[3]};
+    return eye_from_view(out, moved, view);
+}
+
+static void install_cursor(uint8_t *exe_base, code_range text)
+{
+    uint8_t *hit;
+    int n = scan(text, CURSOR_EYE_CALL_PATTERN, &hit);
+    if (n != 1) {
+        log_line("keep view: cursor following pattern: %d matches; the cursor following is stock", n);
+        return;
+    }
+    uint8_t *call = hit + CURSOR_EYE_CALL;
+    cursor_camera = hook_rip_target(hit + CURSOR_EYE_CAMERA_LEA, 3, 7);
+    eye_from_view = (eye_from_view_fn)hook_rel32_target(call);
+    uint8_t *tramp = hook_alloc_near(call);
+    if (!tramp) {
+        log_line("keep view: no memory near the exe for the jump; the cursor following is stock");
+        return;
+    }
+    hook_write_jmp_abs(tramp, (const void *)cursor_eye_hook);
+    int64_t rel = (int64_t)(tramp - (call + 5));
+    int32_t rel32 = (int32_t)rel;
+    if (rel != rel32 || !hook_patch(call + 1, &rel32, 4)) {
+        log_line("keep view: could not redirect the cursor move's eye-from-view call; the cursor following is stock");
+        return;
+    }
+    log_line("keep view: the cursor move's eye-from-view call at RVA %#llx (analysis copy: 0x35f3a4) hooked; "
+             "eye from view RVA %#llx (0x290e20), camera RVA %#llx (0xce1c30)",
+             (unsigned long long)(call - exe_base), (unsigned long long)((uint8_t *)eye_from_view - exe_base),
+             (unsigned long long)(cursor_camera - exe_base));
 }
 
 typedef void (*camera_update_fn)(uint8_t *cam, float t);
@@ -307,6 +390,7 @@ static void install_pan(uint8_t *exe_base, code_range text)
 void keep_view_install(uint8_t *exe_base, code_range text)
 {
     install_pan(exe_base, text);
+    install_cursor(exe_base, text);
     uint8_t *hit;
     int n = scan(text, EYE_FROM_POINT_CALL_PATTERN, &hit);
     if (n != 1) {
