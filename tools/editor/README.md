@@ -20,7 +20,9 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
 ## Using it
 
 - **Maps… (L)** lists every map with a picture of it in the Default View, how many painted tiles it has saved, whether it is marked done, and its holes mark with the note. Type in the box to filter by file name; the menu beside it shows all, not done, done, or holes / missing pieces.
-  - **Only battle maps are listed** (ticket 23). Maps the game itself marks unused, cutscene stages and event rooms are hidden; **show all** beside the menu brings them back, each card saying why it isn't a battle. The list is [not-battles.txt](not-battles.txt), below.
+  - **Only battle maps are listed** (ticket 23). Maps the game itself marks unused and cutscene stages are hidden; **show all** beside the menu brings them back, each card saying why it isn't a battle. The list is [not-battles.txt](not-battles.txt), below.
+  - **Story rooms are never listed** (ticket 42), not even with **show all**, nor in the map menu: the mod ignores paint there (Story rooms, below). Their edits files stay in `mod/edits/`.
+  - **The count** beside it is the progress on what there is to paint (ticket 42), for example `149 shown. 243 battle maps (21 others hidden): 94 done, 78 with painted tiles, 6 with holes. 39% done`. Every number after "shown" counts the battle maps' cards only, with or without **show all**: a card is one map, with its variants and its other meshes, painted once in one edits file, so it counts once. The maps **show all** brings back are shown but not counted. The share done, in bold, is rounded to the nearest percent, and reads 100% only when every battle map is done. A done mark counts once it is saved.
   - Variants of a map with the same mesh (`_t00`, `_t20`, and sometimes other map numbers) share one card. Its buttons open each variant: they show the same painted tiles in their own colours.
   - So do the meshes of one map ([same-maps.txt](same-maps.txt), ticket 24): a map whose floats differ in the last bits, or a later or night version with a few cells changed (`bg000_05` and `bg000_52`, `bg021_03` and its night `bg021_04`). The card says **Same map**, and a dot parts the meshes among its buttons. You paint the map once: the tiles show on every mesh, and a tile one mesh doesn't have is skipped there (the stats line counts it as missed). Open each mesh to paint what only it has.
 - **Done (D)** marks the map as finished, for every variant and mesh that shares it. It is saved with Ctrl+S like the tiles.
@@ -102,6 +104,7 @@ holes roof back open at the -x edge  the user marked holes or missing pieces, wi
 A card is listed only if none of its files has a battlefield's name: `bg000_05` stays, as its `op_bg000_05(unused)` mesh is one map with Golyat's west quarter.
 
 - A name hides its whole card: its variants and its map's other meshes (same-maps.txt).
+- The 22 event rooms and `Chapter4 01` (`bg009_03`) are story rooms: the editor leaves them out even with **show all**, found by their picture, not by this list (ticket 42). So **show all** brings back 21 cards: the 20 unused maps and `Demo 04-3`.
 - Only the editor's list reads it. The mod, `make install` and the export don't: Hidden Sides and painted tiles apply on every map but the story rooms, which are found another way (below).
 
 ## Story rooms
@@ -112,7 +115,7 @@ The story scenes' rooms (ticket 40) are drawn by the game as a painted picture o
 - **Your files are kept.** Edits files for story rooms stay in `mod/edits/`, but the export leaves them out, so the game never reads them. `meshes.py check` names them.
 - **`story-rooms.txt`**, written by the export next to the maps' files: a `story room` line, then one `mesh` line per story-room mesh. The mod builds no Hidden Sides and applies no painted tiles to a mesh it names, and its log says so.
 - `check` refuses a map where some files carry a picture and others don't: a battle map would lose its Hidden Sides.
-- The editor still shows these maps (with "show all", as `not-battles.txt` names them all), with the atlas, not the picture (ticket 39).
+- The editor doesn't list them (ticket 42), with or without "show all", and they are not in its count: `/api/maps` leaves out every map file of a story-room mesh.
 - No battle table naming a Battle's map file was found (ticket 23 says where it was looked for), so the list is kept by hand from the names; the game's files don't change.
 
 ## For scripts

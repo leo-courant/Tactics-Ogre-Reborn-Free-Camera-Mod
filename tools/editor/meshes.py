@@ -51,7 +51,7 @@ picture of the whole scene (bgNNN_XX_p00, ticket 33; the 38 bg2xx files and bg00
 and so is every mesh of its map. The game draws the picture over a stand-in mesh, so the mod
 leaves them as the game draws them: `export` leaves their edits files out (mod/edits keeps them)
 and writes story-rooms.txt, a mesh line per story-room mesh under a `story room` mark, which
-tells the mod to build no Hidden Sides there.
+tells the mod to build no Hidden Sides there. The editor doesn't list them at all (ticket 42).
 
 Options: --bg DIR (the game's Data/bg), --edits DIR (default mod/edits), --same FILE
 (default same-maps.txt), --not-battles FILE (default not-battles.txt).

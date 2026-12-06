@@ -10,6 +10,10 @@
 # (docs/battle-maps.md). The developers marked the leftovers there "(unused)", "debugMap" or
 # "テスト用" (for testing), and the event rooms have room names. The game's name is quoted.
 # A card is listed only if none of its files has a name of a battlefield.
+#
+# The story rooms (the bg2xx event rooms and bg009_03) are never listed at all, even with "show
+# all": the editor leaves out every map whose file carries a painted picture (ticket 42), whether
+# or not it is named here. Their lines stay as the record of the game's names.
 
 # Marked unused by the developers. Mt. Wyebri 10 to 16 and 21 (bg018_10..16, bg018_21) are marked
 # "(unused)" too, but stay listed: the user chose to keep them (2026-11-29).

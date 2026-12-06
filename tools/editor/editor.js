@@ -1116,17 +1116,25 @@ function drawMaps() {
     const order = [...new Set(g.map((m) => m.key))].sort((a, b) => (a === g[0].map ? -1 : b === g[0].map ? 1 : 0));
     return order.flatMap((k) => g.filter((m) => m.key === k));
   });
-  // maps that are no Battle's (not-battles.txt, ticket 23) are left out unless "show all" is on
+  // maps that are no Battle's (not-battles.txt, ticket 23) are left out unless "show all" is on.
+  // Story rooms never come: the server leaves them out (ticket 42).
   const battles = all.filter((g) => g[0].notBattle == null), pool = ui.mapAll.checked ? all : battles;
   const shown = pool.filter((g) => g.some((m) => m.name.toLowerCase().includes(f)) &&
     (want === 'all' || (want === 'holes' ? g[0].holes != null : (want === 'done') === g[0].done)));
-  const isDone = pool.filter((g) => g[0].done).length, painted = pool.filter((g) => g[0].edits).length;
-  const withHoles = pool.filter((g) => g[0].holes != null).length;
+  // The count is over the battle maps only, with or without "show all", each card once: a card is one
+  // map, with its variants and its other meshes (same-maps.txt), painted once in one edits file (ticket 42).
+  const isDone = battles.filter((g) => g[0].done).length, painted = battles.filter((g) => g[0].edits).length;
+  const withHoles = battles.filter((g) => g[0].holes != null).length;
   const others = all.length - battles.length;
-  $('mapCount').textContent = `${shown.length} shown. ` + (ui.mapAll.checked
-    ? `${all.length} maps (${others} not battles) in ${maps.length} map files: `
-    : `${battles.length} battle maps (${others} others hidden): `) +
-    `${isDone} done, ${painted} with painted tiles, ${withHoles} with holes.`;
+  // the share done, to the nearest percent, but 100% only when every battle map is done
+  const pct = battles.length ? Math.min(Math.round((100 * isDone) / battles.length), isDone < battles.length ? 99 : 100) : 0;
+  const count = $('mapCount'), share = document.createElement('b');
+  share.textContent = `${pct}% done`;
+  share.title = `${isDone} of ${battles.length} battle maps marked done; story rooms and the maps "show all" brings back are not counted`;
+  count.textContent = `${shown.length} shown. ${battles.length} battle maps (${others} others ` +
+    (ui.mapAll.checked ? 'shown, not counted' : 'hidden') +
+    `): ${isDone} done, ${painted} with painted tiles, ${withHoles} with holes. `;
+  count.append(share);
   ui.mapGrid.textContent = '';
   for (const g of shown) {
     const here = info && g.find((m) => m.name === info.name);
