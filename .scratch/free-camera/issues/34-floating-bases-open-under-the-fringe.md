@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** in progress (2026-12-06, round 4 of the previews)
+**Status:** done (2026-12-06), awaiting the user's decision on the previews
 
 ## What was found
 
@@ -170,6 +170,75 @@ Nothing is in the mod and the game was not run. The prototype is `analysis/ticke
 2. Are the faults left acceptable for now? Above all, the game's own narrow legs (`bg111_03` at 270°), plus the few slivers and the deep keel under `bg111_10`. Or should the legs be closed first, with hidden front-facing faces (another round)?
 3. Should the half-transparent tiles higher up the walls get their own ticket?
 
+## Round 4 (2026-12-06): blocks closed by front faces
+
+Previews only. Built offline in a private copy of the generator (`analysis/ticket34/r4/src/hidden_sides.c`, from round 3's); `mod/src/` was not touched, nothing under `mod/edits/` was written, the game was not run. Page: https://claude.ai/artifact/14RUnFqE3DUyw6zsNHes3C (local copy `analysis/ticket34/r4/page/index.html`).
+
+### What was found
+
+- Why rounds 2 and 3 always left a sheet: the game draws only the front faces of its model, and the mod could add only -x/-z faces. So a block's +x/+z side could never be closed below the game's own side, and the game's narrow legs (+x/+z faces) could never get a side of their own on that edge.
+- The fix is the user's idea ("supplant blocks underneath"): each cell is one block from its top down to the island's underside (round 3's bottoms), closed on all four sides. For that the generator gets a new kind of face pointing +x/+z (a **front face**), standing in the plane of the game's side below its foot.
+- A front face is seen by the stock camera at Yaw Offset 0 unless the map in front hides it. Two versions are shown: **A, 0° kept** (the proposal): a front face is built only where a hidden test proves the stock camera can't see it, else the block is shortened there as in round 3; **B, 0° changed**: every block closed all the way down.
+
+### The rule (one rule, no per-map tuning)
+
+1. Blocks and bottoms as in round 3 (floating test; ground maps and `bg112_01` untouched).
+2. The game's side is read as a foot outline at 9 points across the cell edge (bisected to 1e-3), so diagonal feet are followed exactly.
+3. Front face from the outline down to the block's underside, in quarter-step bands; a band is kept only if every ray towards the 0° camera (33 across the edge with a 0.03 margin, every twelfth of a step) hits a stock triangle facing that camera at a texel opaque within one texel all round. A failed band raises the bottom (to a whole step; never a strip under half a step). Pointed feet that reach the underside are left open (filled, they hung as lone flags).
+4. Backing 0.01 inside the block behind the game's lowest cut-out rows, where hidden, so the rock points now mid-wall don't show sky.
+5. Texture: always rock, from the nearest fringe column (its lowest tile on the lowest row, its first solid tile above), not mirrored; light as the other new faces.
+6. The test needs the map texture's alpha: with round 3's guess of the cut-out tiles, 60 px changed at 0° on `bg111_03`. In the prototype the alpha comes from the dumped atlas (`T34_ALPHA`).
+- Mode bits in the prototype: 16384 = front faces, 32768 = no hidden test (B). A runs as T34=26624, B as T34=59392.
+
+### What it does
+
+- **`bg111_03` at 270°:** the row of legs become square pillars (the -x side as before, plus the new front face on +x, hidden from 0°). The deepest leg is a pillar only for its upper two thirds; its lowest part is still a sheet (the block had to stop short to stay hidden). A thinner dark sheet stays at the far left. The price: the pillars now also show at 180° (where the game's legs are culled), hanging deep under the island; they read as stilts there.
+- **The user's spot (`bg111_10` at 90°):** the pale cliff sheets on the right are now one closed block (its left side is a new +x face, hidden from 0° by the map in front). Enclosed sky in the full 90° view: today 37,844 px, round 3 7,520, now 264. Still there: the 1/16-cell hairline, the waterfall (the game's), a grey tooth and a short dark tab of the game's fringe. The narrow pillar on the left is unchanged since round 3.
+- **Version B** changes the 0° view on 15 of the 16 maps (8,100 to 134,000 px each; `bg111_13` 0): rock under the game's fringe, stilts under small floating cubes, a block beside the waterfalls.
+
+### Faults left (proposal A; all on the page, section 8)
+
+- On every map: legs now pillars show from the back (180°, and 90° for the other edge); a block is a whole cell wide, so a narrow game leg becomes a broad block (`bg111_06`, `bg111_12` at 180°); pale fringe-rock front faces next to the game's dark brick (`bg111_06` 270°, `bg111_10` and `bg111_07` 180°); legs the stock camera sees from the side stay as in round 3; pointed feet stay points; 37 to 115 rows of rock points per map stay see-through where a backing would show at 0°.
+- `bg111_03`: deepest leg's lower third a sheet; sky slit between two new pillars at 90° (enclosed sky 5,506 → 8,256 px) and a small hole near the arch; dark sliver under the middle at 270°; the building on the right still a frame with holes (270°, 180°).
+- `bg111_10`: see above; at 180° a pale -x face beside a dark block corner; at 270° a thin dark leg stays a sheet.
+- `bg111_01`: sky windows in the walls at 90° and sawtooth sky at 270° (as round 3), a dark leg sheet at the 90° right edge, a new deep pillar and a pale lone sheet at 180°.
+- `bg111_02`: a hole with a pale piece of the game's side at 270°. `bg111_04`: a sliver at the 90° right edge; two new pillars like an arch and a thin dark pillar at 180°. `bg111_05`: a sky triangle at 90° left, small slits at 270°.
+- `bg111_07`: a pale face hanging at 180°; the thin dark stand at 270°; teal flecks. `bg111_08`: a waterfall tile on the side of a block that now hangs deeper (90°, 180°), slivers at the right at 180°. `bg111_09`: a small dark sliver at 90°.
+- `bg111_11`: round 3's comb of slits at 180° is gone, but a needle and slivers remain; three dark slivers at 90°; the frame on the left at 270° stays. `bg111_12`: a full-cell dark block hanging at 180°; a thin stand and rock-point notches at 90°; thin sheets at 270°.
+- `bg111_13` (marked done by the user): two blocks hang deeper at 180°. `bg022_01`: a notch at 90°, the slot of sky at 180° stays. `bg206_01`: a slab a little lower at 180°; its open frame is the game's.
+
+### What it means for the editor (described, not changed)
+
+- The edits format names a tile by a new face pointing -x or -z; `parse_edit` refuses any other sign and `formatEdit` writes only `-x`/`-z`. A front face would be named `+x 12 3 7 side +x 12 4 9`; no other new face points +x/+z, so the name is unambiguous and old files stay valid.
+- To change: the generator (direction in `hs_edit`, parser accepts `+x`/`+z`, matching by direction, eyedropper records, re-cut facing +x/+z); the editor (`formatEdit`, tile key and "Fill" by plane and direction, no mirroring on front faces); the README's format section. In the prototype front faces are skipped by the edits.
+- A front face exists only where the 0° test says hidden, so a change to the test can add or remove some; painted tiles whose face went away are counted as missed, as today.
+
+### Tried and dropped
+
+- Thickening legs with back walls only (a flap at 90°); front faces tested against the mesh alone (60 px at 0°); a coarser test (1 to 3 px at 0° on five maps); rectangular front faces (half-step slivers under diagonal feet); filling under pointed feet (lone flags); no backing (a notch through `bg111_03`'s pillar at 270°); front faces continuing the column above (water under waterfalls). Considered, not built: a slanted side along the 0° view (edge-on at 180° too, and not nameable by the editor).
+
+### Checks
+
+- Census (`r4/tools/census.sh`, today against both versions, all 398 files): 382 identical, the same 16 changed as in round 3; `bg112_01` and every ground map byte for byte as today (`r4/census.txt`).
+- Front: all 16 rendered at 0° with cut-out texels, version A: 0 pixels changed (asserted by `r4/tools/mkpage.py`).
+- Built with `-Wall -Wextra -Werror`; run under the address and undefined-behaviour sanitizers on all 398 files in both versions (796 runs, `r4/tools/san.sh`, log `r4/tmp/san.log`): no error, same output as the plain build.
+- Cost: the brute-force hidden test takes 0.03 to 2.4 s per map offline (round 3: 0.01 to 0.25 s). In the game it would need a grid over the triangles, and the texture's alpha would need plumbing (from the loaded texture, or derived at install time).
+- `mod/edits/`: none of the 16 has painted tiles. Nothing there was written. The game was not run; a test in the game is still needed (zoom and texture filtering).
+
+### Pictures
+
+- Page: `analysis/ticket34/r4/page/index.html` (published above). Hand-written parts: `r4/page/notes.html`, `r4/page/top.html`; made by `r4/tools/page.py` and `r4/tools/mkpage.py`.
+- `r4/page/img/legs-{today,r3,h,v}.jpg` and `legs-close-*.jpg` (`bg111_03` at 270°); `spot-{today,r3,h,v}.jpg` (`bg111_10` at 90°); per map `MAP-YAW-{r3,h,v}.jpg`, close-ups `MAP-YAW-close-{r3,h}.jpg`, 0° `MAP-0-h.jpg` and `MAP-0-vchanged.jpg` (h = proposal A, v = version B). Numbers: `r4/page/img/stats.txt`, generator counts `r4/gen/stats-{h,v}.txt`.
+- Review sheets: `r4/look/rev-MAP-close.jpg`.
+
+### The question for the user
+
+1. Which version goes into the mod: A (blocks, 0° kept), B (blocks, 0° changed), or neither?
+2. The legs as pillars: closed from every angle, so they also hang as pillars at 180°. Is that what you want, or do they read as stilts?
+3. Are the faults left (section 8 of the page) acceptable for now?
+4. Should the editor learn to paint the front faces, in this ticket or a new one?
+- Either way, going into the mod needs the texture's alpha in the generator and a faster hidden test, then a test in the game.
+
 ## Comments
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
@@ -181,3 +250,6 @@ Nothing is in the mod and the game was not run. The prototype is `analysis/ticke
 - 2026-12-06, agent: round 3 built as previews only (one proposal: closed bodies, solid mid-wall tiles, a floating test that leaves bg112_01 as today). Page: https://claude.ai/artifact/LMpao6yNqrDLLSMmQbx5MH. Waiting for the user's decision; the faults left are listed in "Round 3".
 
 - 2026-12-06, the user, on round 3: the dispatcher looked at `spot-now.jpg`, `bg111_10` at 90° and `bg111_03` at 270°, said bare flat pieces remain (a row of thin legs and pale sheets under `bg111_03` at 270°, a leg and pale faces on `bg111_10` at 90°), and recommended another round that closes the game's own narrow legs with hidden front-facing faces before anything goes into the mod, and a separate needs-triage ticket for the half-transparent tiles higher up the walls. The user: "go with your recommendation". The tiles are ticket 46.
+- 2026-12-06, the user, while round 4 was being built (relayed by the dispatcher): "why is our approach not working well on the first try? we could attempt to supplant blocks underneath?"
+  - Dispatcher's reading: per cell, a solid block from the cell's top down to the island's underside; emit the union's whole outer surface, so nothing can be a sheet; then deal with the stock view at 0° explicitly. Show both if they differ: (1) blocks with the 0° view kept at 0 changed pixels, (2) blocks allowed to show under the fringe at 0°, with the 0° before/after. The dispatcher has asked the user whether a small change to the stock view under the fringe would be acceptable; no answer yet.
+- 2026-12-06, agent: round 4 built as previews only (blocks closed by hidden front faces; version A keeps the 0° view at 0 changed pixels, version B closes every block and changes the 0° view). Page: https://claude.ai/artifact/14RUnFqE3DUyw6zsNHes3C. Waiting for the user's decision; the faults left are listed in "Round 4".
