@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** done (2026-12-06), awaiting the user's decision on the previews
+**Status:** in progress (2026-12-06, round 5: one proposal, checked by geometry checks)
 
 ## What was found
 
@@ -253,3 +253,6 @@ Previews only. Built offline in a private copy of the generator (`analysis/ticke
 - 2026-12-06, the user, while round 4 was being built (relayed by the dispatcher): "why is our approach not working well on the first try? we could attempt to supplant blocks underneath?"
   - Dispatcher's reading: per cell, a solid block from the cell's top down to the island's underside; emit the union's whole outer surface, so nothing can be a sheet; then deal with the stock view at 0° explicitly. Show both if they differ: (1) blocks with the 0° view kept at 0 changed pixels, (2) blocks allowed to show under the fringe at 0°, with the 0° before/after. The dispatcher has asked the user whether a small change to the stock view under the fringe would be acceptable; no answer yet.
 - 2026-12-06, agent: round 4 built as previews only (blocks closed by hidden front faces; version A keeps the 0° view at 0 changed pixels, version B closes every block and changes the 0° view). Page: https://claude.ai/artifact/14RUnFqE3DUyw6zsNHes3C. Waiting for the user's decision; the faults left are listed in "Round 4".
+
+- 2026-12-06, the user, on round 4 (the dispatcher had offered: put version A in, or first try hiding the game's deep strips when turned, or stop): "there's so many options just show me the end result only "this is what i propose" and i will check if theres anything minutely wrong with it. also, is there a way for you to check yourself if it's good? geometry checks or something".
+  - Dispatcher's decision for round 5: no more menus. First a checker that measures the user's standards on the rendered geometry (no bare 2D faces, no stilts, no slivers or holes, front view unchanged, ground maps unchanged); then the agent iterates against it by itself, free to combine the blocks of round 4 version A with hiding the game's own deep fringe strips on turned views if the mod can do that; then one proposal with the checker's table. Version B (front view changed) is dropped.
