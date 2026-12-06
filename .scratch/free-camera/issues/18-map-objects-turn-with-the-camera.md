@@ -6,7 +6,7 @@ Reported by the user on 2026-11-28 while reviewing ticket 16: "some assets are j
 
 **Blocked by:** none (can be studied with `tools/memscan/turn.py` and the offline tools)
 
-**Status:** in progress (2026-12-06, option A)
+**Status:** done (2026-12-06), awaiting the user's review
 
 ## What is known
 
@@ -51,10 +51,40 @@ https://claude.ai/artifact/2ess8zaUZmw8qkjkWphMyR (source `analysis/ticket18/pre
 - Every prototype pattern matched once, at the analysis copy's RVA (`analysis/ticket18/proto-run.log`).
 - At 0° the three modes draw the props identically (crops in the preview); the prototype re-applied all 30 props on each quarter change.
 
-## Next, once the user has chosen
+## Built (2026-12-06, agent, option A)
 
-- After the user's choice: build it into `mod/src` (A or B: the hook on `0x3a2610`, the prop vtable and set-direction patterns; for B also a skip in `facing.c`), with before/after captures.
-- Golyat's crates, barrel and sign weren't seen in the game; with A they should mirror like the stand. Checking needs a save at Golyat the user allows.
+- **Code:** `mod/src/map_objects.c` (new, commit `1e604d9`). It hooks the draw-list queue `0x3a2610` (entry, 5 bytes) and finds the map object vtable (through the constructor `0x35dd70`) and the sprite's set-direction `0x2e0cd0` by pattern; each pattern matches once in the analysis copy (`0x3a2610`, `0x35dd70`, `0x2e0cd0`) and in the game (log). `facing.c` now counts its table rewrites (`facing_table_writes()`). Whenever the count changes (a quarter change, or a table the game reloaded and the mod turned again), every active map object of the queued manager gets its animation set again, so it shows its turned table entry from that frame on. Units are left to pick theirs up at their next keyframe, as before. The prototype's modes, its marker and option B's skip mask are not carried over.
+- **Log line**, at each table rewrite: `map objects: 30 made to look their facing up again`, right after `facing: units shown turned by N quarter turns`.
+- **Two sets of map objects in memory.** A scan for the vtable finds 60 at Almorica: the live 30 the manager queues, and a frozen copy of them that changes only at End Turn (it took the live set's flips then: 30 of 30 mirrored, braziers too, while the view had gone back to 0°). Likely the Chariot Tarot's turn snapshot. The mod touches only the live set. Unchecked risk: if a Chariot Tarot rewind copies a snapshot back as is, single-frame map objects could show the facing of the angle the snapshot was taken at until the next Quarter Turn. The Chariot Tarot isn't unlocked at save 001.
+- **Dry run** (a first build, same code but for the log line's wording; save 001 checked highlighted, `analysis/harness/t18b-loadlist.png`): at Almorica, live set 30/30 mirrored at 90° and 270°, 0/30 at 0° and 180°; after Reset Camera 0/30; at 90°, a Bird's-eye step and back: 30/30, no crash; at End Turn 30/30, then 0/30 while the Battle shows another unit's turn from the unturned camera (as the units are). Read with `analysis/ticket18/flips.py` (read-only: each map object's sprite flip byte).
+
+## Checks of the committed build (2026-12-06, `1e604d9`, `build/dinput8.dll` sha256 `4bb1a3dd…`)
+
+Save 001, highlighted before the load (`analysis/harness/t18c-loadlist.png`), the Gates of Almorica, Denam's first turn, muted. Numbers are the live set of 30 map objects (28 bushes and rocks in bank slot 14, 2 braziers in slot 18); every line is in `analysis/ticket18/checks.log`.
+
+- **Yaw Offset 0 changes nothing.** Before any turn: 0/30 mirrored, and the log has no `map objects:` line past the install line (the mod hasn't touched one).
+- **Each Quarter Angle** (R four times, captures `analysis/harness/t18c-000.png`, `t18c-090.png`, `t18c-180.png`, `t18c-270.png`): 30/30 mirrored at 90° and 270°, 0/30 at 180° and back at 0°.
+- **Right after a turn, all at once.** Polling the 30 flip bytes every millisecond (`analysis/ticket18/watch_flips.py`, read-only), all 30 change together at the moment of `facing: units shown turned by N quarter turns`, within 2 ms of it, half-way through the 0.3 s turn: e.g. 90°: `17:08:26.179 map objects: 30 made to look their facing up again`, `17:08:26.180 30/30 mirrored`. The 28 bushes and rocks never step their animation, so that is the mod's doing, not an animation step. Clip: `analysis/ticket18/turn-090.mp4`.
+- **Reset Camera** (F) at 90°: 0/30 mirrored, log `map objects: 30 made ...` with `facing: units shown turned by 0`.
+- **Bird's-eye step and back at 90°** (right stick left, then right): 30/30 mirrored the whole time (no change in 9 s of polling), no crash. Side note, not this ticket's: after panning to the gate, the Bird's-eye View showed only the backdrop (`analysis/harness/t18c-bird.png`); the log says `ground: the game moved a turned camera (90 degrees): pivot back to the target`. Back in the Default View the map was there again (`t18c-birdback.png`).
+- **Across unit turn changes.** At 90°, End Turn, then the guest knights' turns (100 s of polling, `analysis/ticket18/watch-turnchange.log`): the map objects switch with every `facing: units shown turned by N` line, within 2 ms: mirrored while the frame comes from the turned battle camera, not while the game shows an action from its own unturned camera, exactly as the units do. On Denam's second turn, the view back at 90°: 30/30 (`analysis/harness/t18c-turn2-090.png`).
+- **After a reload of the Battle.** Exit Game from the System Menu (not Return to Title, which quick-saves), a new start, save 001 again (highlighted, `analysis/harness/t18d-loadlist.png`), the Battle again: 0/30 at 0°; T once (270°): 30/30. By the gate at all four angles (`analysis/harness/t18d-gate-000.png` ... `t18d-gate-270.png`): 30/30 at 90°, 0/30 back at 0°.
+- **Units' facings unchanged** (ADR 0004): the log still says `facing: units shown turned by N quarter turns` at each change, and the code only reads facing.c's new counter; `map_objects.c` re-applies objects with the map object vtable only. Denam at the four angles: `analysis/ticket18/final/units-denam.png` (each Quarter Angle shows the next of his four facings, standing on his cell).
+- **Saves** hashed before and after both sessions: unchanged (`analysis/ticket18/saves-before-build.sha256`). Game muted, stopped at the end, `dinput8.dll` removed from the game folder. Mod logs kept: `analysis/ticket18/run1-mod.log`, `run2-mod.log`.
+
+## Preview of the build (2026-12-06)
+
+https://claude.ai/artifact/Ji3wauUMoHSYxd8op3cNL1 (source `analysis/ticket18/final/index.html`, pictures beside it). Captures of the committed build: the rock by the bridge at the four Quarter Angles before and now, the unlit stand and a group of rocks and bushes at 90° before and now, the whole screen at the bridge and by the gate at the four Quarter Angles, and two frames in a row of the turn to 90° where everything switches.
+
+## Docs
+
+`docs/camera-code.md` (Map objects: the frozen copy, what the mod does; three byte patterns), `docs/mod.md` (log lines, the hook table), ADR 0004 (a section on map objects, with never-mirroring and real 3D boxes as rejected options), `GLOSSARY.md` (Map Object).
+
+## Left for later (not this ticket)
+
+- Golyat's crates, barrel and sign weren't seen in the game; they should mirror like the stand. Checking needs a save at Golyat the user allows.
+- The Chariot Tarot's rewind (see "Two sets of map objects" above): a check once a save with it unlocked exists.
+- The empty Bird's-eye View after a pan to the map's edge at 90° (Checks above) looks like the left-stick pan's or the ground pivot's; worth a look in ticket 22 or a new ticket.
 
 ## Options
 
@@ -68,12 +98,12 @@ https://claude.ai/artifact/2ess8zaUZmw8qkjkWphMyR (source `analysis/ticket18/pre
 
 Likely shape: research first (draw path, positions, sizes), then option 1 for everything, then option 2 for the box-like objects.
 
-## Acceptance (draft)
+## Acceptance
 
-- [ ] On Golyat, the crates and barrels read as solid objects at 90°, 180°, 270° and while turning freely, shown before/after
-- [ ] Bushes and rocks don't look worse than today at any angle
-- [ ] Nothing changes at Yaw Offset 0
-- [ ] No game data shipped
+- [ ] On Golyat, the crates and barrels read as solid objects at 90°, 180°, 270° and while turning freely, shown before/after. Superseded by the user's choice (option A, 3D boxes dropped, no Free Turn since ticket 38): every map object mirrored at 90° and 270°, checked at Almorica; Golyat unreached.
+- [x] Bushes and rocks don't look worse than today at any angle (mirrored at 90° and 270°, lit from the map's side)
+- [x] Nothing changes at Yaw Offset 0
+- [x] No game data shipped
 
 ## Note (2026-11-28)
 

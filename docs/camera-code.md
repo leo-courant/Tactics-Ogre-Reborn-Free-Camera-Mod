@@ -151,13 +151,14 @@ Found in ticket 15 (2026-11-27), statically and in the running game (breakpoints
 
 ## Map objects
 
-Found in ticket 18 (2026-12-06), statically and in the running game at the Gates of Almorica (memory reads and writes, a breakpoint). Golyat's crates, barrel and sign weren't reached; that they work the same way is likely but unchecked.
+Found in ticket 18 (2026-12-06), statically and in the running game at the Gates of Almorica (memory reads and writes, a breakpoint). Golyat's crates, barrel and sign weren't reached; that they work the same way is likely but unchecked. The mod's use of it: `mod/src/map_objects.c`.
 
 - **They are sprites, drawn like units.** Bushes, rocks, braziers and the like aren't in the map mesh. Each is an object with vtable `0x688ce0` (constructor `0x35dd70`, base `0x3a2560`) in the battle's draw-list manager (`[battle + 0x1b40]`: an array of up to 0xf8 object pointers, count at `+0x7c0`), the same one that holds the units. `0x3a2610` queues every active object (`+0x10`) of that manager each frame (see [Unit placement](#unit-placement)). At Almorica: 15 units and 30 map objects.
 - **Same layout as a unit.** Position at `+0x20` (the cell's centre), direction at `+0x30`, sprite at `+0x40` with the fields of [Unit facing](#unit-facing). Every map object at Almorica has direction 0, x offset 0. The quad is built along the billboard axes, so a map object always faces the camera; during a turn it is a flat upright cut-out.
 - **Their sprite data has the four facings too.** Each is one picture (a 128×128 `MapobjNN` texture of the map pack), but its SAS3 direction table reads, per animation: 0 = the picture, 1 = mirrored, 2 = the picture, 3 = mirrored. Almorica's bushes and rocks share bank slot 14, its braziers slot 18. That data isn't in the map pack or in `bg_common.dat`; where it's loaded from wasn't followed.
 - **Single-frame objects never look their facing up again.** A sprite reads the table only in SetAnimation (`0x2e2820`) and at each new keyframe. The braziers' flame animates, so they pick up a changed table entry within a frame or two; the bushes, rocks and the unlit stand have one keyframe that never ends (`+0x0a` = `ffff`), so they keep whatever they were given at the start of the Battle. Calling the sprite's set-direction `0x2e0cd0` (SetAnimation with its own animation; base SetDir `0x3a2c50`, vtable slot 1, only calls it when the direction changes) makes one read the table again. Writing the flip byte `+0x1e` also mirrors a map object in place, since its x offset is 0.
-- **What the mod does to them** ([ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md) turns every bank slot): at 90° and 270° the animated ones show the mirrored picture and the single-frame ones don't. Ticket 18 has the options and the preview.
+- **A frozen copy.** A scan of memory for the vtable finds each map object twice at Almorica. Only one set is in the manager. The other changes only at End Turn, when it takes the live set's state (flip bytes included): probably the Chariot Tarot's turn snapshot. Whether a rewind copies it back as is wasn't checked (the Chariot Tarot isn't unlocked at save 001).
+- **What the mod does to them** (`mod/src/map_objects.c`, ticket 18, [ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md)): whenever `facing.c` has rewritten a direction table, the hook on `0x3a2610` calls set-direction on every active map object of the queued manager, so each shows its turned entry from that frame on. Checked at Almorica: all 30 mirrored at 90° and 270°, none at 0° and 180°, switching together within 2 ms of the units' quarter change.
 
 ## Cursor directions
 
@@ -219,6 +220,18 @@ Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relativ
 - Unit sprite offset `0x35fcc0` (`movaps xmm0, [reference]` at +0x1f, its displacement at +0x22):
   ```
   48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 55 41 56 41 57 48 8D 68 A1 48 81 EC F0 00 00 00 0F 28 05 ?? ?? ?? ?? 4C 8B F2 0F 29 70 D8 48 8B F1
+  ```
+- Draw-list queue `0x3a2610` (its first 5 bytes move to the mod's gateway; ticket 18):
+  ```
+  48 89 5C 24 10 48 89 6C 24 18 56 41 54 41 55 41 56 41 57 48 83 EC 70 48 8B F1
+  ```
+- Map object constructor `0x35dd70` (its `lea rax` at +0x0e gives the map object vtable, RVA `0x688ce0`):
+  ```
+  40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 03 33 C0 48 89 83 20 01 00 00 48 89 83 28 01 00 00 88 83 38 01 00 00 48 8B C3 C7 83 30 01 00 00 CD CC 4C 3E
+  ```
+- Sprite set-direction `0x2e0cd0` (SetAnimation with the sprite's own animation; the bytes after its `int3` begin the next function, which makes it unique):
+  ```
+  44 8B C2 41 B1 01 0F B6 51 09 E9 ?? ?? ?? ?? CC 4C 8B DC 57 41 55 48 81 EC 28 01 00 00
   ```
 - Sprite bank loader `0x2d9ca0` (`cmp rax, 0x19` at +0x13: the bank has 25 slots):
   ```
