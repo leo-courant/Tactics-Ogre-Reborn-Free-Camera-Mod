@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** in progress (2026-12-06, round 6: the user's faults with the proposal)
+**Status:** done (2026-12-06), awaiting the user's review of the proposal
 
 ## What was found
 
@@ -342,6 +342,140 @@ No rule passes every check. Holes and slits give the most. Holes: 175,508 px aga
 - Review sheets: `r5/look/`.
 - The page is built by `r5/tools/pairs.py` and `r5/tools/page.py` from `r5/page/template.html`.
 
+## Round 6 (2026-12-06): the user's faults with round 5's proposal
+
+Previews only. Nothing is in the mod, the game was not run, and `mod/src/` and `mod/edits/` were not touched. Work files are in `analysis/ticket34/r6/`.
+
+Page: https://claude.ai/artifact/9JfJAsfcU81P1tHt71yuZ8 ("This is what I propose", round 6; source `r6/page/index.html`, built by `r6/tools/page6.py` from `r6/tools/page6-body.html`).
+
+### The rule (`r6/src/hidden_sides.c`, mode `T34=4188160`: round 5's 124928 plus five bits)
+
+- **131072, the pit.** No new face where four level rays from it, one along each axis, all meet the game's own rounded or sloped wall, turned toward it, within 12 cells.
+  - The mod needs the game's mesh in a grid for these rays (the checker uses a 0.25-cell grid).
+- **262144, lower tops.** A game top or ceiling under its cell's underside is left out when turned.
+- **524288, least thickness.** Every block reaches at least one cell (1.0 = 2.45 steps) under its top. Where the map's usual fringe thickness is less, it reaches that instead (`bg206_01`: 1.3 steps).
+  - Round 6 first tried the map's usual thickness everywhere. It made `bg111_06` at 180° a massive slab, so it was dropped.
+- **1048576, whole tiles.**
+  - When one half of a see-through or cut-out tile is left out, its partner half goes too.
+  - A see-through fringe tile under the top goes as well.
+  - So does the game's side under a tile left out part-way down, down to the underside.
+- **2097152, smoothing.** A cell deeper than both neighbours along x or z comes up (unless it holds a cliff); one shallower than both goes down. Then the round 5 taper runs again.
+- **0°: unchanged.** The game's own mesh alone; drawing the turned scene at 0° made `bg111_01` worse.
+- **Kept opt-in, not used:**
+  - `4194304`: see-through tiles at a block's foot. It did not touch `bg022_01`'s lattice, which is the new front faces' rock points.
+  - `T34_CONTIG`.
+  - `T34_MINTHICK`.
+
+### The checker's additions (`r6/src/check.c`)
+
+- **Per picture:**
+  - tops with no side under them (the point 1.5 steps below the top is not inside the solid);
+  - loose pieces (non-sky regions smaller than 3 cells that face one way);
+  - new faces inside an enclosed pit;
+  - the bottom outline against its running median.
+- **Per map:**
+  - The user's depth check: open sides less than one cell deep. An open side is one where the neighbour is missing or a step or more lower. Sides facing into a pit are not counted.
+  - Rim roughness (a), rim teeth (b), the same two on the lowest visible point, and steps along a straight outer wall.
+- **Why round 5 missed the faults:**
+  - The pit walls were closed blocks, and nothing tested pits.
+  - The loose tile was a textured game face, and nothing tested attachment.
+  - Only too-deep (stilts) was measured, never too-thin.
+  - The sliver was counted (45 px) but read as noise.
+  - There was no outline measure.
+
+### "1" in the user's check
+
+It means **one cell**, not one height step. Round 5's thin stair tiles on `bg111_09` (cells 2–5, 8–9) were already exactly one step deep: their sides ran from 13 to 14 steps. The user saw them as having no thickness.
+
+Open sides less than one cell deep:
+
+| | today | round 5 | round 6 |
+|---|---:|---:|---:|
+| all 16 maps | 53 | 26 | 14 |
+
+The 14 left in round 6:
+- `bg206_01`, 9: a thin deck by design.
+- `bg111_06`, 3, at (12,3): a checker reading fault. The block's sides reach 6 steps down.
+- `bg022_01`, 2, at (15,9) and (11,13): on the pit's funnel slope.
+
+### Jaggedness (`bg111_13`)
+
+None of the measures separates `bg111_13` from the accepted maps. Round 5 values:
+
+| measure | `bg111_13` | other maps |
+|---|---:|---|
+| rim roughness (a), steps per rim cell | 0.18 | 0.01–0.79 |
+| teeth (b) | 0 | up to 6 |
+| steps along straight walls | 26% | 5%–59% |
+| outline (c), px | 11,721 | 7,843–35,934 |
+
+What changed on `bg111_13`:
+- The saw-tooth half tiles under corners at 90° and 270° are gone (slits 2,862 → 0, slivers 216 → 0).
+- The underside still steps with the tops; on a wall of regular arches that shows.
+- A rule that levels the underside along each straight outer wall is offered on the page, not built: it would change the rock maps the user accepted.
+
+### The table (16 maps; 90°, 180° and 270° summed; pixels on 1920×1080)
+
+| check | round 5 | round 6 |
+|---|---:|---:|
+| bare 2D faces | 296,258 | 244,880 |
+| see-into | 143,334 | 137,641 |
+| holes | 175,508 | 165,098 |
+| slits | 24,201 | 10,046 |
+| slivers | 2,983 | 247 |
+| stilts (px) | 8,019 | 8,054 |
+| fins | 1,312,601 | 1,283,969 |
+| tops with no side under them | 184,213 | 164,114 |
+| loose pieces | 17,085 | 10,380 |
+| new faces in an enclosed pit | 87,083 | 1,213 |
+| jagged outline | 286,366 | 276,453 |
+| sides less than one cell deep | 26 | 14 |
+| rim teeth | 29 | 23 |
+| volume below the fringe (steps) | 3,691 | 3,726 |
+| stilt cells | 0.56 | 0.94 |
+| pixels changed at 0° | 0 | 0 |
+
+### The user's points
+
+1. **The pit, `bg022_01`:** purple; pit px 87,083 → 1,213, left along the far rim. The columns and the lattice at the feet are unchanged from round 5: the game's pillars, and round 4's rock points at the foot of each block.
+2. **Screenshot 2:** `bg111_01` at 0°, the game's own view. It is pixel for pixel today's and the unmodded game's. Turned-scene-at-0° numbers: holes 4,557 → 13,248, bare 3,028 → 8,559, 146,771 px changed. A separate ticket if the user wants the game's 0° holes closed.
+3. **`bg111_09` at 90°:** the loose tile (the passage floor under cell (17,5)) is gone, and the flaps are evened out; loose px 4,318 → 0.
+4. **`bg111_09` at 270°:** the stair blocks now go 3 steps down, and the sliver at cell (1,7)'s +z side is gone.
+5. **`bg111_13`:** see Jaggedness.
+
+### No regression against round 5
+
+- Every changed region on every map and angle was looked at (`r6/look/dg-*.jpg`, from `r6/tools/pixdiff.py` and `r6/tools/diffsheet.py`).
+- Changes are fixes, or bottoms one step deeper or evened out.
+- Unchanged pictures: 0° everywhere; `bg021_05` 270°; 180° on `bg111_01`, `_02`, `_05`, `_06`, `_07`, `_10`, `_11`, `_13`; `bg206_01` 270°.
+
+Checker increases (`r6/tools/worse.py r5 g`):
+- `bg206_01`, bare +10,596 px: the picture is the same at 270° and 845 px different at 180°.
+- `bg111_04`, bare +1,606: its deeper new sides.
+- `bg021_05` at 90°, bare +432.
+- `bg111_08` at 90°, holes +722: a narrow gap between two blocks now has a ledge across its bottom.
+- `bg022_01`: 0.38 stilt cell.
+
+### What remains (with place)
+
+- Sides less than one cell deep: 14, listed above.
+- Pit faces: 1,213 px on `bg022_01`'s far rim.
+- `bg111_08` at 90°: the 722 px gap hole.
+- Loose pieces: 10,380 px, all present in round 5 (`bg021_05` 6,103, `bg022_01` 4,047, `bg111_03` 198, `bg111_12` 32).
+- `bg111_13`: the stepped underside, the user's call.
+
+### Checks
+
+- **Census** (`r6/tools/census.sh`, mode 4188160): 382 of 398 map files are byte for byte today's with an empty hide list. The 16 that differ are exactly the floating maps.
+- **Sanitizers** (`SAN=1 r6/build.sh`): the generator on all 16 maps and the checker show no errors, and the generator's output is byte-identical to the normal build.
+- **Not done:** a check halfway through a turn.
+
+### Pictures
+
+- Page images: `r6/page/img/MAP-YAW.jpg` (round 5 left, round 6 right), the close-ups `p*.jpg`, and the user's screenshots `user-*.jpg`.
+- Clean renders: `r6/clean/{r5,g}/`. Flag renders: `r6/chk/{today,r5,g}/`.
+- Review sheets: `r6/look/` (`dg-*.jpg` are all the changes against round 5; `s16-g-*.jpg` are the 16 maps per angle).
+
 ## Comments
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
@@ -369,3 +503,5 @@ No rule passes every check. Holes and slits give the most. Holes: 175,508 px aga
     4. `4-bg111_09-270.png`: ground tiles with no thickness (a top with no sides under it), and a diagonal sliver of sky in a wall.
     5. No picture: `bg111_13`, "the bottom of the map seems jagged" (a suspicion).
   - Everything not flagged is accepted as it is in round 5: it must not get worse.
+- 2026-12-06, the user, on the "no thickness" fault (relayed by the dispatcher during round 6): "you can tell the agent that one way to check is that for each side, the depth needs to be at least 1. unsure if there's a mathematical rule of check for the jagged edges though". Agent: added as the checker's depth check. "1" is taken as one cell (see "Round 6").
+- 2026-12-06, agent: round 6 built as previews only. The pit is purple, the loose tile and the sliver are gone, and every block is at least one cell deep. On `bg111_13`, no jaggedness measure separates it from the accepted maps; the saw-teeth under its corners are gone. Page: https://claude.ai/artifact/9JfJAsfcU81P1tHt71yuZ8. Waiting for the user's review; what remains is listed in "Round 6".
