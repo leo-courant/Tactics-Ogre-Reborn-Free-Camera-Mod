@@ -6,7 +6,7 @@ Found by the user on 2026-11-29 in the editor, on `bg214_01_c0_t00` (Coritanis C
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## Cause
 
@@ -52,3 +52,4 @@ Found by the user on 2026-11-29 in the editor, on `bg214_01_c0_t00` (Coritanis C
     - `bg214_01` itself in the game. That it shows its picture is inferred from `bg206_01` and the file's layout.
     - That the view can't be turned there: from ticket 07's camera slots, not tried on a story room with today's mod.
     - How the game lays the picture on the mesh. The Yaw 270 pictures are a reconstruction, and their new walls keep the atlas.
+- 2026-12-06, the user, on the round 2 finding: "yes if it is a story room, which i wouldnt know, then no need to render the map in all directions and we ensure that it is properly rendered when it is time". Accepted; the story rooms are ticket 39.

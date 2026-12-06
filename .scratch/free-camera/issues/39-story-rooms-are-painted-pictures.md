@@ -6,7 +6,7 @@ Found in ticket 33's review round 2 (2026-12-06), from the user's remark on `bg2
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** wontfix (2026-12-06, the user: option 1, leave the story rooms alone; reopen if the view is ever turned in story scenes)
 
 ## What was found
 
@@ -23,3 +23,7 @@ Found in ticket 33's review round 2 (2026-12-06), from the user's remark on `bg2
 3. **Turn the view in story scenes too.** A larger change (camera slot 1), and then how the game lays the picture on the mesh has to be found first, in the game.
 
 ## Comments
+
+## Comments
+
+- 2026-12-06, the user: "yes if it is a story room, which i wouldnt know, then no need to render the map in all directions and we ensure that it is properly rendered when it is time".
