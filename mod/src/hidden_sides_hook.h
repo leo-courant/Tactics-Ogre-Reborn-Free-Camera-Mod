@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "hidden_sides.h"
 #include "scan.h"
 
 /* Finds the map mesh's group draw by pattern and hooks it so the game draws
@@ -18,3 +19,7 @@ int hidden_sides_ray_blocked(const float p[3], const float d[3]);
  * from p of the hit nearest p, either side. Returns 0 if there is none or no
  * map is loaded. */
 int hidden_sides_ray_nearest(const float p[3], const float d[3], float *t);
+
+/* Ticket 47: the map mesh drawn this frame (a triangle list of *count
+ * vertices) and its key in *sum, or NULL if no map is loaded. */
+const hs_vertex *hidden_sides_map_mesh(int *count, uint32_t *sum);

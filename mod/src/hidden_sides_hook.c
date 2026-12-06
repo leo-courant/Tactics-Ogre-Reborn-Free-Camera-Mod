@@ -308,6 +308,16 @@ static int ray_hits(const hs_vertex *v, int count, const float p[3], const float
     return 0;
 }
 
+const hs_vertex *hidden_sides_map_mesh(int *count, uint32_t *sum)
+{
+    const mesh_entry *m = current;
+    if (!m || !m->mesh)
+        return NULL;
+    *count = m->count;
+    *sum = m->sum;
+    return m->mesh;
+}
+
 int hidden_sides_ray_blocked(const float p[3], const float d[3])
 {
     const mesh_entry *m = current;

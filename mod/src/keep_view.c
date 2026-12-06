@@ -15,7 +15,8 @@
  *     shift so the middle of the screen stays over the map's box on screen
  *     (0x28a740), measured through the turned view. Mode 4 then moves the eye
  *     by right * x - up * y. The box on screen is also wrong once turned
- *     (screen_box_hook below).
+ *     (screen_box_hook below), and its top is air at a turned view's far
+ *     corner (ticket 47, the map's shape below).
  *   - Keeping a point in a box in the middle of the screen (0x3a3640, called
  *     from 0x3a7280): it measures in the turned view how far the point is
  *     outside, pushes the eye along right and up, and hands eye + push to "eye
@@ -57,9 +58,13 @@
  */
 
 #include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <windows.h>
 
 #include "ground.h"
+#include "hidden_sides_hook.h"
 #include "hook.h"
 #include "keep_view.h"
 #include "log.h"
@@ -462,9 +467,43 @@ static camera_update_fn camera_update;
  * with U the up then and R = normalize(D x U), D the direction from that eye
  * to that target. We hand it the x and y that make that the push which shifts
  * the turned screen by (x, y). */
+/* Analysis (ticket 47): with TORFC_TRACE_PAN set in the game's environment,
+ * each pan frame logs the clamped shift, the target, the stock forward, the
+ * pivot and the box on screen the clamp measured. */
+static int trace_pan;
+static long trace_lines;
+static float trace_box[4];
+
+static void trace_pan_frame(const uint8_t *cam)
+{
+    if (!trace_pan || trace_lines > 20000)
+        return;
+    trace_lines++;
+    const float *t = (const float *)(cam + CAM_TARGET), *to = (const float *)(cam + CAM_TARGET_OFFSET);
+    const float *f = (const float *)(cam + CAM_FORWARD);
+    float g[3] = {0, 0, 0};
+    int st = yaw_ground_pivot(cam, g);
+    log_line("pan: turn %.1f shift %.3f %.3f target %.3f %.3f %.3f f %.4f %.4f %.4f pivot %d %.3f %.3f %.3f "
+             "box %.1f %.1f %.1f %.1f",
+             (double)yaw_camera_turn(cam), (double)*(const float *)(cam + CAM_PAN_X),
+             (double)*(const float *)(cam + CAM_PAN_Y), (double)(t[0] + to[0]), (double)(t[1] + to[1]),
+             (double)(t[2] + to[2]), (double)f[0], (double)f[1], (double)f[2], st, (double)g[0], (double)g[1],
+             (double)g[2], (double)trace_box[0], (double)trace_box[1], (double)trace_box[2], (double)trace_box[3]);
+    static int map_logged;
+    if (!map_logged && map_box) {
+        _Alignas(16) float lo[4], hi[4];
+        map_box(lo, hi);
+        map_logged = 1;
+        log_line("pan: map box %.3f %.3f %.3f .. %.3f %.3f %.3f", (double)lo[0], (double)lo[1], (double)lo[2],
+                 (double)hi[0], (double)hi[1], (double)hi[2]);
+    }
+}
+
 static void camera_update_hook(uint8_t *cam, float t)
 {
     float turn, ground[3];
+    if (cam[CAM_MODE] == MODE_PAN)
+        trace_pan_frame(cam);
     if (cam[CAM_MODE] == MODE_PAN)
         ground_note_pan();
     if (cam[CAM_MODE] != MODE_PAN || (turn = yaw_camera_turn(cam)) == 0.0f) {
@@ -518,16 +557,124 @@ static const char SCREEN_BOX_PATTERN[] = "48 89 5C 24 08 48 89 74 24 10 48 89 7C
 typedef void (*screen_box_fn)(float *out, const float *min, const float *max, char unzoomed);
 static screen_box_fn screen_box;
 
+/* The map's own shape, for the pan's box on a turned view (ticket 47).
+ *
+ * The box the game hands the clamp is the map's bounding box, and its top is
+ * the height of the map's tallest point, at every corner. The stock view's far
+ * corner is where a map is built tall (Almorica's castle), so there the box's
+ * top is the map's own. A turned view's far corner is the map's low front: the
+ * box's top is air there, and a long pan up ended about ten units from any
+ * terrain at 180 and 270 degrees, where the stock view's ends six from it.
+ *
+ * Any linear measure of a vertical column of points is largest at its top or
+ * its bottom, so the mesh's columns' highest and lowest vertices (bucketed by
+ * x and z) stand for the whole mesh. Built once per mesh. */
+#define SHAPE_BUCKETS_PER_CELL 4.0f
+#define SHAPE_MAX_BUCKETS 1024 /* along x or z */
+
+static struct {
+    const hs_vertex *mesh;
+    int count;
+    uint32_t sum;
+    float (*points)[3];
+    int n;
+} shape;
+
+static int shape_build(const hs_vertex *v, int count)
+{
+    int x0 = INT32_MAX, x1 = INT32_MIN, z0 = INT32_MAX, z1 = INT32_MIN;
+    for (int i = 0; i < count; i++) {
+        int x = (int)floorf(v[i].pos[0] * SHAPE_BUCKETS_PER_CELL + 0.5f),
+            z = (int)floorf(v[i].pos[2] * SHAPE_BUCKETS_PER_CELL + 0.5f);
+        x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1;
+        z0 = z < z0 ? z : z0, z1 = z > z1 ? z : z1;
+    }
+    if (count <= 0 || x1 - x0 >= SHAPE_MAX_BUCKETS || z1 - z0 >= SHAPE_MAX_BUCKETS)
+        return 0;
+    int w = x1 - x0 + 1, h = z1 - z0 + 1;
+    int *lo = malloc((size_t)w * h * sizeof *lo), *hi = malloc((size_t)w * h * sizeof *hi);
+    if (!lo || !hi) {
+        free(lo), free(hi);
+        return 0;
+    }
+    memset(lo, 0xff, (size_t)w * h * sizeof *lo);
+    memset(hi, 0xff, (size_t)w * h * sizeof *hi);
+    int columns = 0;
+    for (int i = 0; i < count; i++) {
+        int x = (int)floorf(v[i].pos[0] * SHAPE_BUCKETS_PER_CELL + 0.5f),
+            z = (int)floorf(v[i].pos[2] * SHAPE_BUCKETS_PER_CELL + 0.5f);
+        int k = (z - z0) * w + (x - x0);
+        if (lo[k] < 0)
+            columns++, lo[k] = hi[k] = i;
+        else if (v[i].pos[1] < v[lo[k]].pos[1])
+            lo[k] = i;
+        else if (v[i].pos[1] > v[hi[k]].pos[1])
+            hi[k] = i;
+    }
+    shape.points = malloc((size_t)columns * 2 * sizeof *shape.points);
+    if (shape.points) {
+        for (int k = 0; k < w * h; k++) {
+            if (lo[k] < 0)
+                continue;
+            memcpy(shape.points[shape.n++], v[lo[k]].pos, sizeof *shape.points);
+            if (hi[k] != lo[k])
+                memcpy(shape.points[shape.n++], v[hi[k]].pos, sizeof *shape.points);
+        }
+    }
+    free(lo), free(hi);
+    float b0[3] = {INFINITY, INFINITY, INFINITY}, b1[3] = {-INFINITY, -INFINITY, -INFINITY};
+    for (int i = 0; i < shape.n; i++)
+        for (int j = 0; j < 3; j++)
+            b0[j] = fminf(b0[j], shape.points[i][j]), b1[j] = fmaxf(b1[j], shape.points[i][j]);
+    log_line("keep view: the map's shape for the pan's box on a turned view: %d points, the tops and feet of %d "
+             "columns of its %d vertices, from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f)",
+             shape.n, columns, count, (double)b0[0], (double)b0[1], (double)b0[2], (double)b1[0], (double)b1[1],
+             (double)b1[2]);
+    return shape.n;
+}
+
+/* The box on screen around the map's own shape, or 0 with no map. */
+static int shape_on_screen(float box[4], char unzoomed)
+{
+    int count;
+    uint32_t sum;
+    const hs_vertex *v = hidden_sides_map_mesh(&count, &sum);
+    if (!v)
+        return 0;
+    if (v != shape.mesh || count != shape.count || sum != shape.sum) {
+        free(shape.points);
+        memset(&shape, 0, sizeof shape);
+        shape.mesh = v, shape.count = count, shape.sum = sum;
+        shape_build(v, count);
+    }
+    if (shape.n == 0)
+        return 0;
+    box[0] = box[2] = INFINITY;
+    box[1] = box[3] = -INFINITY;
+    for (int i = 0; i < shape.n; i++) {
+        _Alignas(16) float c[4] = {shape.points[i][0], shape.points[i][1], shape.points[i][2], 1.0f};
+        float s[4];
+        screen_box(s, c, c, unzoomed);
+        box[0] = fminf(box[0], s[0]);
+        box[1] = fmaxf(box[1], s[0]);
+        box[2] = fminf(box[2], s[2]);
+        box[3] = fmaxf(box[3], s[2]);
+    }
+    return 1;
+}
+
 /* With the view turned: the box around all eight corners, each projected by
  * the game's own function (given the corner as both min and max, it returns
- * that corner's x twice and y twice). */
+ * that corner's x twice and y twice), cut down to the box around the map's
+ * own shape (ticket 47). */
 static void screen_box_hook(float *out, const float *min, const float *max, char unzoomed)
 {
     if (yaw_view_degrees() == 0.0f) {
         screen_box(out, min, max, unzoomed);
+        memcpy(trace_box, out, sizeof trace_box);
         return;
     }
-    float box[4] = {INFINITY, -INFINITY, INFINITY, -INFINITY};
+    float box[4] = {INFINITY, -INFINITY, INFINITY, -INFINITY}, own[4];
     for (int i = 0; i < 8; i++) {
         _Alignas(16) float c[4] = {(i & 1 ? max : min)[0], (i & 2 ? max : min)[1], (i & 4 ? max : min)[2], 1.0f};
         float s[4];
@@ -537,7 +684,14 @@ static void screen_box_hook(float *out, const float *min, const float *max, char
         box[2] = fminf(box[2], s[2]);
         box[3] = fmaxf(box[3], s[2]);
     }
+    if (shape_on_screen(own, unzoomed) && own[0] < own[1] && own[2] < own[3]) {
+        box[0] = fmaxf(box[0], own[0]);
+        box[1] = fminf(box[1], own[1]);
+        box[2] = fmaxf(box[2], own[2]);
+        box[3] = fminf(box[3], own[3]);
+    }
     memcpy(out, box, sizeof box);
+    memcpy(trace_box, box, sizeof box);
 }
 
 static void install_pan(uint8_t *exe_base, code_range text)
@@ -562,6 +716,7 @@ static void install_pan(uint8_t *exe_base, code_range text)
         return;
     }
     camera_update = (camera_update_fn)g;
+    trace_pan = GetEnvironmentVariableW(L"TORFC_TRACE_PAN", NULL, 0) != 0;
     log_line("keep view: camera update at RVA %#llx (analysis copy: 0x2914a0) and screen box at RVA %#llx "
              "(0x28a740) hooked",
              (unsigned long long)(entry - exe_base), (unsigned long long)(box - exe_base));
