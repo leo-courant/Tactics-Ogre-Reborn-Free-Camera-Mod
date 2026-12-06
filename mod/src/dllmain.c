@@ -36,6 +36,7 @@
 #include "kbm.h"
 #include "keep_view.h"
 #include "log.h"
+#include "map_objects.h"
 #include "placement.h"
 #include "scan.h"
 #include "settings.h"
@@ -111,6 +112,7 @@ static void on_game_code_running(void *caller)
     settings_load();
     hidden_sides_install(exe_base, exe_text);
     facing_install(exe_base, exe_text);
+    map_objects_install(exe_base, exe_text);
     placement_install(exe_base, exe_text);
     yaw_install(exe_base, exe_text);
     keep_view_install(exe_base, exe_text);

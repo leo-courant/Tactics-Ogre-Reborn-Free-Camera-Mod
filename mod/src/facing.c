@@ -52,6 +52,7 @@ typedef struct {
 } slot_state;
 static slot_state slots[MAX_SLOTS];
 static int applied_q;
+static unsigned table_writes; /* tables rewritten so far, for map_objects.c */
 
 static uint32_t *table_of(uint8_t *data, uint32_t *n)
 {
@@ -109,6 +110,7 @@ static void update_slot(slot_state *s, uint8_t *data, int q)
     if (s->q != q) {
         permute(tbl, s->orig, n, q);
         s->q = q;
+        table_writes++;
     }
     if (q == 0)
         forget(s);
@@ -138,6 +140,11 @@ void facing_update(float yaw_degrees)
     applied_q = q;
     for (int i = 0; i < bank_slots; i++)
         update_slot(&slots[i], bank[i], q);
+}
+
+unsigned facing_table_writes(void)
+{
+    return table_writes;
 }
 
 void facing_install(uint8_t *exe_base, code_range text)
