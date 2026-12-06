@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** done (2026-12-06), awaiting the user's review of the proposal
+**Status:** in progress (2026-12-06, round 6: the user's faults with the proposal)
 
 ## What was found
 
@@ -360,3 +360,12 @@ No rule passes every check. Holes and slits give the most. Holes: 175,508 px aga
 - 2026-12-06, the user, on round 4 (the dispatcher had offered: put version A in, or first try hiding the game's deep strips when turned, or stop): "there's so many options just show me the end result only "this is what i propose" and i will check if theres anything minutely wrong with it. also, is there a way for you to check yourself if it's good? geometry checks or something".
   - Dispatcher's decision for round 5: no more menus. First a checker that measures the user's standards on the rendered geometry (no bare 2D faces, no stilts, no slivers or holes, front view unchanged, ground maps unchanged); then the agent iterates against it by itself, free to combine the blocks of round 4 version A with hiding the game's own deep fringe strips on turned views if the mod can do that; then one proposal with the checker's table. Version B (front view changed) is dropped.
 - 2026-12-06, agent: round 5 built as previews only. There is a geometry checker (`analysis/ticket34/r5/src/check.c`) and one proposal: closed blocks plus the game's deep rock points hidden on turned views. Page: https://claude.ai/artifact/MLF63vzj3Asobe3oxNTa7W. Waiting for the user's review; what remains is listed in "Round 5".
+
+- 2026-12-06, the user, on round 5's proposal, with four screenshots (kept in `analysis/ticket34/r5/user/`): "pretty sure the hole in the center is just purple, it seemed normal before, not talking about the today. There are still a few issues in the images I see here. I've attached all the images that have issues in them. Some of them don't seem to have a certain depth on their side, such as BG111_09, 270 degrees, where some of the ground tiles don't seem to have that thickness. We're very close. Everything that I haven't flagged is good. I have my suspicions about BG111_13, where the bottom of the map seems jagged. Everything else looks really good."
+  - The screenshots, with the dispatcher's reading of each:
+    1. `1-bg022_01-pit.png` (today left, proposal right): the round pit in the middle. The user expects it to be just purple inside, as it looked before (not as in "today"); both pictures show walls or pillars standing in it. The proposal's picture also shows tall separate columns at the sides and lattice bits at the feet of blocks.
+    2. `2-unnamed-map-holes.png` (map and angle not named; find it): rectangles of sky through the body, pieces missing along the underside, loose bits hanging.
+    3. `3-bg111_09-90.png`: a loose flat tile floating in the air under the map, and flaps or slivers along the underside.
+    4. `4-bg111_09-270.png`: ground tiles with no thickness (a top with no sides under it), and a diagonal sliver of sky in a wall.
+    5. No picture: `bg111_13`, "the bottom of the map seems jagged" (a suspicion).
+  - Everything not flagged is accepted as it is in round 5: it must not get worse.
