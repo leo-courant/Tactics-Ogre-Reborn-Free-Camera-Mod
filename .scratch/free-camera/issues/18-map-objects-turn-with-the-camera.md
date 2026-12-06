@@ -4,9 +4,9 @@
 
 Reported by the user on 2026-11-28 while reviewing ticket 16: "some assets are just static no matter the angle, such as the crates. it's less dramatic for the bushes but the crates look off." Screenshot: `analysis/harness/t16-review2-crates.png` (Golyat, turned).
 
-**Blocked by:** none (can be studied with `tools/memscan/turn.py` and the offline tools) Previews first, the user decides.
+**Blocked by:** none (can be studied with `tools/memscan/turn.py` and the offline tools)
 
-**Status:** done (2026-12-06), awaiting the user's decision on the previews
+**Status:** in progress (2026-12-06, option A)
 
 ## What is known
 
@@ -82,3 +82,5 @@ The user will finish Hidden Side textures by hand in an editor (ticket 19). This
 ## Comments
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
+
+- 2026-12-06, the user, on the preview and the dispatcher's recommendation (option A, and drop the 3D boxes): "go with recommendation". So: at 90° and 270° every map object is mirrored like the units; real 3D boxes (option 2) are dropped.
