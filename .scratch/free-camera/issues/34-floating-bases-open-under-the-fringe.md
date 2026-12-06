@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** in progress (2026-12-06, round 5: one proposal, checked by geometry checks)
+**Status:** done (2026-12-06), awaiting the user's review of the proposal
 
 ## What was found
 
@@ -239,6 +239,109 @@ Previews only. Built offline in a private copy of the generator (`analysis/ticke
 4. Should the editor learn to paint the front faces, in this ticket or a new one?
 - Either way, going into the mod needs the texture's alpha in the generator and a faster hidden test, then a test in the game.
 
+## Round 5 (2026-12-06): one proposal, checked by geometry checks
+
+Previews only. Nothing is in the mod, the game was not run, and `mod/src/` and `mod/edits/` were not touched. Work files are in `analysis/ticket34/r5/`.
+
+Page: https://claude.ai/artifact/MLF63vzj3Asobe3oxNTa7W ("This is what I propose", source `r5/page/index.html`).
+
+### The checker (`r5/src/check.c`, built by `r5/build.sh` into `r5/build/check`)
+
+- **Input:** the game's mesh and atlas, plus the generator's output. The new faces drawn at 0° and the new faces drawn turned are separate inputs, with the list of the game's triangles left out when turned.
+- **How it renders:** the game's camera (orthographic, 30° down) at 0°, 90°, 180° and 270°, or at any yaws given, on a 1920×1080 picture. See-through texels are cut out.
+- **Output:** one line of numbers per angle, a picture with the flags tinted, and a flags file with one byte a pixel.
+- **The checks:**
+  - **Bare 2D faces:** a visible face with no solid behind it. Rays go along ±x and ±z from just behind the face. The ray straight back must find the face that closes the body, and the other axis must be closed on at least one side. Faces with solid on both sides are skipped. This catches the game's own flat strips.
+  - **See-into:** the nearest face points away and the point in front of it is inside; or a cut-out texel more than 1 step above a column's underside shows solid behind.
+  - **Holes:** sky enclosed on every side.
+  - **Slits:** a closing of the outline by 1/8 of a cell (half-size), minus the outline.
+  - **Slivers:** an opening of the outline by 1/16 of a cell (half-size).
+  - **Noise:** a 2×2 denoise, then pieces smaller than 1/32 of a cell's area are dropped.
+  - **Stilts:** on a 1/4-cell grid, the depth of solid under each game top. A top-hat over a disc of 1.25 cells deeper than 3 steps is a stilt. Reported as cells, and as the pixels where it shows below the body.
+  - **Volume below the fringe:** the sum of each column's thickness beyond the 75th percentile of the game's fringe thickness, in cell×steps.
+  - **Fins:** a bare face whose straight-back ray meets an off-axis face less than 1 cell away. These are walls past rounded tower corners, counted apart from bare faces.
+  - **Changed pixels at 0°:** the game's mesh alone against the game's mesh plus the 0° faces.
+- **How to run it:**
+  - Build: `r5/build.sh` (`SAN=1` adds sanitizers).
+  - Generate: `r5/tools/gen.sh VARIANT [T34 [MAPS]]`.
+  - Check: `r5/tools/chk.sh VARIANT`. Variants: `today`, `r2a`, `r3`, `r4a`, or a name made by gen.sh.
+  - Tables: `r5/tools/table.py today r4a s` and `r5/tools/overlap.py today s`.
+  - Debug one pixel: `PICK=x,y`.
+- **Validation:**
+  - Your screenshot spot (`bg111_10` at 90°, round 2 A): 21,717 bare px and 22,466 stilt px. Today has 38,928 bare px there; the proposal has 0.
+  - Round 3's legs (`bg111_03` at 270°): 41,117 bare px; the proposal has 7,408.
+  - Round 4 A's pillars (`bg111_03` at 180°): 59,726 stilt px against 5,741 today; the proposal has 0.
+  - `bg013_01` and `bg170_05` with today's generator: 0 on every check.
+
+### The rule (one rule, no per-map tuning; `r5/src/hidden_sides.c`, mode `T34=124928`)
+
+1. **Blocks:** round 4 A's blocks. Every cell of a floating map is one block from its top down to an underside, closed by −x/−z walls and +x/+z front faces.
+2. **The underside:**
+   - Round 3's thickness is carried back from the front, and a cell's own fringe is capped at the map's usual fringe thickness.
+   - A cell is attached to a lower front neighbour only where the game's own cliff reaches that neighbour's top.
+   - It stays at least 1 step below the top, rounded to whole steps.
+   - It is never more than 2 steps deeper than any of its 8 neighbours. This taper replaced round 4's legs.
+3. **Hidden when turned:** the game's side triangles that hang below their block's underside, its cut-out rock-point rows, and the row just above the underside where the game's column goes on below. Front faces take their place, from the underside up to the game's side that is left.
+   - Where a cell stands above a lower neighbour and the hiding took part of the game's cliff away, a front face also closes that band.
+   - Front faces use tiles with no see-through texels (from the atlas alpha), with the rock points only on the lowest row.
+4. **At 0°:** the game's mesh is drawn whole and the front faces are not drawn.
+
+### The table (16 floating maps; 90°, 180° and 270° summed; pixels on 1920×1080)
+
+| check | today | round 4 A | proposal |
+|---|---:|---:|---:|
+| bare 2D faces | 4,067,154 | 846,686 | 296,258 |
+| see-into | 1,539,300 | 393,369 | 143,334 |
+| holes | 982,794 | 639,119 | 175,508 |
+| slits | 23,005 | 22,743 | 24,201 |
+| slivers | 0 | 0 | 2,983 |
+| stilts (px) | 575,879 | 2,125,721 | 8,019 |
+| stilt cells | 170 | 217 | 1 |
+| volume below the fringe (cell×steps) | 8,442 | 955 | 3,691 |
+| fins | 1,337,532 | 1,338,385 | 1,312,601 |
+| changed px at 0° | 0 | 0 | 0 |
+
+- Per map and per check, today against the proposal: on the page, and in `r5/chk/{today,s}/MAP.txt`.
+- **Mid-turn** (15°, 45° and 75° summed, today against the proposal): see-into 1,052,873 against 68,755; bare 127,378 against 119,857; holes 82,491 against 60,573; slits 8,064 against 18,609.
+- **Census:** all 398 map files, today's generator against round 5. 382 come out byte for byte the same with an empty hide list, `bg112_01` included. Only the 16 floating maps differ (`r5/census/census-final.txt`).
+- **Sanitizers** (UBSan and ASan, on the 16 maps and `bg112_01`): clean.
+
+### Compromise
+
+No rule passes every check. Holes and slits give the most. Holes: 175,508 px against 982,794 today; 88,479 of them are new or moved, sky between blocks whose undersides don't meet. Slits: 24,201 against 23,005 today. The volume below the fringe is 3,691 cell×steps, against 955 in round 4 A, which had stilts.
+
+### What remains (with place)
+
+1. **Fins:** 1,312,601 px, of which 1,223,775 are at the same pixels as today. These are ticket 27's eaves walls past rounded tower corners, and ground maps have them too. Suggest a new ticket.
+2. **Front faces in front of rounded corners** (49,279 new bare px): `bg111_01` at 270° (7,055 px, box 1606,391 to 1652,572), `bg111_09` at 90° (1,761), `bg111_05` at 90° (1,504).
+3. **The pit walls on `bg022_01`:** 51,795 bare px, the same as today. Not the underside.
+4. **Sky between blocks (holes):** `bg111_04` at 180° (9,425 px), `bg111_01` at 90° (6,825), `bg111_12` at 270° (5,994).
+5. **Saw-toothed feet** (half tiles of the game's rock points between front faces):
+   - Slits: `bg111_11` 6,410 px and `bg111_12` 6,531 px, mostly at 90°; `bg206_01` at 180° 820 px.
+   - Tried: replace the whole foot below the unbroken part of the game's side (`T34_CONTIG=1`). Bare got worse on 15 of the 16 maps (296,258 to 407,037), so it was dropped.
+6. **One stilt:** `bg111_06` at 90°, 1 cell, 8,019 px.
+
+### Hiding the game's triangles in the mod: feasible (used)
+
+- **How:** the hook already replaces the game's group draw call. The vertex pointer is set to `&mesh[first]` at that point, and the hook can call `set_vptr` and `draw(cmd, 3, n)` again; it already does once for its own faces. Topology 3 is a non-indexed triangle list, copied into the renderer's ring. So the hook can draw the kept stretches of the group, or a packed copy of the kept triangles with colours refreshed every frame, like `hs_update_colours`.
+- **What the hook would do:**
+  - With `yaw_view_degrees()` (`mod/src/yaw.h`) at 0: draw the group as the game does and nothing new. This keeps the 0° view at 0 changed px.
+  - At any other value, including mid-turn during the 0.3 s turn: draw the kept triangles plus all new faces, front faces included. The rock points vanish on the first frame of a turn.
+  - The hook does not read `yaw_view_degrees()` today.
+- **Also needed:** the hide list per map, built at install time from the atlas alpha (as `story-rooms.txt` is), so nothing is done by hand per map.
+- **Open points:**
+  - `glow.c` and `ground.c` ray tests still see the full mesh.
+  - Front faces are not paintable in the editor; the edits format has no +x/+z faces.
+  - The prebuilt-buffer path is not covered.
+  - Up to 98,433 new vertices on one map (`bg022_01`): the ring's capacity is not checked.
+
+### Pictures
+
+- Page images: `r5/page/img/MAP-YAW.jpg` (today left, proposal right, 16 maps × 0°, 90°, 180°, 270°) and the close-ups `r5/page/img/close-*.jpg` (checker colours).
+- Flag renders: `r5/chk/{today,r2a,r3,r4a,s}/MAP-YAW.jpg` and `.flags`.
+- Review sheets: `r5/look/`.
+- The page is built by `r5/tools/pairs.py` and `r5/tools/page.py` from `r5/page/template.html`.
+
 ## Comments
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
@@ -256,3 +359,4 @@ Previews only. Built offline in a private copy of the generator (`analysis/ticke
 
 - 2026-12-06, the user, on round 4 (the dispatcher had offered: put version A in, or first try hiding the game's deep strips when turned, or stop): "there's so many options just show me the end result only "this is what i propose" and i will check if theres anything minutely wrong with it. also, is there a way for you to check yourself if it's good? geometry checks or something".
   - Dispatcher's decision for round 5: no more menus. First a checker that measures the user's standards on the rendered geometry (no bare 2D faces, no stilts, no slivers or holes, front view unchanged, ground maps unchanged); then the agent iterates against it by itself, free to combine the blocks of round 4 version A with hiding the game's own deep fringe strips on turned views if the mod can do that; then one proposal with the checker's table. Version B (front view changed) is dropped.
+- 2026-12-06, agent: round 5 built as previews only. There is a geometry checker (`analysis/ticket34/r5/src/check.c`) and one proposal: closed blocks plus the game's deep rock points hidden on turned views. Page: https://claude.ai/artifact/MLF63vzj3Asobe3oxNTa7W. Waiting for the user's review; what remains is listed in "Round 5".
