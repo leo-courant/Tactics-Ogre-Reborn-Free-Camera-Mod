@@ -43,6 +43,20 @@ The game runs on the host, but VS Code (and so the agent's shell) runs in a Flat
 5. The guest knights (Gildas, Canopus, Mirdyn, Lanselot, Warren) each give a tutorial line on their first turn. These lines can't be skipped with Start, so press `a` until they stop, about 20 presses with 2 s waits. Enemy turns follow.
 6. Denam's turn comes up with the command ring (Move, Act, …) open. The game is now Awaiting Input. Press `b` once for the free cursor.
 
+## To Golyat's Battle, from a New Game (about 3 minutes)
+
+Golyat (`bg000_01_c1_t00`, Chapter I's first Battle) comes before test save 001, so it is reached from a New Game that is never saved, as tickets 05, 13, 16, 40 and 44 did. No save is loaded or written on the way: the first autosave comes later, on the world map.
+
+1. Title: `up`, `a` (New Game). Then about 45 presses of `a`, 1.5 s apart, through the opening text and the tarot questions.
+2. The opening credits run over Golyat at night: `start`, `a` skips them. "Chapter I" follows.
+3. The scene in the ruined house, then the one on Golyat's quay: `start`, `a` each.
+4. The "Target: Lanselot" banner: `a`. Then `a` through the tutorial boxes until Denam's turn. The last presses usually land in Move: `b` backs out to the command ring, `b` again for the free cursor.
+5. The Battle is Awaiting Input on Denam's turn 1. It holds 16 bushes and 5 crates (map objects), no barrel and no sign: two crates by Denam's start, three by the water to the far left (`d-pad` down from Denam's start).
+
+To go on to the Gates of Almorica without loading 001: move Denam toward Lanselot's group and End Turn (from the free cursor, `y` opened the battle menu there, not the ring: its last entry, Focus Active, then `a` on Denam opens the ring); the Battle ends by script. Skip the first scene after it (`start`, `a`); the second can't be skipped, so press `a` through it; choose "1. I would". On the world map, `up` puts the cursor on Almorica Castle, `a` travels there. **This travel autosaves:** `GAME-00000000.SAV` and `SYSTEM-00000000.SAV` change (ticket 44). Back up the save folder first; whether to put the two files back afterwards is the user's call (it writes into the Steam Cloud folder again). At the stronghold, `left`, `a` enters the Gates of Almorica.
+
+Winning the Gates is slow: one round of turns, with the guest knights' tutorial lines, takes about 3 minutes of presses, and no memory shortcut has been found (ticket 44 looked for Bapal's HP and didn't find it stored as plain numbers). Stop a session there with `tor.sh stop`: a Battle can't save, and the System Menu's Return to Title quick-saves.
+
 ## The test save
 
 - Tactics Ogre Reborn has no fixed save slots. Saves form a list, and each "Create New Save" adds a numbered entry. So the rule "use only the last slot" can't apply literally. Instead, the test save is entry **001**, the first one created on this account.
@@ -71,7 +85,7 @@ The full survey, with keyboard and mouse, is in [camera-survey.md](camera-survey
 | L3 | Toggles fast-forward (the ▶▶ icon at top right). |
 | R3 | Cycles the HP bar display. |
 | LB / RB | Previous / next unit in the turn order. |
-| LT | Chariot Tarot. It isn't unlocked yet at the test save, so it does nothing there. |
+| LT | Chariot Tarot. It isn't unlocked at Golyat, at the test save or on the Gates of Almorica's third turn (ticket 44), so it does nothing there. It opens after the Gates are won at the earliest. |
 | RT | Opens "Examine all units". |
 | Y | Opens the active unit's command ring. |
 | Back | Help mode. |
