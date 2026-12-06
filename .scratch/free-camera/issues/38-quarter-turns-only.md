@@ -4,7 +4,7 @@
 
 Decided by the user, 2026-12-06.
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-06)
 
 ## Why
 
