@@ -6,7 +6,7 @@ Found by the agent on ticket 44 (2026-12-06), in passing.
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## What happens
 
@@ -58,3 +58,7 @@ Found by the agent on ticket 44 (2026-12-06), in passing.
 ## How to see it in the game
 
 `make install`, then either: load save 001, Gates of Almorica, on Denam's turn press `b` twice for the free cursor and turn with R/T (or L2 + right stick); or New Game to Golyat (`docs/testing.md`), Denam's turn. The hand should look the same at every Quarter Angle (finger on the left, knuckles on the right), as at 0°.
+
+## Comments
+
+- 2026-12-06, the user: "no, the hand can stay as it is, no mirroring. it is the hand of the player, detached from the gameplay". Read by the dispatcher as: the hand must never be mirrored by the turned view, which is what this ticket's fix does (the hand is drawn as the game loaded it at every angle). Accepted on that reading.
