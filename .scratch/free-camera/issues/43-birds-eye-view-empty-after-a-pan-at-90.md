@@ -6,7 +6,7 @@ Found by the agent on ticket 18 (2026-12-06), in passing; not caused by that tic
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 ## What happens
 
@@ -25,3 +25,7 @@ Found by the agent on ticket 18 (2026-12-06), in passing; not caused by that tic
 
 - [ ] At 90°, 180° and 270°, after a pan to each edge of the map, the step into a Bird's-eye View shows the map, and the step back returns to the view left
 - [ ] Nothing changes at Yaw Offset 0
+
+## Comments
+
+- 2026-12-06, the user, triage, on the dispatcher's recommendation of ready-for-agent: "ok go with your recommebdation".
