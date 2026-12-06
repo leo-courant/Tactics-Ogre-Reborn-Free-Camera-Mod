@@ -6,7 +6,7 @@ Found in ticket 22 (2026-11-29).
 
 **Blocked by:** 22
 
-**Status:** ready-for-agent (2026-12-06: the user chose option 1 of "Left to do"; build and test it)
+**Status:** done (2026-12-06), awaiting the user's review
 
 ## What happens
 
@@ -29,9 +29,9 @@ Turn the view about the point where the stock view ray through the target meets 
 
 ## Acceptance (draft)
 
-- [ ] Pan up, down, left and right at 90°, 180° and 270°, then Reset Camera: the Default View is over the map
-- [ ] At rest on the cursor nothing changes from today
-- [ ] Nothing changes at Yaw Offset 0
+- [x] Pan up, down, left and right at 90°, 180° and 270°, then Reset Camera: the Default View is over the map (all twelve, 2026-12-06)
+- [x] At rest on the cursor nothing changes from today (option 1: at rest the view turns about the target, as before this ticket)
+- [x] Nothing changes at Yaw Offset 0 (every pivot is on the stock line of sight)
 
 ## Decided (user, 2026-12-05)
 
@@ -63,6 +63,10 @@ Turn about the map's height under the middle of the screen, kept while the left 
 - Stepping into a Bird's-eye View and back on a turned view doesn't crash (added 2026-12-06).
 
 ## Left to do
+
+- Nothing for this ticket: option 1 is built and every check below was rerun (2026-12-06, afternoon; see "Tested in the game: option 1"). For the user: judge the one shift of the picture in the preview, and triage ticket 41 (an older run-off at 180°, found here).
+
+### Before option 1 (kept for the record)
 
 - **Decision needed (the user): moving the cursor off the screen on a turned view runs the camera off the map** (seen at 180°; 90° and 270° not tried) (third session below). It comes from turning about the ground point at all, so it can't be fixed without touching what was decided on 2026-12-05. Options seen so far, none tested:
   1. Turn about the ground point only after a left-stick pan, until the game next moves the camera itself (cursor off screen, next unit, AI turn); from then on about the target, as before this ticket. Pan, then Reset Camera, and a turn after a pan, keep working; a game move after a pan would shift the turned view once (eased or at once) as the pivot goes back to the target.
@@ -130,6 +134,61 @@ Written as each check ran. Pictures are in `analysis/harness/` (not in git).
   - It is the ground pivot itself, not the crash fix. A test build with switches (not committed) gave in one session: crash fix off, the same runaway (gain about 2 a press); ground pivot off (turned about the target, as before), the camera stays near Denam (`t37m-rest180-dpad-nopivot.png`).
   - Tried, not enough: easing the kept height toward the target's own (in place of the map's) while the game moves the camera. That cured it at rest on Denam (the target moves about 2 units in 10 presses and stops, `t37n-rest180-dpad.png`) but not after a pan (runaway from the first press).
   - Why, as far as known: the game's cursor following decides where to move the camera by measuring through View build, assuming the view moves with the target. With the pivot on the ground below a target that has left the ground, a move of the target moves the turned view by about twice as much and not in the same direction (the ground point slides along the line of sight), so each correction overshoots. The keep-point hook of ticket 22 (`keep view: first push corrected`) never ran, so it isn't that path.
+
+## Option 1, built (2026-12-06)
+
+- `mod/src/ground.c`: the pivot has three states. `PIVOT_TARGET` (the target, as before this ticket) at a Battle's start and once the game has moved the camera; `PIVOT_GROUND` (on the line of sight at a kept height) from a pan's first frame; `PIVOT_EASING` from the game's first move after a pan: the pivot keeps its offset along the line of sight, moves with the target (so the game's cursor following sees the view move with the target, gain 1), and the offset eases to nothing (63% in 0.15 s). That ease is the one shift of the picture.
+  - A pan that starts on a turned view starts the height at the pivot's own (no jump) and eases it to the map's on pan frames only, so the picture doesn't jump when the stick is pushed. With no turn the map's height is taken at once (nothing shows).
+  - Tried-out cameras (the keep-cursor-on-screen search) still turn about their own target (the crash fix).
+- `keep_view.c` uses the exact ground solve only in `PIVOT_GROUND`; `yaw.c` turns about any pivot that isn't the target.
+- Host check (`/tmp` sim of `ground.c` with a flat map): the pivot stays put through the switches (rest → pan → rest → game move), eases back to the target in about 0.5 s, and a tried-out camera turns about its target.
+- Log lines: `ground: the map is at height … at the Battle's start`, `ground: pan on a turned view …`, `ground: the game moved a turned camera …`.
+
+## Tested in the game: option 1 (2026-12-06, afternoon)
+
+Session started 12:35; saves hashed before (`analysis/t37/saves-before-opt1.sha256`). Save 001 was highlighted in the load list before the load was confirmed (`t37o-title.png`, `t37o-confirm.png`). Pictures are in `analysis/harness/`, prefix `t37o-`.
+
+- **The log's `ground:` line: there.** `ground: the map is at height 12.25 under the target (0.50, 12.25, 0.50) at the Battle's start; a turned view turns about the target until a pan`, in the same millisecond as `battle camera activated (Battle start)`.
+- **At rest on Denam, turning: passes.** Denam's cell stays just under the middle at 0°, 270°, 180° and 90° (`t37o-rest-sheet.png`, crosshair on the middle; singles `t37o-free-000.png`, `t37o-rest-1` … `-4`). The target stayed at (19.50, 1.63, 8.50).
+- **Pan up, down, left and right at 90°, 180° and 270°, then Reset Camera: the Default View is over the map, all twelve.** Same method as before (`analysis/t37/panrun.sh`: camera written to cell (11, 8) one step above its top, turn by keyboard, 0.3 s of left stick, F; cell under the middle by `analysis/t37/under.py`, the height grid of `bg003_01_c0_t00.dat`). Each pan logged `ground: pan on a turned view (…): pivot from the target to the ground`.
+
+  | View | Pan | Target after the pan | Under the middle after Reset |
+  |---|---|---|---|
+  | 90° | up | (8.53, 5.02, 16.71) | cell (6, 14) |
+  | 90° | down | (19.72, 4.98, 5.54) | cell (15, 1) |
+  | 90° | left | (14.53, 3.03, 12.33) | cell (13, 11) |
+  | 90° | right | (13.72, 6.97, 9.92) | cell (9, 6) |
+  | 180° | up | (15.30, 2.12, 12.30) | cell (14, 11) |
+  | 180° | down | (12.95, 7.89, 9.95) | cell (7, 4) |
+  | 180° | left | (16.94, 5.00, 8.31) | cell (12, 4) |
+  | 180° | right | (11.31, 5.00, 13.94) | cell (8, 11) |
+  | 270° | up | (19.71, 5.02, 5.53) | cell (15, 1) |
+  | 270° | down | (8.54, 4.98, 16.72) | cell (6, 14) |
+  | 270° | left | (12.92, 6.97, 10.72) | cell (9, 6) |
+  | 270° | right | (15.33, 3.03, 11.53) | cell (14, 10) |
+
+  Within a cell of the earlier sessions' table. Pictures `t37o-090-sheet.png`, `t37o-180-sheet.png`, `t37o-270-sheet.png` (per row: turned, panned, after Reset). The 180° sheet was looked at: all four Default Views show the map.
+- **A turn after a pan stays on the map: passes.** At 0°, 0.3 s of up from Denam lifts the target to (18.02, 5.27, 7.02); turned to 270°, 180° and 90° the map stays on screen and the Default View's middle stays on cell (13, 2) (`t37o-e-sheet.png`). A pan at 0° takes the map's height at once, with no log line (nothing shows).
+- **Moving the cursor past the screen's edge.** Method (`analysis/t37/dpadrun.sh`): F, battle menu › Focus Active (cursor and camera back on Denam, target (19.50, 1.63, 8.50), checked each run), turn by keyboard, optionally 0.3 s of up on the left stick, then D-pad presses 0.9 s apart, reading the target after each; "turned middle" is the turned view's line of sight through the target meeting the height grid (`under.py LABEL DEGREES`).
+  - *A mistake in the first runs:* without Focus Active the cursor stays where the last run left it while `camfix.py` puts the camera on Denam, so the first press has to bring a far cursor back. Those runs (`t37o-m-*`) ran off the map at 180° in every direction, along the stock right axis (target (382.99, 1.80, -355.12) after 6 presses), with no pan and so the pivot on the target. Not counted below, but see the 180° castle run.
+  - **At rest, 7 presses each way, at 90°, 180° and 270°: the camera stays on the map, all twelve.** From Denam most directions reach the map's edge before the screen's; the camera follows a few presses (at 180° down: target (19.50, 1.63, 8.50) → (20.15, 0.05, 9.15), the turned middle moving with the cursor). No `ground:` line: the pivot stays on the target. Pictures `t37o-n-180-rest-sheet.png`, `t37o-n-9027-rest.png` (end of each run).
+  - **After a pan at 180°, 7 presses each way: the camera stays on the map, all four.** The pan (0.3 s up) moves the target to (20.68, -1.25, 9.68). The first press logs `ground: the game moved a turned camera (180 degrees): pivot back to the target, -5.14 along the line of sight, easing to it`, and the picture slides once to put the map back in the middle; then the camera follows the cursor (up: target y -1.98, -1.25, -1.17, -0.85, -0.36, 0.17, 0.73, back toward Denam). Before option 1 the same presses ran off from the first one. Pictures `t37o-n-180-pan-sheet.png` (per pair: after the pan, after 7 presses).
+  - **Long runs toward the castle (16 presses), at rest:** 90° (up): the camera follows, turned middle (18, 9) → (9, 12), on the map. 270° (down): follows, (20, 7) → (9, 16), on the map. **180° (right): runs off the map** with the pivot on the target (no `ground:` line): the target stays put for 8 presses while the cursor walks behind the castle, then (23.45, 0.78, 5.24) after 12, (109.26, -0.27, -79.71) after 16, along the stock right axis. The same again with a clip (`t37o-p-180-rest-clip.mp4`): 28.80, 40.08, 63.07, 109.26 in x, about doubling each press.
+  - **Long runs toward the castle after a pan:** 90° and 270°: the camera follows the cursor and stays on the map (turned middle ends on (10, 11) and (7, 16)); at 270° the pan itself had put the middle just off the map's edge, and the first presses bring it back. **180°: the same run-off as at rest** ((24.83, -2.59, 6.62) after 12 presses, (110.21, -2.59, -78.76) after 16), long after the pivot went back to the target (logged on press 1).
+  - So the runaway option 1 was built for is gone (gain 1 per press after a pan), but a second one remains at 180°, with the pivot on the target: when the cursor walks behind the castle and the camera has to move sideways on screen. It looks like ticket 22's flaw (a move measured on the turned screen and made along the stock right axis), in a cursor-following path no hook covers. To check: whether the build before this ticket does the same (next session).
+- **Before clips, with the committed build of this morning (ground pivot kept through the game's moves; logged as `0.1.0-before-37opt1`), same steps (13:03 restart, save 001 highlighted again: `t37q-list.png`):**
+  - 180°, 0.3 s up-pan, then D-pad up: the runaway, doubling each press along the line of sight: target y -3.55, -6.43, -12.51, -24.35, -47.73, -94.18, -186.79 (`t37q-clip-before-180.mp4`). Option 1, same steps: -1.98, -1.25, -1.17, -0.85, -0.36, 0.17, 0.73, back to Denam (`t37o-clip-after-180.mp4`).
+  - 180° at rest, D-pad down: the same as option 1 for 7 presses (`t37q-clip-before-180-rest.mp4`), and stops at the map's edge after 8.
+  - **180° castle run (right, 16 presses): the same run-off as option 1** ((109.99, -2.06, -78.98) after 16), so it doesn't come from where the pivot is.
+- **The build before this ticket (1aef101, logged as `0.1.0-pre-37`; 13:08 restart, save 001 highlighted: `t37r-list.png`), the 180° castle run: the same run-off, to the third decimal** ((28.80, 0.74, -0.07) after 13 presses, (109.26, -0.27, -79.71) after 16; clip `t37r-p-180-rest.mp4`). So it is older than ticket 37: ticket 22's pan fix doesn't cover the cursor following, which at 180° moves the camera along the stock right axis, the wrong way on the turned screen. Written up as ticket 41.
+- **State left:** game stopped (13:13), `dinput8.dll` removed from the game folder (`tor-free-camera.ini` and `.log` are still there), saves unchanged (hashed before and after, `analysis/t37/saves-before-opt1.sha256`). Steam left running. Mod logs of the three sessions: `analysis/t37/mod-opt1.log`, `mod-before.log`, `mod-pre37.log`.
+- **Step into the left Bird's-eye View and back on a turned view: no crash, six times.** At rest on Denam at 90° (twice), 180°, 270°, and after a 0.3 s up-pan at 90° and 180°; the game was still running after each (`t37o-b-*-1turned`, `-2bird`, `-3back`). The Bird's-eye targets are the old ones ((-0.57, 1.22, 6.51) at 90°, (23.44, 1.22, 31.16) at 180°), which leave the map off screen as before this ticket (ticket 22's view steps, not this one).
+
+### For the user's review
+
+- Preview: https://claude.ai/artifact/CDEptXvYpVYuvEshCKWZH1 (its files are in `analysis/t37/preview/`). The clips to judge: `before-180-pan-dpad.mp4` (the runaway, this morning's build), `after-180-pan-dpad.mp4` (option 1, same steps), `shift-slow.mp4` (the one shift, at quarter speed).
+- In the game: a Battle on Denam's turn, T twice (180°), the left stick up briefly, then the D-pad: the first press brings the map back to the middle with one glide (about half a second), then the camera follows the cursor.
+- Open for the user: whether that glide looks right (it could also be made instant, or slower: `EASE_OUT_SECONDS` in `ground.c`), and ticket 41.
 
 ## Comments
 

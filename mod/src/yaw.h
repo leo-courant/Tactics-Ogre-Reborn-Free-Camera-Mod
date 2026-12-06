@@ -20,9 +20,9 @@ float yaw_view_degrees(void);
  * [0, 360): 0 for a camera that isn't turned (ticket 22). */
 float yaw_camera_turn(const uint8_t *cam);
 
-/* Whether View build turns this camera's view about a point on the ground
- * (ticket 37: the battle camera, once a map is loaded), and that point. Else
- * it turns about the look-at target. */
+/* Whether View build turns this camera's view about a point other than its
+ * look-at target (ticket 37: the battle camera after a pan), that point, and
+ * which kind (ground.h's PIVOT_*). PIVOT_TARGET: about the target. */
 int yaw_ground_pivot(const uint8_t *cam, float out[3]);
 
 /* The frame's view as last built: the unit vector from the look-at target

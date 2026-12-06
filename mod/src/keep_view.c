@@ -25,11 +25,13 @@
  * In both we replace the push along the stock axes with the push that gives
  * the same shift on the turned screen. The game keeps its target on a plane
  * square to the stock forward, so the push has to lie in that plane.
- *   - Since ticket 37 the battle camera's view turns about the ground point on
- *     the stock line of sight through the target (ground.c). A push moves that
- *     point across the ground, which the turned view sees at the same slant
- *     from every side, so the solve is exact at every angle.
- *   - Turned about the target (no map yet), the turned screen sees the plane
+ *   - Since ticket 37, once a pan has begun, the battle camera's view turns
+ *     about the ground point on the stock line of sight through the target
+ *     (ground.c). A push moves that point across the ground, which the turned
+ *     view sees at the same slant from every side, so the solve is exact at
+ *     every angle.
+ *   - Turned about the target (the pan's first frame, the game's own moves, no
+ *     map yet), the turned screen sees the plane
  *     foreshortened (edge-on near 110 and 250 degrees in the Default View), so
  *     we solve by damped least squares: exact where the plane faces the view,
  *     never more than a few times the game's push where it doesn't, and always
@@ -176,7 +178,7 @@ static float *eye_from_point_hook(float *out, const float *point, const float *f
     const float *eye = (const float *)(cam + CAM_EYE), *up = (const float *)(cam + CAM_UP);
     float push[3] = {point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]}, fixed[3];
     float ground[3];
-    if (!turned_push(fixed, push, forward, up, turn, yaw_ground_pivot(cam, ground)))
+    if (!turned_push(fixed, push, forward, up, turn, yaw_ground_pivot(cam, ground) == PIVOT_GROUND))
         return eye_from_point(out, point, forward);
 
     static int logged;
@@ -221,7 +223,7 @@ static void camera_update_hook(uint8_t *cam, float t)
         r[i] /= rn;
         push[i] = r[i] * x - up[i] * y;
     }
-    if (!turned_push(fixed, push, d, up, turn, yaw_ground_pivot(cam, ground))) {
+    if (!turned_push(fixed, push, d, up, turn, yaw_ground_pivot(cam, ground) == PIVOT_GROUND)) {
         camera_update(cam, t);
         return;
     }

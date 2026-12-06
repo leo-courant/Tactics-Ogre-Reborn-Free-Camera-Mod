@@ -363,7 +363,7 @@ float yaw_camera_turn(const uint8_t *cam)
 
 int yaw_ground_pivot(const uint8_t *cam, float out[3])
 {
-    return cam == battle_camera && ground_pivot(cam, out);
+    return cam == battle_camera ? ground_pivot(cam, out) : PIVOT_TARGET;
 }
 
 /* Logs each change of the camera the frame's view comes from. */
@@ -465,7 +465,7 @@ static void *view_build_hook(float *out, const uint8_t *cam)
     _Alignas(16) uint8_t copy[CAMERA_SIZE];
     memcpy(copy, cam, CAMERA_SIZE);
     float ground[3];
-    turn_camera(copy, turn, yaw_ground_pivot(cam, ground) ? ground : NULL);
+    turn_camera(copy, turn, yaw_ground_pivot(cam, ground) != PIVOT_TARGET ? ground : NULL);
     return view_build(out, copy);
 }
 
