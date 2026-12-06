@@ -30,3 +30,7 @@ Considered and rejected:
 - **Real 3D boxes for box-like objects** (crates, barrels, stands), unwarped from the picture: at a Quarter Angle a picture of a box already lines up with the grid. Boxes would only improve the 0.3 s Quarter Turn and invent the backs of objects, at a large cost.
 
 Consequences: during a Quarter Turn a map object is a flat cut-out facing the camera, and it switches to its mirrored picture with the units, 5° past halfway. A map object's animation restarts when it switches (only visible on animated ones, such as a brazier's flame).
+
+## The cursor hand is left out (ticket 45, 2026-12-06)
+
+The blue hand that points at the cursor's cell is a sprite with a table like a map object's, so permuting every slot drew it mirrored at 90° and 270°. It is a pointer, not a thing on the map, and has no facing to turn, so its slot keeps the game's table ([camera-code.md](../camera-code.md#the-cursor-hand-and-the-at-label)). "Every sprite bank is turned" above now has this one exception.

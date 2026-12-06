@@ -18,6 +18,15 @@
  * The bank's address comes from the function that sets a unit's sprite bank
  * (RVA 0x3423b0, lea at +0x10), its size from the bank loader (RVA 0x2d9ca0,
  * cmp rax, 0x19 at +0x13).
+ *
+ * One slot is left as the game loaded it: the cursor hand's (ticket 45). The
+ * blue hand that points down at the cursor's cell is a sprite the game keeps
+ * in its own data (RVA 0xd6ad40, next to the view controller), always shown
+ * with direction 0, and its table reads "the picture, mirrored, the picture,
+ * mirrored" like a map object's. Permuted, it showed mirrored at 90 and 270
+ * degrees. It is a pointer, not a thing on the map, so it has no facing to
+ * turn: its slot (read from the sprite each update, since a Battle may load
+ * it elsewhere) keeps its original table.
  */
 
 #include <stdlib.h>
@@ -36,12 +45,21 @@ static const char BANK_LOADER_PATTERN[] =
     "45 33 C0 4C 8B D1 44 39 42 04 7E 27 41 8B C0 4C 8D 4A 08 48 83 F8 19 7D 1A 41 8B 09 41 FF C0 "
     "48 03 CA 49 83 C1 04 49 89 0C C2";
 #define BANK_LOADER_COUNT 0x16 /* imm8 of cmp rax, 0x19 */
+/* In the cursor move (at RVA 0x35f8c9): mov rax,[rbx+0x48]; lea rdx,[rsp+0x40];
+ * lea rcx,[cursor hand] at +0x09; then the hand's draw. Unique in .text. */
+static const char HAND_USER_PATTERN[] =
+    "48 8B 43 48 48 8D 54 24 40 48 8D 0D ?? ?? ?? ?? 44 0F B6 40 30 E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? "
+    "F6 83 C8 1C 00 00 02";
+#define HAND_USER_LEA 0x09
 
 #define MAX_SLOTS 64
 #define MAX_ENTRIES 100000
 
 static uint8_t *const *bank;
 static int bank_slots;
+/* The cursor hand's sprite; its +0x00 points at the bank entry of its slot. */
+static uint8_t *const *hand;
+static int hand_slot = -1; /* last logged */
 
 /* Per slot: the data we permuted, its original table, and what we wrote. */
 typedef struct {
@@ -130,6 +148,17 @@ static int quarter_for(float degrees)
     return (int)((degrees + 45.0f) / 90.0f) & 3;
 }
 
+/* The bank slot the cursor hand uses now, or -1. */
+static int hand_slot_now(void)
+{
+    if (!hand)
+        return -1;
+    const uint8_t *entry = (const uint8_t *)*hand, *first = (const uint8_t *)bank;
+    if (entry < first || entry >= first + bank_slots * sizeof *bank || (entry - first) % sizeof *bank)
+        return -1;
+    return (int)((entry - first) / sizeof *bank);
+}
+
 void facing_update(float yaw_degrees)
 {
     if (!bank)
@@ -138,8 +167,12 @@ void facing_update(float yaw_degrees)
     if (q != applied_q)
         log_line("facing: units shown turned by %d quarter turns", q);
     applied_q = q;
+    int keep = hand_slot_now();
+    if (keep != hand_slot && keep >= 0)
+        log_line("facing: cursor hand in slot %d, left as the game drew it", keep);
+    hand_slot = keep;
     for (int i = 0; i < bank_slots; i++)
-        update_slot(&slots[i], bank[i], q);
+        update_slot(&slots[i], bank[i], i == keep ? 0 : q);
 }
 
 unsigned facing_table_writes(void)
@@ -165,4 +198,12 @@ void facing_install(uint8_t *exe_base, code_range text)
     bank_slots = count;
     log_line("facing: sprite bank at RVA %#llx (analysis copy: 0xd69dd0), %d slots",
              (unsigned long long)((const uint8_t *)bank - exe_base), count);
+    uint8_t *hand_user;
+    if (scan(text, HAND_USER_PATTERN, &hand_user) == 1) {
+        hand = (uint8_t *const *)hook_rip_target(hand_user + HAND_USER_LEA, 3, 7);
+        log_line("facing: cursor hand sprite at RVA %#llx (analysis copy: 0xd6ad40)",
+                 (unsigned long long)((const uint8_t *)hand - exe_base));
+    } else {
+        log_line("facing: cursor hand pattern not found once; the hand turns with the units");
+    }
 }

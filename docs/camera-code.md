@@ -161,6 +161,17 @@ Found in ticket 18 (2026-12-06), statically and in the running game at the Gates
 - **A frozen copy.** A scan of memory for the vtable finds each map object twice at Almorica. Only one set is in the manager. The other changes only at End Turn, when it takes the live set's state (flip bytes included): probably the Chariot Tarot's turn snapshot. Whether a rewind copies it back as is wasn't checked (the Chariot Tarot isn't unlocked at save 001).
 - **What the mod does to them** (`mod/src/map_objects.c`, ticket 18, [ADR 0004](adr/0004-unit-facing-by-rotating-the-sprite-direction-tables.md)): whenever `facing.c` has rewritten a direction table, the hook on `0x3a2610` calls set-direction on every active map object of the queued manager, so each shows its turned entry from that frame on. Checked at Almorica: all 30 mirrored at 90° and 270°, none at 0° and 180°, switching together within 2 ms of the units' quarter change.
 
+## The cursor hand and the AT label
+
+Found in ticket 45 (2026-12-06), in the running game at the Gates of Almorica and at Golyat (memory reads, captures measured against the frame's projection). The mod's use of it: `mod/src/facing.c`.
+
+- **Two markers.** The blue hand (red while picking a square that can't be chosen) points down at the **cursor's** cell; the "AT" label with its small arrow marks the **acting unit**. With the cursor on the acting unit they stack.
+- **The hand is a sprite in the game's data** at `0xd6ad40` (next to the view controller `0xd6abb0`, at its `+0x190`), drawn by `0x39a5f0`, `0x39a670`, `0x39a720`, `0x39a7b0`, `0x39a8a0` and `0x39a140`, called from the cursor code (`0x35f8d2`, `0x35fa20`, `0x35fbc0`, `0x35fc7e`, `0x36014c`) and from `0x3a8391`…`0x3a88f2`. It is always shown with direction 0. Its bank slot (13 at Almorica and at Golyat) holds it alone, with a one-animation table "picture, mirrored, picture, mirrored". It animates (it bobs), so it reads its table at every keyframe.
+- **Both stand right at every Quarter Angle.** The hand's fingertip is within 2 px of its cell's unit across, and the AT arrow 3.3 px left of the acting unit, at 0°, 90°, 180° and 270° (projected through the frame's matrix `0xce1bf0`, which is the turned one). The hand's height above its cell changes by about ±10 px as it bobs.
+- **Mirrored by the turned tables.** Permuted like every slot (ADR 0004), the hand's direction 0 read the mirrored entry at 90° and 270°. So `facing.c` leaves the hand's slot as the game loaded it, read from the sprite's `+0x00` at each update (found through the `lea rcx,[hand]` at `0x35f8d2`).
+- **The AT label** isn't a mirrored sprite: it reads "AT" at every angle.
+- **Another sprite at `0xd6adc0`** (view controller `+0x210`, slot 12 at Almorica, the same kind of table, animating on the free cursor) flips at 90° and 270° too. Not identified; hiding it for a capture showed nothing missing.
+
 ## Cursor directions
 
 Found in ticket 09 (2026-11-28), statically, and checked in the game.
