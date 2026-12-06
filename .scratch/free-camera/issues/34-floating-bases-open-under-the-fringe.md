@@ -8,9 +8,9 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 - `bg111_10_c0_t00`: "sides have holes in them, at the base"
 - `bg022_01_c0_t00`: "sides of pillars"
 
-**Blocked by:** none
+**Blocked by:** none Previews first, the user decides.
 
-**Status:** needs-triage (to be investigated properly when this ticket is picked up; user, 2026-11-29)
+**Status:** in progress (2026-12-06)
 
 ## What was found
 
@@ -42,3 +42,7 @@ Page with the pictures: https://claude.ai/artifact/7v3q9DPuscJm2hA8iqcfdW
 - How to tell a floating map from a ground map, so ground maps keep ticket 29's closed backs.
 - The bottom row's tiles (the fringe's stalactites) and what the underside itself shows from low angles.
 - `bg111_10`: which of the remaining see-through is the map's own design.
+
+## Comments
+
+- 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.

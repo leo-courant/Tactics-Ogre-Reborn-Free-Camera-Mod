@@ -4,7 +4,11 @@
 
 **Blocked by:** 10
 
-**Status:** needs-triage
+**Status:** needs-info (2026-12-06: the user has a PS5 DualSense; waiting for them to try Camera Mode with it, see Comments)
 
 - [ ] Find out whether Steam Input under Proton already presents these pads as XInput (if so, this may be moot)
 - [ ] If not: with such a pad, Camera Mode works as on an Xbox pad, and nothing else reaches the game while it's on
+
+## Comments
+
+- 2026-12-06, the user: "for 17 i have a ps5 dualsense". Asked of the user: with the mod installed and the DualSense connected, start a Battle, hold L2 and push the right stick left or right. If the view turns, Steam Input already presents the pad as XInput and this ticket is moot (wontfix). If it doesn't, the ticket is real and becomes ready-for-agent.

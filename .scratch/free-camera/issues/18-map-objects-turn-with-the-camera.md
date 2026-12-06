@@ -4,9 +4,9 @@
 
 Reported by the user on 2026-11-28 while reviewing ticket 16: "some assets are just static no matter the angle, such as the crates. it's less dramatic for the bushes but the crates look off." Screenshot: `analysis/harness/t16-review2-crates.png` (Golyat, turned).
 
-**Blocked by:** none (can be studied with `tools/memscan/turn.py` and the offline tools)
+**Blocked by:** none (can be studied with `tools/memscan/turn.py` and the offline tools) Previews first, the user decides.
 
-**Status:** needs-triage
+**Status:** in progress (2026-12-06)
 
 ## What is known
 
@@ -43,3 +43,7 @@ Likely shape: research first (draw path, positions, sizes), then option 1 for ev
 ## Note (2026-11-28)
 
 The user will finish Hidden Side textures by hand in an editor (ticket 19). This ticket is about map objects (sprites, not the map mesh), so it doesn't clash. If option 2 (real boxes) is chosen, the boxes' positions and textures could be set by hand in the editor instead of found by rules.
+
+## Comments
+
+- 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
