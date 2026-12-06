@@ -6,7 +6,7 @@ Found in ticket 37 (2026-12-06), while testing its option 1.
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## What happens
 
@@ -84,3 +84,5 @@ Restarted 14:46, save 001 highlighted in the load list before the load (`t41-q-l
 ## Comments
 
 - 2026-12-06, the user, triage: "41 ready for agent".
+
+- 2026-12-06, the user: "41 is good." Accepted.
