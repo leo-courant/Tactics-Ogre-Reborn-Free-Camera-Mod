@@ -6,7 +6,7 @@ Reported by the user on 2026-11-28 while reviewing ticket 16: "some assets are j
 
 **Blocked by:** none (can be studied with `tools/memscan/turn.py` and the offline tools)
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## What is known
 
@@ -114,3 +114,5 @@ The user will finish Hidden Side textures by hand in an editor (ticket 19). This
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
 
 - 2026-12-06, the user, on the preview and the dispatcher's recommendation (option A, and drop the 3D boxes): "go with recommendation". So: at 90° and 270° every map object is mirrored like the units; real 3D boxes (option 2) are dropped.
+
+- 2026-12-06, the user: "18 is good." Accepted. On the crates not reached: "for the crates, cant you just progress the game?? find shortcuts to just skip battle or whatever." That is ticket 44.
