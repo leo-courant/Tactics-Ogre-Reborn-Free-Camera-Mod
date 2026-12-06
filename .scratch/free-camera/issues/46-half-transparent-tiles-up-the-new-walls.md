@@ -4,9 +4,9 @@
 
 Found by the agent on ticket 34's round 3 (2026-12-06). Written as its own ticket because the fix changes which tile every new wall takes, on ground maps too.
 
-**Blocked by:** none
+**Blocked by:** 34 (dispatcher, 2026-12-06: both change which faces and tiles the generator builds)
 
-**Status:** ready-for-agent (triaged by the user, 2026-12-06: "do your recommendation")
+**Status:** blocked (2026-12-06): waits for ticket 34, which reworks the same new walls; triaged ready-for-agent by the user ("do your recommendation")
 
 ## What is known
 
