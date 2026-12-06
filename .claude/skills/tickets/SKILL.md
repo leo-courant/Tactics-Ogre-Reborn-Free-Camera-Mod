@@ -34,7 +34,7 @@ For each ticket the board lists as ready, lowest number first:
 
 1. Check the lane (below). If the ticket's lane is taken, leave it for the next round.
 2. Claim it: set its Status to `in progress (<date>)`.
-3. Start one background agent (`general-purpose`) with the brief below.
+3. Start one background agent (`general-purpose`, model `opus`: the user wants every agent on Opus) with the brief below.
 
 **Lanes.** All agents share this working tree, its current branch and the one running game. So one agent at a time on tickets that change `mod/src/` or need the game running (the *game lane*); tickets that need neither (the editor, the offline tools, investigations from files) run beside it freely. Before the first game-lane dispatch:
 
