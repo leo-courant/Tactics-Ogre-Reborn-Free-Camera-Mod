@@ -16,6 +16,8 @@ void ground_note_pan(void);
 
 /* The point a turned view of the battle camera turns about: where the game's
  * line of sight through its target meets the ground height. Returns 0 when
- * there is none yet (no map, or not looking down); then the view turns about
- * the target, as before ticket 37. */
+ * there is none yet (no map, or not looking down), or when the camera's
+ * target isn't the one the frame's view last showed (the game trying out
+ * cameras within a frame); then the view turns about the target, as before
+ * ticket 37. */
 int ground_pivot(const uint8_t *cam, float out[3]);
