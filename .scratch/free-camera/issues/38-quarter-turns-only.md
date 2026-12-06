@@ -4,7 +4,7 @@
 
 Decided by the user, 2026-12-06.
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-06), accepted by the user
 
 ## Why
 
@@ -74,3 +74,7 @@ Preview for the review (private, plain page with the pictures and the clip): htt
 ## State left (2026-12-06, 12:30)
 
 The game is stopped, `dinput8.dll` is gone from the game folder (`tor-free-camera.ini`, back to its content before the session, and `.log` are still there), saves unchanged (hashed before and after). `build/dinput8.dll` was not rebuilt; `mod/build.sh` gives this ticket's build. Steam was left running.
+
+## Comments
+
+- 2026-12-06, the user: "38 is good". Accepted.

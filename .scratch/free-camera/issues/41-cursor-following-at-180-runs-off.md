@@ -6,7 +6,7 @@ Found in ticket 37 (2026-12-06), while testing its option 1.
 
 **Blocked by:** none
 
-**Status:** needs-triage
+**Status:** in progress (2026-12-06)
 
 ## What happens
 
@@ -23,3 +23,5 @@ Found in ticket 37 (2026-12-06), while testing its option 1.
 - [ ] Nothing changes at Yaw Offset 0
 
 ## Comments
+
+- 2026-12-06, the user, triage: "41 ready for agent".
