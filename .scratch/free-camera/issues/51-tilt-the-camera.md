@@ -6,7 +6,7 @@ Chosen by the user, 2026-12-07, from ticket 49's proposal: "build the tilt as yo
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-07)
+**Status:** wontfix (2026-12-07), removed by the user: the camera question is bigger than a tilt and goes to a grilling session first
 
 ## Why
 
@@ -32,3 +32,5 @@ Ticket 49 measured all 266 battle maps: the Default View hides 11% of the tops u
 ## Comments
 
 - 2026-12-07, the user (relayed to the agent): "you can take it as a given that it will always be good in the default 0-degree angle that's isometric. Therefore, there is never any point to check that, only for the 3 other angles that are isometric." Checks and pictures cover 90°, 180°, 270° only; 0° is not checked or shown.
+- 2026-12-07, the user: "Tell that agent to stop. We completely remove the ticket. I feel like this is so complicated that we need to run the matchbook skills to have a breakdown interview style, because there's more to it. There's also the aspect of the fixed 4 angles, but we know that we can free-forward move the camera, right? Confirm that first, because if that's the case, we also need to find a way to rotate the camera freely and have some sort of window that sees through the walls."
+  The agent was stopped mid-build. Its uncommitted mod/src changes are kept, unapplied, in `analysis/ticket51/abandoned.patch` (not tracked); the tree was restored to HEAD. Saves checked unchanged against `analysis/ticket51/saves-before.sha256`; the DLL and edits folder were taken out of the game folder.
