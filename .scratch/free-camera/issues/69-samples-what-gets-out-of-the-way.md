@@ -46,6 +46,10 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 - Plain pages, black on white. Each says at the top what is tested, and that these are offline renders, not the game. Options are lettered and set side by side per scene.
 - Write each pick in this ticket as it comes. At the end, write ticket 67's spec from the picks under "## Picks".
 
+## Picks
+
+1. **What fades (H″, user's pick 2026-12-07: "H″ is the right choice").** A piece is found from the map's shape, with nothing set per map: a cell standing 2+ steps above the map's heights opened over 3 cells (min, then max) is part of a piece, and 4-connected such cells make one piece; it fades from the lowest top beside it up. Every whole piece that hides the cursor's cell or a soldier (any of its faces between the eye and that cell's top or a soldier's height above it, 2+ steps above the cell) fades. Plain terrain (anything not a piece) never fades. Every soldier still hidden after the fade is drawn a second time over the map, without the depth test, at 35%. (Step 1b; H, which also faded the hiding terrain columns, was set aside for the cut-throughs it made in the hillside town's cliff.)
+
 ## Acceptance
 
 - [ ] One page per aspect, built in order, each on the user's earlier picks.
@@ -58,3 +62,6 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 - 2026-12-07, user (via the dispatcher), aspect 1: picks **H**, "perfect except for" the hillside town (`bg000_50_c0_t00` at 200°): "it looks bad because both of the pieces that end up being revealed, the ones that are closest to the camera, do not show us what's surrounding them. And therefore, we have these weird cut-throughs in the map that don't really help. Maybe it would have been better in that specific instance to just not have the map transparent." (The two narrow faded slots in the front cliff, cut where plain terrain, not a piece, hides a soldier.)
 - 2026-12-07, agent: step 1b page built, offline: `analysis/ticket69/page-1b/index.html` (18 pictures: the same 6 scenes, cursor and soldiers × H, H′ = only pieces fade, terrain never does, H″ = H′ plus every soldier still hidden drawn at 35% through what hides it). H″ shows every soldier in all six scenes (fully or as a figure) with no terrain cut, fading 9–35% of the tops (H: 10–35%); H′ leaves up to half the soldiers hidden. Recommended: H″. Waiting on the user's pick.
+
+- 2026-12-07, user (via the dispatcher), step 1b: "H″ is the right choice." Recorded under Picks. No comment on the narrow raised edge on the left of the hillside town (`bg000_50_c0_t00` at 200°), which fades as a piece; kept as is, and shown close up on aspect 2's page at each level.
+- 2026-12-07, agent: aspect 2 (how far it fades) page built on H″, offline: `analysis/ticket69/page-2/index.html` (the 6 scenes × A gone, B outline, C 10%, D 25%, E 50%, plus a 2× close-up of the town's left raised edge at each level). The outline is drawn from the finished picture here; in the game it would need line geometry built from the mesh (not yet shown, for ticket 67). Recommended: D (25%). Waiting on the user's pick.
