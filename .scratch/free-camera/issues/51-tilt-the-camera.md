@@ -6,7 +6,7 @@ Chosen by the user, 2026-12-07, from ticket 49's proposal: "build the tilt as yo
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-07)
 
 ## Why
 
