@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07, on ticket 50's preview (`bg021_06` at 90°, befor
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-07): offline previews first
+**Status:** wontfix (2026-12-07): superseded by ticket 55, which drops the flat base; the crumbling fringe comes with the game's own side shape there
 
 ## What is known
 
@@ -20,3 +20,7 @@ Asked by the user, 2026-12-07, on ticket 50's preview (`bg021_06` at 90°, befor
 - [ ] The base's geometry is still flat and closed: ticket 34's checker (flatbad, runbad, tri1base, gaps inside blocks, holes, slits, loose, stilts, teeth) no worse than today, counting the fringe's cut-out points as the intended edge, not as holes or spikes
 - [ ] 0° pixel-identical to the unmodded game; ground maps byte for byte as today; ticket 48's cuts (e.g. `bg111_10`'s bridge, now in `mod/edits/`) still work, with the fringe along the cut undersides too
 - [ ] Previews (yellow sky) of the 16 + `bg021` maps before and after at 90°, 180°, 270°; then built into the mod and seen in the game on one `bg111` map and one `bg021` map
+
+## Comments
+
+- 2026-12-07, dispatcher: the agent was stopped part way through its offline previews (work files in `analysis/ticket54/`, nothing committed, `mod/src` untouched) when the user, seeing ticket 53's in-game shots, asked for the turned views to match the default view: a bottom that climbs with the terrain, no flat base. Ticket 55 does that, and the fringe along the bottom comes with it.

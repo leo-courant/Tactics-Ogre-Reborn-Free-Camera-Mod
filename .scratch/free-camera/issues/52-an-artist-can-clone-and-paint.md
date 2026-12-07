@@ -118,3 +118,4 @@ There is no remote (`git remote -v` is empty), so nothing was pushed and none wa
   - A **private** GitHub repo, https://github.com/leo-courant/tactics-ogre-reborn-free-camera, created with the user's logged-in `gh`; remote `origin` added; `master` pushed and set as the default branch. Checked first: no game data, secrets or settings files are tracked (`analysis/` and `build/` are ignored).
   - To give an artist access: add them as a collaborator on GitHub (Settings, Collaborators), or make the repo public. Not done: that is the user's call.
   - Agents keep working on `ticket-22-left-stick-pan`; it gets merged into master and pushed again when the user wants.
+- 2026-12-07, the user: "yeah 52 is done". The README with screenshots and editor guides is ticket 56, at the very end.

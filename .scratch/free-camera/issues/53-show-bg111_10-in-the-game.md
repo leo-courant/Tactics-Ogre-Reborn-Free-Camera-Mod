@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07, after seeing ticket 48's grid of in-game shots: "
 
 **Blocked by:** none (game lane: after ticket 50)
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted by the user; their finding is ticket 55
 
 ## What the page holds
 
@@ -33,3 +33,7 @@ Asked by the user, 2026-12-07, after seeing ticket 48's grid of in-game shots: "
 - 90°: the waterfall stops partway down the wall (its texture ends where the game's own wall ends; the new wall below is plain brick). A thin dark jagged line runs down between two light-stone columns on the left of `far-090-base`; hairline gap or texture edge, not clear at this size.
 - 180°: a darker diagonal band crosses the light-stone face of the base, and one tile near its bottom shows a dark rock-point pattern unlike its neighbours (`far-180-base`).
 - The turns are clean in the in-between frames.
+
+## Comments
+
+- 2026-12-07, the user, with two screenshots (`analysis/ticket55/user/`): "for 53 my fears are confirmed. this side angle i show in the screenshot is a floating island. you can see the map climbing up and having no bottom to it (the bottom also climbs). but when turned, for that very same face, it gains that entire face and bottom. ideally, it is consistent with the default view. where the bottom also climbs. the 2 views aren't consistent, and the game's default is much better." Written as ticket 55.

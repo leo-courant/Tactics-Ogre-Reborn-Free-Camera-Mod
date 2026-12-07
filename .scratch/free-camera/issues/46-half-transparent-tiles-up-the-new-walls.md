@@ -6,7 +6,7 @@ Found by the agent on ticket 34's round 3 (2026-12-06). Written as its own ticke
 
 **Blocked by:** 34 (dispatcher, 2026-12-06: both change which faces and tiles the generator builds)
 
-**Status:** in progress (2026-12-07): round 2 previews done, waiting to be ported into the mod after ticket 48
+**Status:** done (2026-12-07), accepted by the user
 
 ## What is known
 
@@ -226,3 +226,4 @@ Ticket 36's rule leaves the holes where the game has no geometry and that show a
   - Dispatcher, checking `analysis/ticket46/page/img/bg000_50_c0_t00-270-{before,after}.jpg`: the after still has three yellow holes in the backs of the houses in the middle of the map (around the two roofs left of centre and the one below them). Round 1 measured only sky through see-through texels of new walls, so it called this map fixed.
   - Round 2's task, in the user's terms: **no yellow (sky) inside the map's outline** at 90°, 180°, 270°, on every battle map. That is the measure, whatever the cause. The see-through fringe tiles are not a concern any more (the user repaints them); round 1's change stays as it is.
 - 2026-12-07, agent, round 2: census of sky inside the map, by cause, over all battle maps. Fix offline in a generator copy (`open_foot`: walls go down past invisible tops and past tops over a lower one where a turned view sees between them), ground maps with the mask only. The mod's own missing walls go from 24,044 to 897 px; `bg000_50`'s holes are closed. 0° and the floating maps are unchanged. Preview: https://claude.ai/artifact/SjykKcDGwa9YxVPCbNXY8j. Waiting to be ported after ticket 48. A question for the user: floors for the five maps whose no-floor holes show only when turned (`bg105_05` and others).
+- 2026-12-07, the user, after the explainer page (https://claude.ai/artifact/KZoQPAAYUU4sYYAdxecbsT) on floors for the five no-floor spots: "no leave 46. if it has a gap, it's by design. leave all, consider it done." No floors; every remaining gap is by design. Round 2 (already being ported into the mod when the user answered) is finished by that port; nothing more is built on 46.
