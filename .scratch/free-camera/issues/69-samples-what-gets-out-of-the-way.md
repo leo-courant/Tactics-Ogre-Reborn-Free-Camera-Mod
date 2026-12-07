@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07 (ticket 67's Comments have their full words): "pro
 
 **Blocked by:** none. Offline lane: map files and offline renders only, no game, no `mod/src/`.
 
-**Status:** in progress (2026-12-07): previews first, the user decides at each step
+**Status:** done (2026-12-07), accepted by the user
 
 ## Known from tickets 49 and 66
 
@@ -56,11 +56,28 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 4. **While turning freely (A; user's pick 2026-12-07: "yes A").** What fades is worked out again at every angle as the camera turns; each piece that starts or stops fading does so over about 0.2 s.
 
+5. **At 0° (B; user's pick 2026-12-07: "B for Q34 since nothing should fade at 0 for that classic look of the game").** Nothing fades at exactly 0°; the faint figures are still drawn there (the user chose plain B over "B, no figures at 0°"). As soon as the camera leaves 0°, the rule applies, the pieces fading in over the same 0.2 s.
+
+### Ticket 67's spec (from the picks above)
+
+What ticket 67 builds in the game: the map gets out of the way of the view while the camera is turned off 0°.
+
+- **Pieces.** Worked out once per map, from its shape alone, with nothing set per map. Take each cell's height (its uppermost top: the mesh's highest up-facing face over the cell, which is the cell record's height, +0x46, on 2,126 of 2,134 cells checked). Open the height field over a 7 × 7 square (each cell's minimum over the square around it, then the maximum of those over the same square). A cell standing 2 or more steps above its opened height belongs to a piece, and side-touching (4-connected) such cells make one piece.
+- **Where a piece's fade starts.** For a piece cell beside a cell outside the piece, its fade starts at the lowest top among those outside neighbours. An inner cell takes the lowest value among its piece neighbours, ring by ring inward. Values are rounded down to a whole step. A piece's faces above that height belong to the piece; its faces below it stay drawn as now.
+- **What fades.** At each frame, every whole piece that hides the cursor's cell or a unit fades. A piece hides a cell when one of its faces lies between the eye and that cell's top, or anywhere up a unit's height above it, at least 2 steps above the cell's top. Plain terrain (anything not in a piece) never fades.
+- **How far.** A faded piece is drawn at 50%, one layer: only its nearest face to the eye is drawn. Units draw after the map, so they show whole over a faded piece. The piece's tops fade with it.
+- **Cap.** While a piece fades, it is closed where its fade starts. The cap is a copy of the piece's tops laid flat at that height, drawn opaque in a flat dark tone like a cross-section (offline: RGB 56, 52, 50 before light).
+- **Units still hidden.** Every unit that something still hides after the fade (terrain, or a part of a piece below where its fade starts) is drawn a second time over the map, without the depth test, at 35%. Ticket 66 found the depth-test flag (`0x01`). Drawing every unit a second time this way gives the same picture, since over a seen unit the second copy shows nothing new.
+- **While turning.** What fades is worked out again at every angle. Each piece that starts or stops fading does so over about 0.2 s.
+- **At 0°.** Nothing fades at exactly 0°; the 35% figures are still drawn. As soon as the camera leaves 0°, the rule applies, with the same 0.2 s fade in.
+- **Preview.** Ticket 67's in-game preview must include a 0° frame with a figure (a unit hidden at 0°, drawn at 35%), so the user can say whether the figures should go at 0° too.
+- **Offline reference.** `analysis/ticket69/src/fade.c` (option J with `ALPHA=0.5 CAP=2 GHOST=0.35`; `FADESET` and `HALF` for the turn) does all of the above on the map files. Its pages are `analysis/ticket69/page*/` (page, page-1b, page-2 … page-5).
+
 ## Acceptance
 
-- [ ] One page per aspect, built in order, each on the user's earlier picks.
-- [ ] The picks recorded under "## Picks", worded as ticket 67's spec.
-- [ ] Nothing in `mod/src/` or `mod/edits/`; no game run.
+- [x] One page per aspect, built in order, each on the user's earlier picks.
+- [x] The picks recorded under "## Picks", worded as ticket 67's spec.
+- [x] Nothing in `mod/src/` or `mod/edits/`; no game run.
 
 ## Comments
 
@@ -80,3 +97,6 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 - 2026-12-07, user (via the dispatcher), aspect 4: "yes A" (recomputed at every angle, with a short fade of about 0.2 s). Recorded under Picks.
 - 2026-12-07, agent: aspect 5 (at 0°) page built on all the picks, offline: `analysis/ticket69/page-5/index.html`. Each scene at 0° (today, B/C, A) with soldiers on the cells hidden at 0° today, and strips 0° to 30° every 5° on Almorica and the hillside town. At 0° few cells hide a soldier (Almorica 1, town 12, yard 5, `bg111_10` 1, Golyat 0), and the earlier pages' soldiers are nearly all seen there (4/4, 3/4, 3/4, 4/4, 4/4); under A one whole piece fades per scene for them (5 on the town; on the yard the whole wall, back walls included). Recommended: B (nothing fades at exactly 0°; the figures still show). Waiting on the user's pick; after it, ticket 67's spec goes under Picks and the ticket finishes.
+
+- 2026-12-07, user (via the dispatcher), aspect 5: "B for Q34 since nothing should fade at 0 for that classic look of the game." Offered "B, no figures at 0°", the user kept plain B: no fading at exactly 0°, figures still drawn. Recorded under Picks.
+- 2026-12-07, agent: ticket 67's spec written under Picks from the five picks. The user made every pick. Done.
