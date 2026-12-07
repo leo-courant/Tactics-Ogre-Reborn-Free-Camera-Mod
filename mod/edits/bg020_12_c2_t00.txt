@@ -1,0 +1,120 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg020_12_c2_t00
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 9420 0770d220
+done
+-x 0 0 0 side +x 16 2 1
+-x 0 0 1 side +x 16 2 2
+-x 0 1 0 side +x 16 2 1
+-x 0 5 20 side +x 16 7 1
+-x 0 6 2 side +z 16 4 2 m
+-x 0 8 20 side +x 16 7 1
+-x 0 8 21 side +x 16 7 2
+-x 0 9 17 side +z 16 4 3 m
+-x 0 10 15 side +z 16 4 3 m
+-x 0 10 16 side +z 16 4 2 m
+-x 0 10 17 side +z 16 4 3 m
+-x 0 11 9 side +x 16 7 2
+-x 0 11 10 side +x 16 7 1
+-x 0 11 13 side +z 16 4 3 m
+-x 0 11 14 side +z 16 4 2 m
+-x 0 11 20 side +x 16 7 7
+-x 0 12 0 side +x 16 0 5
+-x 0 12 1 side +x 16 0 6
+-x 0 12 2 side +x 16 0 7
+-x 0 12 3 side +x 16 0 8
+-x 0 12 4 side +x 16 0 9
+-x 0 12 5 side +x 16 0 10
+-x 0 12 6 side +x 16 0 11
+-x 0 12 7 side +x 16 0 12
+-x 0 12 8 side +x 16 0 13
+-x 0 12 9 side +x 16 0 14
+-x 0 12 10 side +x 16 7 1
+-x 0 12 11 side +x 16 7 2
+-x 0 12 12 side +z 16 4 2 m
+-x 0 12 13 side +x 16 7 2
+-x 0 13 0 side +x 16 1 5
+-x 0 13 1 side +x 16 1 6
+-x 0 13 2 side +x 16 1 7
+-x 0 13 3 side +x 16 1 8
+-x 0 13 4 side +x 16 1 9
+-x 0 13 5 side +x 16 1 10
+-x 0 13 6 side +z 16 4 2 m
+-x 0 13 7 side +z 16 4 3 m
+-x 0 13 8 side +z 16 4 2 m
+-x 0 13 9 side +x 16 0 5
+-x 0 13 10 side +z 16 4 2 m
+-x 0 13 11 side +x 16 0 7
+-x 0 13 12 side +x 16 0 8
+-x 0 13 13 side +x 16 0 9
+-x 0 13 14 side +x 16 0 10
+-x 0 13 15 side +x 16 0 11
+-x 0 13 16 side +x 16 0 12
+-x 0 13 17 side +x 16 0 13
+-x 0 13 18 side +x 16 0 14
+-x 0 13 19 side +x 16 0 15
+-x 0 13 20 side +x 16 0 16
+-x 0 14 0 side +x 16 7 1
+-x 0 14 1 side +x 16 2 6
+-x 0 14 2 side +x 16 2 7
+-x 0 14 3 side +x 16 2 8
+-x 0 14 4 side +x 16 2 9
+-x 0 14 5 side +x 16 2 10
+-x 0 14 6 side +x 16 2 11
+-x 0 14 7 side +z 16 4 3 m
+-x 0 14 8 side +x 16 1 4
+-x 0 14 9 side +x 16 1 5
+-x 0 14 10 side +x 16 1 6
+-x 0 14 11 side +x 16 1 7
+-x 0 14 12 side +x 16 1 8
+-x 0 14 13 side +x 16 1 9
+-x 0 14 14 side +x 16 1 10
+-x 0 14 15 side +x 16 1 11
+-x 0 14 16 side +x 16 1 12
+-x 0 14 17 side +x 16 1 13
+-x 0 14 18 side +x 16 1 14
+-x 0 14 19 side +x 16 1 15
+-x 0 14 20 side +x 16 1 16
+-x 0 15 0 side +x 16 3 5
+-x 0 15 1 side +x 16 3 6
+-x 0 15 2 side +x 16 3 7
+-x 0 15 3 side +x 16 3 8
+-x 0 15 4 side +x 16 3 9
+-x 0 15 5 side +x 16 3 10
+-x 0 15 6 side +x 16 3 11
+-x 0 15 7 side +x 16 2 3
+-x 0 15 8 side +x 16 2 4
+-x 0 15 9 side +x 16 2 5
+-x 0 15 10 side +x 16 2 6
+-x 0 15 11 side +x 16 2 7
+-x 0 15 12 side +x 16 2 8
+-x 0 15 13 side +x 16 2 9
+-x 0 15 14 side +x 16 2 10
+-x 0 15 15 side +x 16 2 11
+-x 0 15 16 side +x 16 2 12
+-x 0 15 17 side +x 16 2 13
+-x 0 15 18 side +x 16 2 14
+-x 0 15 19 side +x 16 2 0
+-x 0 15 20 side +x 16 2 1
+-z 0 1 22 side +z 16 7 1
+-z 0 5 20 side +z 16 7 1
+-z 0 8 20 side +z 16 7 1
+-z 0 9 7 side +z 16 4 3
+-z 0 9 8 side +z 16 4 2
+-z 0 11 20 side +z 16 7 1
+-z 0 13 1 side +z 16 9 2
+-z 0 13 11 side +z 16 9 2
+-z 0 13 12 side +z 16 9 1
+-z 0 13 18 side +z 16 7 1
+-z 0 14 1 side +z 16 9 2
+-z 0 14 5 side +z 16 9 2
+-z 0 14 6 side +z 16 9 1
+-z 0 14 7 side +z 16 9 2
+-z 0 14 10 side +z 16 9 1
+-z 0 14 11 side +z 16 9 2
+-z 0 14 12 side +z 16 9 1
+-z 0 15 2 side +z 16 9 1
+-z 0 15 3 side +z 16 9 2
+-z 0 15 4 side +z 16 9 1
+-z 0 15 12 side +z 16 9 1
+-z 0 15 13 side +z 16 9 2

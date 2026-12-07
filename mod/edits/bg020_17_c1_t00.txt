@@ -1,0 +1,12 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg020_17_c1_t00
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 9936 305f761b
+done
+-z 0 3 8 side +z 16 5 1
+-z 0 6 8 side +z 16 5 1
+-z 0 6 9 side +z 16 5 0
+-z 0 7 9 side +z 16 5 0
+-z 0 9 8 side +z 16 5 1
+-z 0 12 8 side +z 16 5 1
+-z 0 16 8 side +z 16 5 1

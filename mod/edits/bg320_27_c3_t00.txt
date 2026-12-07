@@ -1,0 +1,33 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg320_27_c3_t00 bg320_27_c3_t20
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 11370 9488d521
+done
+-x 0 2 9 side +x 23 2 0
+-x 0 2 11 side +x 23 2 0
+-x 0 3 11 side +x 23 2 0
+-x 0 7 11 side +x 23 2 0
+-x 0 15 11 side +x 23 2 0
+-x 8 6 10 side +z 13 8 9 m
+-x 8 6 11 side +z 13 8 10 m
+-x 8 6 12 side +z 13 8 11 m
+-x 8 6 13 side +z 13 8 12 m
+-x 8 6 14 side +z 13 8 13 m
+-x 8 11 9 side +z 13 8 9 m
+-x 8 11 10 side +z 13 8 10 m
+-x 8 11 11 side +z 13 8 11 m
+-x 8 11 12 side +z 13 8 12 m
+-x 8 11 13 side +z 13 8 13 m
+-z 0 2 11 side +z 16 5 6
+-z 0 3 11 side +z 16 5 6
+-z 0 7 9 side +z 16 5 6
+-z 0 14 6 side +z 16 5 7
+-z 0 17 3 side +z 16 5 6
+-z 0 18 5 side +z 16 5 6
+-z 0 20 9 side +z 16 5 6
+-z 0 22 5 side +z 16 5 6
+-z 6 8 10 side +z 13 8 9
+-z 6 8 11 side +z 13 8 10
+-z 6 8 12 side +z 13 8 11
+-z 6 8 13 side +z 13 8 12
+-z 6 8 14 side +z 13 8 13

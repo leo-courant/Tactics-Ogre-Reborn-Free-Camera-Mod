@@ -1,0 +1,5 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg112_01_c0_t00
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 11934 28b71b7e
+holes map seems minature surrounded by black

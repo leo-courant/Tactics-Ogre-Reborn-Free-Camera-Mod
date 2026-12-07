@@ -1,0 +1,74 @@
+# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with this mesh:
+#   bg320_25_c1_t00 bg320_25_c1_t20
+# Coordinates only: which of the game's own textures each new tile shows.
+mesh 13614 cd8613a6
+done
+-x 0 1 12 side +x 19 17 6
+-x 0 3 12 side +x 19 17 6
+-x 0 6 0 side +x 19 10 11
+-x 0 6 1 side +x 19 10 11
+-x 0 6 2 side +x 19 10 11
+-x 0 6 3 side +x 19 10 11
+-x 0 6 4 side +x 19 10 11
+-x 0 6 5 side +x 19 10 11
+-x 0 6 6 side +x 19 10 11
+-x 0 6 7 side +x 19 10 11
+-x 0 6 8 side +x 19 10 11
+-x 0 6 9 side +x 19 10 11
+-x 0 6 10 side +x 19 10 11
+-x 0 10 0 side +x 19 10 11
+-x 0 10 1 side +x 19 10 11
+-x 0 10 2 side +x 19 10 11
+-x 0 10 3 side +x 19 10 11
+-x 0 10 4 side +x 19 10 11
+-x 0 10 5 side +x 19 10 11
+-x 0 10 6 side +x 19 10 11
+-x 0 10 7 side +x 19 10 11
+-x 0 10 8 side +x 19 10 11
+-x 0 10 9 side +x 19 10 11
+-x 0 10 10 side +x 19 10 11
+-x 0 11 0 side +x 19 10 11
+-x 0 11 1 side +x 19 10 11
+-x 0 11 2 side +x 19 10 11
+-x 0 11 3 side +x 19 10 11
+-x 0 11 4 side +x 19 10 11
+-x 0 11 5 side +x 19 10 11
+-x 0 11 6 side +x 19 10 11
+-x 0 11 7 side +x 19 10 11
+-x 0 11 8 side +x 19 10 11
+-x 0 11 9 side +x 19 10 11
+-x 0 11 10 side +x 19 10 11
+-x 0 13 12 side +x 19 17 6
+-x 0 13 13 side +x 19 17 7
+-x 0 15 10 side +x 19 17 6
+-x 0 22 2 side +x 19 22 0
+-x 0 23 2 side +x 19 22 0
+-z 0 1 12 side +z 24 3 0
+-z 0 3 12 side +z 24 3 0
+-z 0 4 0 side +x 19 10 11 m
+-z 0 4 1 side +x 19 10 11 m
+-z 0 4 2 side +x 19 10 11 m
+-z 0 4 3 side +x 19 10 11 m
+-z 0 4 4 side +x 19 10 11 m
+-z 0 4 5 side +x 19 10 11 m
+-z 0 4 6 side +x 19 10 11 m
+-z 0 4 7 side +x 19 10 11 m
+-z 0 4 8 side +x 19 10 11 m
+-z 0 4 9 side +x 19 10 11 m
+-z 0 4 10 side +x 19 10 11 m
+-z 0 4 11 side +x 19 10 11 m
+-z 0 5 12 side +z 24 3 0
+-z 0 15 12 side +z 24 3 0
+-z 0 16 0 side +x 19 10 11 m
+-z 0 16 1 side +x 19 10 11 m
+-z 0 16 2 side +x 19 10 11 m
+-z 0 16 3 side +x 19 10 11 m
+-z 0 16 4 side +x 19 10 11 m
+-z 0 16 5 side +x 19 10 11 m
+-z 0 16 6 side +x 19 10 11 m
+-z 0 16 7 side +x 19 10 11 m
+-z 0 16 8 side +x 19 10 11 m
+-z 0 16 9 side +x 19 10 11 m
+-z 0 16 10 side +x 19 10 11 m
+-z 0 16 11 side +x 19 10 11 m
+-z 0 17 12 side +z 24 3 0

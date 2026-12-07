@@ -2,4 +2,5 @@
 #   bg022_01_c0_t00
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 13419 5aedddc0
+done
 holes sides of pillars
