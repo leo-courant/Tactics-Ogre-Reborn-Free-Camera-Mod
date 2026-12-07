@@ -6,7 +6,7 @@ Found by the agent on ticket 46 (2026-12-07): only `bg021_05`'s mesh is treated 
 
 **Blocked by:** none
 
-**Status:** needs-triage (2026-12-07): the dispatcher recommends ready-for-agent, for the same look as the floating maps the user accepted in ticket 34
+**Status:** ready-for-agent (triaged by the user, 2026-12-07: "50 ready for agent")
 
 ## Notes
 

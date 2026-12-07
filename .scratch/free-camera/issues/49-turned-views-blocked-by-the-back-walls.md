@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07: "Some of the maps, or a large majority, are desig
 
 **Blocked by:** none. Previews first, the user decides.
 
-**Status:** done (2026-12-07), awaiting the user's review of the proposal
+**Status:** done (2026-12-07), accepted by the user: the tilt is built in ticket 51
 
 ## The problem as the dispatcher reads it
 
@@ -117,3 +117,4 @@ Do you want the tilt (any angle between the Default View and the Bird's-eye View
 
 - 2026-12-07, the user, on the dispatcher's summary ("anything cheaper it finds, such as a steeper camera when turned"): "By anything cheaper it finds, I mean an easier way to get the sprites to work at any angle. I do not want to consider any other alternative than these two options." Only direction 1 (see-through walls) and direction 2 (sprites at any angle, including easier tricks for it) are in scope.
 - 2026-12-07, agent: brainstorm done offline (Findings above). Proposal: direction 2, a tilt held by the player between the Default View and the Bird's-eye View at every Quarter Angle; sprites need no work. At 70° the turned views hide 10.9% of the play area against 11.1% for today's Default View (40.8% turned today), over 266 battle maps. Page: https://claude.ai/artifact/M3FvDJ8KHwjb4HvdxnSg86
+- 2026-12-07, the user: "build the tilt as you recommend". Direction 2 (tilt) chosen, with the dispatcher's controls: Camera Mode right stick up/down tilts, zoom moves to the D-pad up/down; hold Tab + mouse up/down tilts, the wheel still zooms; Reset Camera also resets the tilt. Built in ticket 51.
