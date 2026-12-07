@@ -6,7 +6,7 @@ Decided by the user, 2026-12-07, in ticket 57's interview (Q2, Q8, Q9). The user
 
 **Blocked by:** 64 (the same input code).
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted by the user
 
 ## Controls
 
@@ -91,3 +91,5 @@ Build `0.1.0` from this commit's source (the same bytes rebuilt from the committ
 - Two readings of mine to confirm: up raises the camera; a Preset View step keeps the held tilt.
 
 ## Comments
+
+- 2026-12-07, the user: "65 accepted". The agent's two readings stand (dispatcher's Q28, Q29): stick or mouse up raises the camera toward looking down, with invert settings; a Preset View step keeps the held tilt.

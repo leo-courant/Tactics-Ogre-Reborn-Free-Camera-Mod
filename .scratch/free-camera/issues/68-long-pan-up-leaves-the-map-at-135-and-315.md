@@ -6,7 +6,7 @@ Found by ticket 64 (2026-12-07), checking ticket 47 at the diagonals now that th
 
 **Blocked by:** none. Game lane: changes `mod/src/keep_view.c` and runs the game.
 
-**Status:** ready-for-agent (2026-12-07), triaged by the user
+**Status:** in progress (2026-12-07)
 
 ## What was found
 
