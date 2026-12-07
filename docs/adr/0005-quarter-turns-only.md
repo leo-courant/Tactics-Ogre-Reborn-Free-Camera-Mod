@@ -1,5 +1,7 @@
 # The camera turns in Quarter Turns only
 
+**Superseded** on 2026-12-07 by [ADR 0007](0007-free-turning-as-in-triangle-strategy.md): the camera turns freely again.
+
 The player turns the camera only by Quarter Turns. The view rests on a Quarter Angle (0°, 90°, 180°, 270°) and is between two only during a Quarter Turn's 0.3 s animation, like the game's own view step. The Free Turn, which turned the camera continuously to any Yaw Offset, is gone.
 
 Decided by the user on 2026-12-06; built in ticket 38.

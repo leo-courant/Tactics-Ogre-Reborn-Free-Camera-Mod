@@ -67,3 +67,5 @@ Starting over means the question, not the files: the generator in the mod stays 
 **Work files:** `analysis/ticket58/` (ground-map measure), `analysis/ticket58/vis/` (the A/B/C pictures, page https://claude.ai/artifact/4gwDuBeRRAfY4A4bhcrj5e), `analysis/ticket58/user/` (the user's cards and picks).
 
 ## Comments
+
+- 2026-12-07, from ticket 57's interview (settled): the camera turns freely again (ADR 0007), so turned views can rest at the diagonals too. A see-through window will open whatever hides the cursor's cell (ticket 67). It works on whatever the map draws, so it does not depend on how Hidden Sides are generated. Everywhere else stays solid, so Hidden Sides still have to close every map's back. Checks now cover 45°, 135°, 225°, 315° as well as 90°, 180°, 270°.
