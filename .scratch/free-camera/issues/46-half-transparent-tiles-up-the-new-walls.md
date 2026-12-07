@@ -6,7 +6,7 @@ Found by the agent on ticket 34's round 3 (2026-12-06). Written as its own ticke
 
 **Blocked by:** 34 (dispatcher, 2026-12-06: both change which faces and tiles the generator builds)
 
-**Status:** in progress (2026-12-07), review round 2: offline previews first, beside ticket 48
+**Status:** in progress (2026-12-07): round 2 previews done, waiting to be ported into the mod after ticket 48
 
 ## What is known
 
@@ -96,9 +96,133 @@ Why not on floating maps: with the rule there too, ticket 34's checker counted 4
 - In the game: after `make install`, a changed map shows it at a turned view. None is reachable from save 001 (Almorica doesn't change); the test here swapped `bg021_01` in for Almorica, as ticket 34 did.
 - Work files: `analysis/ticket46/` (tools in `tools/`, census tool `src/cut46.c`, census `census/`, `census-table.tsv`, game files `game/`, editor shots `editor/`).
 
+## Round 2 (2026-12-07)
+
+The measure is the user's: **no yellow (sky) inside the map's outline** at 90°, 180° and 270°. Offline only, because ticket 48 holds the game lane and `mod/src/hidden_sides.c`. The generator change is in a copy, `analysis/ticket46/r2/src/hidden_sides.c`, with its diff against HEAD in `analysis/ticket46/r2/hidden_sides.diff`. It is to be ported after ticket 48.
+
+### The census
+
+- **Tool:** `analysis/ticket46/r2/src/sky46.c`. It renders the game's mesh with the mod's new faces, as `cut46` draws them: cut-out texels see-through, the sky yellow. Every patch of sky the map surrounds is a *hole*. Holes under 4 px are counted apart ("small").
+- **Cause:** each hole goes to what the ray from the camera first meets inside the map's solid. The solid is the column under each top: from the highest top that isn't cut out, down to the mesh's lowest point. It goes by most of the hole's pixels:
+  - **ours**: the ray goes in through a turned view's side (−x or −z) that the mod should have built. Ours to fix.
+  - **front**: through a +x or +z side the game never built, because 0° can't see it.
+  - **seethru**: through a cut-out texel of a new face's tile.
+  - **game**: through a face of the game's that 0° also sees, or through a top. The game's own cut-out texels.
+  - **cutout**: through a top the atlas cuts out.
+  - **open**: the ray meets no solid at all: no floor.
+  - **edge**: a hairline through a cut-out texel within 1/16 cell of a game face's edge.
+- **Sample:** every battle map, one file per mesh (`r2/battle.txt`: 243 ground meshes, 15 floating), at each turned view.
+- **Check at 0°:** each map is also rendered at 0° in the same frame, with and without the new faces, and the pixels that differ are counted ("changed").
+
+### Before and after
+
+Ground battle maps, turned views summed, holes of 4 px or more (holes / pixels):
+
+| Cause | Before (HEAD) | After |
+|---|---|---|
+| ours | 160 / 24,044 | **43 / 897** |
+| game | 138 / 10,048 | 129 / 3,675 |
+| front | 15 / 4,638 | 17 / 4,646 |
+| seethru | 218 / 36,390 | 216 / 36,042 |
+| cutout | 4 / 45 | 4 / 45 |
+| open | 86 / 275,139 | 86 / 275,139 |
+| edge (hairlines) | 24,599 / 333,465 | 24,482 / 328,494 |
+| pixels changed at 0° | 0 | 0 |
+
+- **Floating maps:** every number the same (ours 7 / 2,986, front 2 / 427). Their files are byte for byte today's.
+- **`bg000_50`:** ours goes from 6 holes / 4,213 px to 0 at 90°, and from 7 / 3,349 to 0 at 270°. The three holes in the house backs are closed.
+
+### Why the holes were there
+
+There were two cases, both on maps that stand on the ground. In both, the generator stopped a wall's foot at the neighbour's top across the plane (`L`), and a turned view looks past that top.
+
+- **An invisible top over nothing.** The town maps paint a house's roof on flat tops. They leave the cell beside a house as a top the atlas cuts out whole (a "lid"), sometimes over nothing (`bg000_50`, `bg000_0A` to `_10`, `bg000_52`, `bg300_5x`). The wall stopped at the lid, and the lid shows the sky.
+- **A top over a lower one, across a cell line.** Examples: a castle's parapet, painted as a see-through wedge on a top over the walk one step below (`bg003_01`, `bg004` to `bg008`); a tower's square top over the game's rounded corner (`bg014_*`, `bg105_*`). The wall stopped at the upper top, and a turned view sees under it, between the two.
+
+### The fix (`open_foot`)
+
+It is in `do_plane`, where `eave_foot` doesn't apply, on ground maps with the cut-out mask only (`c->lid`, set in `hs_build_full` when `c.alpha && !c.floats`). It picks the foot of a sample of new wall:
+
+- **Lid case.** The top across the plane is a lid (`is_lid`: 9/10 of a 17×17 grid of points in it are cut-out texels), and there is no top under it that isn't one (`top_seen`). Then the foot goes to the ground, with two exceptions:
+  - a chimney's mouth (a lid under 0.45 cell wide), which the roof hides;
+  - a lid past the map's edge (an eave over the outside, `bg000_0C`). The map must go on beyond it: a top that isn't a lid within three cells further across.
+- **Two-tops case.** It applies only on a whole cell line, outside ticket 25's partial cells. Under the top across, another top lies half a step or more below `min(U, L)`. Then the foot goes down to that lower top, if either:
+  - a top over that cell, as high as `min(U, L)`, has a cut-out texel (`cell_seethru`), or
+  - the game has a rounded corner (an off-axis side, `round_under`) within a cell, standing between the two.
+- **Elsewhere:** the foot stays `L`, as before. That covers a house's flat top under its roof slopes: no cut texel, no corner.
+- **Count:** `hs_stats.opened` counts the samples moved.
+
+### Checks
+
+- **0° is stock:** no pixel changes at 0° on any battle map (sky46's same-frame count).
+- **Floating maps (ticket 34's 16):** byte for byte today's, so ticket 34's checker numbers are unchanged.
+- **Which files change:** of all 394 map files, 79 change with their own mask; with no mask, none (the change needs the mask). The 79 are:
+  - 55 battle meshes' first files and 13 variants;
+  - 11 files the mod doesn't build as battles (the `_99` debug maps, `bg000_07`, the `bg202`, `bg205` and `bg214` story rooms).
+- **Bytes change, pixels don't:** only `bg014_10` (4 hidden triangles).
+- **Nothing got worse:** every changed battle map was looked at before and after, at the view that changes. The new faces stick out past the map's outline only on `bg021_02` at 270° (175 px, the sky ruins of ticket 50). A first version put house walls down to the ground in front of the outer cliff on 10 town maps (lids over the map's edge). The rule that the map goes on past the lid removed that.
+- **Hole counts that grow:** a few by a handful of pixels where a big hole closed and a sliver of it now reads as another cause:
+  - `bg014_01` game +7 px;
+  - `bg105_01` and `bg105_04` front +4 px each;
+  - `bg014_07` edge +6 px, `bg021_06` edge +29 px.
+- **Painted tiles:** `applied` and `missed` are the same before and after on all 51 changed files that have painted tiles (`mod/edits`, read only).
+- **Variants:** 66 variant files build the same with their mesh's first file's mask as with their own.
+- **Sanitisers:** ASan and UBSan on the 79 changed files report no error, with output the same as the normal build.
+- **Speed:** offline, `bg000_50` takes 102 ms (56 ms before), `bg021_06` 136 ms (131), `bg105_05` 41 ms (37). This runs on the worker thread.
+
+### Porting it into the mod (after ticket 48)
+
+- **The patch:** `analysis/ticket46/r2/hidden_sides.diff` applies to HEAD (`git apply --check --cached`). It adds:
+  - `is_lid`, `top_seen`, `round_under`, `cell_seethru`, `open_foot`;
+  - three ctx fields (`round`/`nround`, `holed`, `lid`), set up in `hs_build_full` and freed in cleanup;
+  - the call in `do_plane`;
+  - `hs_stats.opened` in `hidden_sides.h`;
+  - `opened %d` in `tools/hstest/hstest.c`'s line.
+  
+  No getenv, no debug output.
+- **`tools/editor/meshes.py`:** `_mask_one` must also read ` opened (\d+)` and count it with `seethrough`, so the mask ships for every mesh it changes. That is 43 more battle meshes than round 1, 55 changed battle meshes in all. Masks are 256 KB each.
+- **Mod log:** the per-map log line could add "N wall samples opened".
+
+### What's left, and why
+
+- **ours, 897 px over 43 holes:**
+  - Notches of 20 to 76 px a map, where a top's own cut-out corner sits on its edge: `bg150_01`, `bg005_02`, `bg013_02`, `bg165_03`, the `bg014` towers.
+  - 285 px on the `bg021` sky ruins (ticket 50).
+  
+  Closing them means walls under tiles the game cuts out on purpose. The rule tried for that (any cut-out texel at an inset point) changed 140 files: grass tiles have ragged borders, and the `bg021` curtains got worse. So it was dropped.
+- **front, 4,646 px:** faces the game never built, because 0° can't see them. These are the arcade on `bg112_01` (1,108 px) and the `bg021` ruins (3,530 px, ticket 50). Closing them needs turned-only front faces on ground maps, which only the floating maps have (ticket 34).
+- **open, 275,139 px:** the ray meets nothing, not even a wall: courtyards and pits with no floor in the game's mesh.
+  - Walls can't close them; only a floor can, which the generator doesn't build.
+  - On 19 of the 24 maps the unmodded game shows such holes at 0° too, so ticket 36 applies. On some of them the turned views show more of the holes (`bg018_17`, `bg105_03`, `bg020_17`).
+  - On five maps a wall hides them at 0°: `bg105_05` (16,506 px), `bg020_02` and `bg320_50` (1,189 each), `bg112_01` (103) and `bg018_18` (31). See the question below.
+- **seethru, 36,042 px:** mostly the `bg021` crumbling tiles (32,427 px on `bg021_04` and `_06`), which the user repaints.
+- **game, 3,675 px, and edge, 328,494 px:** the game's own cut-out texels, which show at 0° in stock too. The hairlines are one or two texels along a tile's UV diagonal (`analysis/harness/t46-B-180.png`, in the game, shows none at that size).
+
+### Question for the user
+
+Ticket 36's rule leaves the holes where the game has no geometry and that show at 0°. The five maps above show theirs only when turned. The biggest is a pit with no floor on `bg105_05` (bottom right at 270° on the page). Should the generator lay a floor there? That is a new kind of face (a top), so a new ticket. Or does ticket 36's rule cover them too?
+
+### For the review
+
+- **Preview page:** https://claude.ai/artifact/SjykKcDGwa9YxVPCbNXY8j. It has:
+  - what is tested, with the sky yellow;
+  - `bg000_50` at 270° first;
+  - the numbers;
+  - what's left;
+  - every map whose holes change, before and after (65 views, with zooms where the change is small);
+  - the five maps whose walls change with no hole change.
+  
+  The renders include the user's painted tiles. Its files are in `analysis/ticket46/r2/page/`.
+- **Work files:** `analysis/ticket46/r2/`:
+  - `src/` holds the generator copy, HEAD's copy in `src/head/`, and `sky46.c`;
+  - `tools/` holds `run.sh`, `gen.sh`, `census.sh`, `sum.py`, `all394.sh`, `outline.sh`, `page.sh` and `pagehtml.py`;
+  - `census/head` and `census/r2` hold the census per map;
+  - `tmp/sum-head-r2.txt` has the totals and the per-map changes.
+
 ## Comments
 
 - 2026-12-07, agent: census done, fix built for ground maps (floating maps left as accepted in 34), the mask now exported for every mesh it changes, the editor cuts out see-through texels. Tested in the game on `bg021_01` swapped in for Almorica. Waiting for the user's review; the `bg021` curtains are a question for a new ticket.
 - 2026-12-07, the user, on the review: "For 46, If the issue is really the crumbling sky tiles, then don't care about it, because I can simply paint them to be something else. That being said, in the ticket for BG000_50_C0_T00, the before and after still have clear holes in the middle of the map. I mean, you can check it easily. You can see that the bright yellow that appears outside the map is still found within the map. That should be a good enough indicator whether or not you accomplished your task."
   - Dispatcher, checking `analysis/ticket46/page/img/bg000_50_c0_t00-270-{before,after}.jpg`: the after still has three yellow holes in the backs of the houses in the middle of the map (around the two roofs left of centre and the one below them). Round 1 measured only sky through see-through texels of new walls, so it called this map fixed.
   - Round 2's task, in the user's terms: **no yellow (sky) inside the map's outline** at 90°, 180°, 270°, on every battle map. That is the measure, whatever the cause. The see-through fringe tiles are not a concern any more (the user repaints them); round 1's change stays as it is.
+- 2026-12-07, agent, round 2: census of sky inside the map, by cause, over all battle maps. Fix offline in a generator copy (`open_foot`: walls go down past invisible tops and past tops over a lower one where a turned view sees between them), ground maps with the mask only. The mod's own missing walls go from 24,044 to 897 px; `bg000_50`'s holes are closed. 0° and the floating maps are unchanged. Preview: https://claude.ai/artifact/SjykKcDGwa9YxVPCbNXY8j. Waiting to be ported after ticket 48. A question for the user: floors for the five maps whose no-floor holes show only when turned (`bg105_05` and others).
