@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** in progress (2026-12-06), review round 7
+**Status:** in progress (2026-12-07), round 8: the user's rule for edge blocks and jagged ends
 
 ## What was found
 
@@ -509,3 +509,7 @@ Checker increases (`r6/tools/worse.py r5 g`):
   - `bg111_11-270.png`, `bg111_01-270.png`, `bg111_02-270.png`, `bg111_03-270.png`, `bg111_05-90.png`, `bg111_07-90.png`, `bg111_10-270.png`.
   - The gaps are small patches of sky (yellow) showing through or between wall faces: narrow slots between two blocks, small squares inside a wall, notches at a wall's foot. The user marked none of them; the agent finds them in each picture.
   - Everything not flagged is accepted as it is in round 6: it must not get worse.
+- 2026-12-06/07, dispatcher: round 7 (the small wall gaps on seven pictures) was cut off when the session ended. It wrote nothing in this ticket; its work files are in `analysis/ticket34/r7/` (gap check under `gaps/`, `gapr6/`). Round 8 takes over and covers those gaps too.
+- 2026-12-07, the user, with five screenshots of `bg111_02` in the editor (today's generator), in `analysis/ticket34/r8/user/`: "look at the yellow selection at the end of the jagged peak! this is why it's jagged! a texture face block sometimes consists of 2 triangular shaped textures, as opposed to a traditional rectnagular texture covering the entire face. so what we need to do, is the following: 1. does each edge block (a block which appears at the edge of the top down view of the map (if its a square from the top down, all squares that make up the silhouette for it, or of them if the map is many disconnected islands), and for each of those - we need to check if the surrounding face exists or not. since we always want to be adding rather than subtracting, if an **edge block** has a side face that is much longer than the front face, then we need to extend the front face's texture to match the side face's one. after all for any front facing camera view, the only problem you could find is either a missing texture, or a jagged end. we know for the jagged ends to just add the other triangular face. you can tell the jagged ends are gone if you can draw a straight line connecting the entire bottom of the map and it hits all the bottom edges (As opposed to just the spike). from those screenshots - it already seems like we want the map blocks to all start at the same y (depth at the bottom, vertical bottom) at the same point. giving us a flat underneath base when all things connect. this is not a recipe for "therefore model your algorithm as such to follow these exact rules", just pointers."
+  - The pictures: `1-bg111_02-editor-yellow-triangle.png` (the yellow outline at the foot of a spike: one face is a single triangle, its other half missing); `2-bg111_02-top-down-edge-marked.png` (top-down view, red line along the map's edge blocks); `3-bg111_02-jagged-bottom-marked.png` (red lines where a front face stops short of its side face); `4-bg111_02-front.png`, `5-bg111_02-turned.png` (the whole map).
+  - The user also asked for this to be the only work: every other ticket and agent paused until it is settled, and a fresh agent to take it.
