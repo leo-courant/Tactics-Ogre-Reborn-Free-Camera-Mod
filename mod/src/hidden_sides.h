@@ -45,6 +45,8 @@ typedef struct {
                         banner), given the front's plain masonry (counted in resourced if found) */
     int seethrough;  /* ticket 46: pieces whose tile would have shown the sky through its cut-out texels
                         where the game shows none, given a tile with none (needs the cut-out mask) */
+    int opened;      /* ticket 46, round 2: wall samples whose foot went down to the top a turned view sees under
+                        an invisible top or an overhang (open_foot; needs the cut-out mask) */
 } hs_stats;
 
 /* Ticket 19: one tile of new face painted by hand in the editor (tools/editor),

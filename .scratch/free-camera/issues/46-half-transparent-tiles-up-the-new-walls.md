@@ -219,6 +219,83 @@ Ticket 36's rule leaves the holes where the game has no geometry and that show a
   - `census/head` and `census/r2` hold the census per map;
   - `tmp/sum-head-r2.txt` has the totals and the per-map changes.
 
+## Round 2 ported into the mod (2026-12-07)
+
+### What changed
+
+- **The diff, merged by hand.** `r2/hidden_sides.diff` no longer applied to HEAD (tickets 48 and 50 had changed `hidden_sides.c` and `hstest.c`). It was merged three ways with `git merge-file` (base `r2/src/head/`, which is `a40b1e5`; theirs `r2/src/`; ours HEAD). Two conflicts, both "keep both sides":
+  - the end of `ctx`: ticket 48's fields (`edits` … `base_cells`) and round 2's (`round`/`nround`, `holed`, `lid`), one after the other;
+  - the cleanup in `hs_build_full`: round 2's `free(c.lid), free(c.round), free(c.holed)` on the `slant` line, and ticket 48's `free(c.cut_used) …` line kept below it.
+  
+  The ported change is round 2's own, line for line: the diff of HEAD to the port and of `r2/src/head` to `r2/src`, without line numbers, are identical. `hidden_sides.h` (`hs_stats.opened`) and `hstest.c` (`opened %d`) merged with no conflict.
+- **Beyond the diff:**
+  - `tools/editor/meshes.py` `_mask_one` reads ` opened (\d+)` (and fails if it's missing, as for `seethrough`) and returns `seethrough + opened`, so a mesh gets its mask where either is non-zero. Docstrings say so.
+  - `mod/src/hidden_sides_hook.c`: the log line the ticket suggested, "N wall samples opened: their foot goes down past an invisible top or an overhang (ticket 46, round 2, cutout-….bin)", when `opened` is non-zero.
+  - `docs/hidden-sides-build.md`: step 14, `open_foot`.
+  - Nothing else. No getenv, no debug output.
+- **Ticket 50 and the fix.** `open_foot` runs only where `c.alpha && !c.floats`, and `c.floats` is set by `build_bottoms` before it, so ticket 50's `bg021` sky ruins, now floating, never take it.
+
+### Checks (offline)
+
+Work folder `analysis/ticket46/port/`. `build.sh` builds `build/hstest` from the working tree (`mod/src`, `tools/hstest`), `build/hstest.head` from `git show HEAD:` copies (`src/head/`), and round 2's `sky46`. Round 2's tools are copied into `tools/` unchanged (`gen.sh`, `census.sh`, `sum.py`, `pixdiff.sh`, `ppmdiff.py`, `all394.sh`); `explain.py`, `edits.sh`, `render.sh` and `gameimg.py` are new.
+
+- **The census, against round 2's.** Ground battle maps, turned views summed, holes of 4 px or more (holes / px), `tmp/sum-head-port.txt` and `tmp/explain.txt`:
+
+  | Cause | r2: before | r2: after | Port: before (HEAD) | Port: after |
+  |---|---|---|---|---|
+  | ours | 160 / 24,044 | 43 / 897 | 150 / 23,503 | **34 / 591** |
+  | front | 15 / 4,638 | 17 / 4,646 | 9 / 1,108 | 11 / 1,116 |
+  | seethru | 218 / 36,390 | 216 / 36,042 | 15 / 328 | 14 / 260 |
+  | game | 138 / 10,048 | 129 / 3,675 | 104 / 8,362 | 95 / 1,989 |
+  | cutout | 4 / 45 | 4 / 45 | 3 / 17 | 3 / 17 |
+  | open | 86 / 275,139 | 86 / 275,139 | 86 / 275,139 | 86 / 275,139 |
+  | edge | 24,599 / 333,465 | 24,482 / 328,494 | 23,861 / 321,733 | 23,745 / 316,751 |
+  | changed at 0° | 0 | 0 | 0 | 0 |
+
+  - **The difference is ticket 50's, all of it.** Ticket 50 made five battle meshes floating (`bg021_01`, `_02`, `_03`, `_04_c3`, `_06`), so they leave the ground rows. Without those five, round 2's before and after are the port's before and after, every cause, number for number (ours 150 / 23,503 → 34 / 591). Round 2 had them at ours 10 / 541 → 9 / 306 (and front 3,530 px, seethru about 36,000 px). On the port they are floating maps and byte for byte HEAD's.
+  - **Bytes:** the other 253 battle meshes build byte for byte as round 2's copy. HEAD's and round 2's HEAD differ on the same five maps only. Ticket 48 changes nothing here (its cuts need an edits file; `gen.sh` passes none).
+  - **Floating rows:** before = after (ours 9 / 3,229, front 2 / 427), the five ruins included.
+  - **`bg000_50`:** ours 6 / 4,213 → 0 at 90°, 7 / 3,349 → 0 at 270°, as round 2.
+- **Which files change** (`tools/all394.sh`, `tmp/all394.txt`): with their own mask, 73 of the 394 map files; without a mask, none. Round 2 had 79; the 6 gone are `bg021_01`, `_02`, `_03`, `_04`, `_06` and `_99`, floating since ticket 50. No file that differs is floating.
+- **0° is stock:** `tools/pixdiff.sh head port` (`tmp/pixdiff-head-port.txt`): 0 px at 0° on every battle map; sky46's same-frame count is 0 too.
+- **Floating maps** (ticket 34's 16 and ticket 50's `bg021` ruins): byte for byte HEAD's, with and without the mask.
+- **Ticket 48's cuts and the painted tiles** (`tools/edits.sh`, `tmp/edits.txt`): every one of the 237 edits files `meshes.py export` writes, on its map file, HEAD against the port, with and without the mask. `edits`, `applied`, `missed` and `cuts` are the same on all 237 both ways. Bytes: without the mask all 237 the same; with it, 48 differ (maps the fix changes), 189 the same. `bg111_10` (`mod/edits/bg111_10_c0_t00.txt`, 40 `base` lines): "edits 41 applied 41 missed 0 cuts 40", byte for byte HEAD's. `meshes.py check` passes.
+- **`mod/edits/`** was only read. Its hashes are the same before and after (`game/edits-before.sha256`).
+- **Masks shipped:** `meshes.py export` now writes 105 masks (`tmp/mask-meshes-why.txt`), up from 56:
+  - 21 floating meshes;
+  - 35 with pieces rebuilt (round 1);
+  - 49 new, with samples opened: **43 battle meshes**, as the ticket said, and 6 the mod doesn't play as battles (`bg000_07`, `bg003_99` to `bg007_99`).
+  
+  About 26 MB in all, 256 KB each.
+- **Sanitizers** (`SAN=1 ./build.sh`): ASan and UBSan on the 73 changed files, no error, output the same as the normal build.
+
+### In the game (one session before, one after)
+
+- **Setup:**
+  - Backed up first: the save folder, Almorica's two map files, the game's log and settings file (`game/save-backup`, `bg-backup`, `saves-before.sha256`, `bg-before.sha256`, `log-before.log`, `ini-before.ini`).
+  - `bg000_50_c0_t00.dat` copied over `bg003_01_c0_t00.dat` and `_t20.dat`, and `export/` (made by `meshes.py export` from the user's `mod/edits/` with the port's generator, as `make install` does) installed as `tor-free-camera-edits/`. Muted.
+  - **Before:** ticket 53's DLL (`build/dinput8-head.dll`, sha256 `dc92de6b…`, code as HEAD). **After:** the port's (`build/dinput8.dll`, sha256 `af960411…`).
+- **Load lists with 001 highlighted:** `analysis/harness/t46p-list-before.png`, `t46p-list-after.png`.
+- **Logs** (`game/mod-before.log`, `game/mod-after.log`):
+  - Before: 12,492 new vertices, "31 wall pieces took a solid tile".
+  - After: 33,516 new vertices, 238 pieces, "334 wall samples opened".
+  - Both: "304 painted tiles and 0 cuts of the base applied, 0 found no new face".
+  - The same counts as `hstest` offline with the mask and the export's edits file.
+- **Shots:** same scene and camera (Denam's first turn, the game's farthest zoom), Quarter Turns with R. Full size: `analysis/harness/t46p-A-{000,090,180,270}-far.png` (before), `t46p-B-*` (after), and `t46p-A-090.png`/`t46p-B-090.png` at the default zoom. JPEG copies and crops: `analysis/ticket46/port/page/img/game-*.jpg`.
+  - **270°:** before, the green fog shows through the backs of the two houses left of centre and the one below them (`game-270-crop-before.jpg`). After, they are closed (`game-270-crop-after.jpg`).
+  - **90°:** before, fog through several house backs and gables (`game-090-crop-before.jpg`); after, none (`game-090-crop-after.jpg`).
+  - **0°:** before against after, the pixels that differ are sprites, the cursor, the AT marker and the help ticker only (`game/diff-000.png`).
+- **Afterwards:**
+  - The game is stopped; `dinput8.dll` and `tor-free-camera-edits/` are removed.
+  - Almorica's files are restored (hashes match `bg-before.sha256`), and the saves' hashes are unchanged.
+  - The game's log is put back; `tor-free-camera.ini` is unchanged.
+
+### For the review
+
+- **Preview page:** https://claude.ai/artifact/4RVE17mj7t8DbqnuRXAcxK. It has what is tested, `bg000_50` at 270° and 90° offline (yellow sky) and in the game before and after, and the census numbers. Its files: `analysis/ticket46/port/page/`.
+- **Offline pictures:** `analysis/ticket46/port/page/img/bg000_50_c0_t00-{90,270}-{before,after}.jpg` (identical to round 2's, since the bytes are).
+- **In the game:** after `make install`, `bg000_50` isn't reachable from save 001 (Almorica doesn't change). The 50 battle meshes the fix changes are listed in `analysis/ticket46/port/tmp/all394.txt` (with the other files it changes).
+
 ## Comments
 
 - 2026-12-07, agent: census done, fix built for ground maps (floating maps left as accepted in 34), the mask now exported for every mesh it changes, the editor cuts out see-through texels. Tested in the game on `bg021_01` swapped in for Almorica. Waiting for the user's review; the `bg021` curtains are a question for a new ticket.
@@ -227,3 +304,4 @@ Ticket 36's rule leaves the holes where the game has no geometry and that show a
   - Round 2's task, in the user's terms: **no yellow (sky) inside the map's outline** at 90°, 180°, 270°, on every battle map. That is the measure, whatever the cause. The see-through fringe tiles are not a concern any more (the user repaints them); round 1's change stays as it is.
 - 2026-12-07, agent, round 2: census of sky inside the map, by cause, over all battle maps. Fix offline in a generator copy (`open_foot`: walls go down past invisible tops and past tops over a lower one where a turned view sees between them), ground maps with the mask only. The mod's own missing walls go from 24,044 to 897 px; `bg000_50`'s holes are closed. 0° and the floating maps are unchanged. Preview: https://claude.ai/artifact/SjykKcDGwa9YxVPCbNXY8j. Waiting to be ported after ticket 48. A question for the user: floors for the five maps whose no-floor holes show only when turned (`bg105_05` and others).
 - 2026-12-07, the user, after the explainer page (https://claude.ai/artifact/KZoQPAAYUU4sYYAdxecbsT) on floors for the five no-floor spots: "no leave 46. if it has a gap, it's by design. leave all, consider it done." No floors; every remaining gap is by design. Round 2 (already being ported into the mod when the user answered) is finished by that port; nothing more is built on 46.
+- 2026-12-07, agent, port: round 2's `open_foot` is in the mod (merged by hand on top of tickets 48 and 50; beyond the diff only `meshes.py` counting `opened`, a log line and step 14 in `docs/hidden-sides-build.md`). Ours goes from 150 / 23,503 to 34 / 591 on the ground battle maps; round 2's 160 / 24,044 to 43 / 897 less the five `bg021` ruins, which ticket 50 made floating. 0°, the floating maps, ticket 48's cuts and the painted tiles are unchanged. In the game on `bg000_50` swapped in for Almorica, the house backs are closed at 90° and 270°. Preview: https://claude.ai/artifact/4RVE17mj7t8DbqnuRXAcxK. Status left as the dispatcher set it after the user's word ("consider it done").

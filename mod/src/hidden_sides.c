@@ -156,6 +156,10 @@ typedef struct {
     float *cut_top;      /* ... and per grid cell its top, as the base reads it (with cut_cell) */
     hs_base_cell *base;  /* with HS_RECORD_TILES: each cell of the base, for the editor */
     int base_cells;
+    int *round, nround; /* ticket 46, round 2: the game's off-axis sides (rounded corners), with lid */
+    signed char *holed; /* ticket 46, round 2: per triangle, 1 if some texel of it is cut out, 2 until asked; with lid */
+    signed char *lid; /* ticket 46, round 2: per triangle, 1 if it is a top the atlas cuts out whole (is_lid), 2 until
+                         asked; NULL on a floating map or without the cut-out mask (the walls read every top) */
 } ctx;
 
 static const float *P(const ctx *c, int t, int i) { return c->v[3 * t + i].pos; }
@@ -1546,6 +1550,52 @@ static int ground_beyond(const ctx *c, float plane, float x, float z, float *y)
         }
     }
     return top_at(c, x, z, y);
+}
+
+/* Ticket 46, round 2: is top triangle t one the game draws see-through whole
+ * (nine tenths of the points of a grid inside it at cut-out texels)? The town
+ * maps paint a house's roof on flat tops and lay such an invisible top over the
+ * cells the painting leaves open (bg000_50: a cell beside a house, over nothing).
+ * It closes nothing: a turned view looks through it. */
+static int is_lid(ctx *c, int t)
+{
+    if (c->lid[t] != 2)
+        return c->lid[t];
+    const hs_vertex *a = &c->v[3 * t];
+    int n = 0, cut = 0;
+    for (int p = 0; p <= 16; p++)
+        for (int q = 0; p + q <= 16; q++) {
+            float w0 = (0.5f + (float)p) / 17.5f, w1 = (0.5f + (float)q) / 17.5f, w2 = 1 - w0 - w1;
+            int x = (int)floorf((w0 * a[0].uv[0] + w1 * a[1].uv[0] + w2 * a[2].uv[0]) * HS_ATLAS_W);
+            int y = (int)floorf((w0 * a[0].uv[1] + w1 * a[1].uv[1] + w2 * a[2].uv[1]) * HS_ATLAS_H);
+            x = x < 0 ? 0 : x >= HS_ATLAS_W ? HS_ATLAS_W - 1 : x, y = y < 0 ? 0 : y >= HS_ATLAS_H ? HS_ATLAS_H - 1 : y;
+            n++, cut += c->alpha[(size_t)y * HS_ATLAS_W + (size_t)x] == 0;
+        }
+    return c->lid[t] = (signed char)(10 * cut >= 9 * n);
+}
+
+/* Ticket 46, round 2: the top a turned view sees at (x, z): the highest top
+ * triangle over it that is not a lid (is_lid), and lower than below; -1 if none. */
+static int top_seen(ctx *c, float x, float z, float below, float *y)
+{
+    const grid *g = &c->tops;
+    int cx = (int)floorf(x - g->x0), cz = (int)floorf(z - g->z0);
+    if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
+        return -1;
+    int cell = cz * g->w + cx, found = -1;
+    float q[2] = {x, z}, best = -1e30f;
+    for (int k = g->start[cell]; k < g->start[cell + 1]; k++) {
+        int t = g->idx[k];
+        float a[2] = {P(c, t, 0)[0], P(c, t, 0)[2]}, b[2] = {P(c, t, 1)[0], P(c, t, 1)[2]},
+              d[2] = {P(c, t, 2)[0], P(c, t, 2)[2]}, w[3];
+        if (!bary(a, b, d, q, w) || !inside(w))
+            continue;
+        float h = w[0] * P(c, t, 0)[1] + w[1] * P(c, t, 1)[1] + w[2] * P(c, t, 2)[1];
+        if (h > best && h < below && !is_lid(c, t))
+            best = h, found = t;
+    }
+    *y = best;
+    return found;
 }
 
 /* Where, going back from a whole cell line at s, the top first falls by more
@@ -3089,6 +3139,103 @@ static int cmp_float(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
+/* Ticket 46, round 2: is there a rounded corner of the game's (an off-axis side)
+ * within a cell of (x, z), standing somewhere between heights lo and hi? */
+static int round_under(const ctx *c, float x, float z, float lo, float hi)
+{
+    for (int i = 0; i < c->nround; i++) {
+        const float *a = P(c, c->round[i], 0), *b = P(c, c->round[i], 1), *d = P(c, c->round[i], 2);
+        if (fmaxf(a[1], fmaxf(b[1], d[1])) <= lo + MIN_DROP || fminf(a[1], fminf(b[1], d[1])) >= hi - MIN_DROP)
+            continue;
+        if (fminf(a[0], fminf(b[0], d[0])) > x + 1 || fmaxf(a[0], fmaxf(b[0], d[0])) < x - 1 ||
+            fminf(a[2], fminf(b[2], d[2])) > z + 1 || fmaxf(a[2], fmaxf(b[2], d[2])) < z - 1)
+            continue;
+        return 1;
+    }
+    return 0;
+}
+
+/* Ticket 46, round 2: does a top of the game's over the grid cell at (x, z), as high
+ * as y or higher, show the sky through somewhere (a cut-out texel at a point of a
+ * grid inside it)? */
+static int cell_seethru(ctx *c, float x, float z, float y)
+{
+    const grid *g = &c->tops;
+    int cx = (int)floorf(x - g->x0), cz = (int)floorf(z - g->z0);
+    if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
+        return 0;
+    int cell = cz * g->w + cx;
+    for (int k = g->start[cell]; k < g->start[cell + 1]; k++) {
+        int t = g->idx[k];
+        if (fmaxf(P(c, t, 0)[1], fmaxf(P(c, t, 1)[1], P(c, t, 2)[1])) < y)
+            continue;
+        if (c->holed[t] == 2) {
+            const hs_vertex *a = &c->v[3 * t];
+            c->holed[t] = 0;
+            for (int p = 0; p <= 16 && !c->holed[t]; p++)
+                for (int q = 0; p + q <= 16 && !c->holed[t]; q++) {
+                    float w0 = (0.5f + (float)p) / 17.5f, w1 = (0.5f + (float)q) / 17.5f, w2 = 1 - w0 - w1;
+                    c->holed[t] = (signed char)cut_texel(c, w0 * a[0].uv[0] + w1 * a[1].uv[0] + w2 * a[2].uv[0],
+                                                         w0 * a[0].uv[1] + w1 * a[1].uv[1] + w2 * a[2].uv[1]);
+                }
+        }
+        if (c->holed[t])
+            return 1;
+    }
+    return 0;
+}
+
+/* Ticket 46, round 2: the foot of a new face of top U whose neighbour across the
+ * plane has its top at L (read at (x, z) just across the plane), where a turned view
+ * sees the neighbour lower. Two cases, both open sky through the map before:
+ * - An invisible top (is_lid) over nothing: the face goes down to the ground. The
+ *   town maps paint a house's roof on flat tops and leave a cell beside it as such
+ *   a top (bg000_50). Not a chimney's mouth (a top under half a cell wide), which
+ *   the roof's faces hide, and not past the map's edge (an eave over the outside,
+ *   bg000_0C): the map goes on beyond it, a top that isn't a lid within three cells
+ *   further across.
+ * - Two tops, across a whole cell line: under the neighbour's top there is another
+ *   one half a step or more below it and U, and the space between them can be seen
+ *   into. The higher top is see-through somewhere over that cell (a castle's
+ *   parapet painted on a top over the walk, bg003_01), or it overhangs a rounded
+ *   corner of the game's (a tower's square top, bg014_01, the bg105 maps). The
+ *   face goes down to the lower top. Under a roof (a house's flat top under its
+ *   slopes) none of these holds, and nothing changes.
+ * Only on a map that stands on the ground, with the cut-out mask (c->lid); else,
+ * and wherever neither case holds, the foot is L as before. */
+static float open_foot(ctx *c, int axis, float plane, float x, float z, float U, float L)
+{
+    float y, h;
+    if (fabsf(plane - roundf(plane)) < EPS_PLANE) { /* the partial cells of ticket 25 are ground already */
+        const grid *g = &c->tops;
+        int cx = (int)floorf(x - g->x0), cz = (int)floorf(z - g->z0);
+        if (cx >= 0 && cz >= 0 && cx < g->w && cz < g->d && g->part[cz * g->w + cx])
+            return L;
+    }
+    int t = top_tri(c, x, z, &h), lid = t >= 0 && is_lid(c, t) && top_seen(c, x, z, INFINITY, &y) < 0;
+    if (lid) { /* an invisible top over nothing, unless a chimney's mouth */
+        float w = 1e30f;
+        for (int k = 0; k < 3; k += 2) /* the narrower of its two extents along x and z */
+            w = fminf(w, fmaxf(P(c, t, 0)[k], fmaxf(P(c, t, 1)[k], P(c, t, 2)[k])) - fminf(P(c, t, 0)[k], fminf(P(c, t, 1)[k], P(c, t, 2)[k])));
+        if (w < 0.45f)
+            return L;
+        int k = 1;
+        for (; k <= 3; k++)
+            if (top_seen(c, axis == 0 ? x - (float)k : x, axis == 0 ? z : z - (float)k, INFINITY, &h) >= 0)
+                break;
+        if (k > 3)
+            return L;
+        y = c->ground;
+    } else if (fabsf(plane - roundf(plane)) >= EPS_PLANE || top_seen(c, x, z, fminf(U, L) - STEP / 2, &y) < 0 ||
+               !(cell_seethru(c, x, z, fminf(U, L) - MIN_DROP) || round_under(c, x, z, y, fminf(U, L))))
+        return L;
+    y = fmaxf(y, c->ground);
+    if (y >= L - MIN_DROP)
+        return L;
+    c->st.opened++;
+    return y;
+}
+
 static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, float *cuts, float smin, float smax)
 {
     int sa = axis == 0 ? 2 : 0;
@@ -3131,8 +3278,9 @@ static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, fl
             x = axis == 0 ? plane - EPS_PLANE : s, z = axis == 0 ? s : plane - EPS_PLANE;
             if (!ground_beyond(c, plane, x, z, &out[j]) || out[j] < c->ground)
                 out[j] = c->ground;
-            if (out[j] >= in[j] - MIN_DROP)
-                eave_foot(c, axis, plane, s, &out[j]);
+            int eave = out[j] >= in[j] - MIN_DROP && eave_foot(c, axis, plane, s, &out[j]);
+            if (!eave && c->lid)
+                out[j] = open_foot(c, axis, plane, x, z, in[j], out[j]);
         }
         /* Stretch the samples, taken just inside the stretch, to its ends. */
         float span = (s1 - d) - (s0 + d), su = (in[1] - in[0]) / span, sl = (out[1] - out[0]) / span;
@@ -4974,6 +5122,19 @@ int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *ed
         goto done;
     if (build_bottoms(&c) < 0 || c.oom)
         goto done;
+    if (c.alpha && !c.floats && (c.lid = malloc((size_t)c.tris + 1))) { /* ticket 46, round 2: see open_foot */
+        memset(c.lid, 2, (size_t)c.tris + 1);
+        if ((c.holed = malloc((size_t)c.tris + 1)))
+            memset(c.holed, 2, (size_t)c.tris + 1);
+        if (c.holed && (c.round = malloc(sizeof(int) * (size_t)(c.tris + 1))))
+            for (int t = 0; t < c.tris; t++) {
+                const float *nr = N(&c, t);
+                if (fabsf(nr[1]) <= 0.3f && fabsf(nr[0]) >= 0.2f && fabsf(nr[2]) >= 0.2f)
+                    c.round[c.nround++] = t;
+            }
+        else
+            free(c.lid), free(c.holed), c.lid = NULL, c.holed = NULL;
+    }
     mark_cut(&c);
     c.float_foot = NAN;
     c.face_sign = -1;
@@ -4997,7 +5158,7 @@ done:
     free(c.tops.start), free(c.tops.idx), free(c.tops.part), free(c.tops.outx), free(c.tops.outz);
     free(c.tile);
     free(c.hid), free(c.holey), free(c.partner[0]), free(c.partner[1]), free(c.opaque);
-    free(c.slant[0]), free(c.slant[1]);
+    free(c.slant[0]), free(c.slant[1]), free(c.lid), free(c.round), free(c.holed);
     free(c.cut_used), free(c.cut_cell), free(c.cut_top), free(c.base);
     free(c.ufoot[0]), free(c.ufoot[1]), free(c.ulo[0]), free(c.ulo[1]);
     free(c.bot), free(c.ffoot[0]), free(c.ffoot[1]), free(c.fback[0]), free(c.fback[1]), free(c.alpha), free(c.offax);

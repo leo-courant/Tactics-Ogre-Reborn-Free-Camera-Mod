@@ -63,7 +63,8 @@ the island's base with faces only a turned view draws (ticket 34); elsewhere it 
 a solid tile where the one it would take shows the sky through (ticket 46). So `export` writes,
 for each mesh where the mask changes what the generator builds, cutout-COUNT-SUM.bin: one bit a
 texel of the 2048x1024 atlas (mod/src/hidden_sides.h). Which meshes those are is asked of the
-generator itself (tools/hstest, with the mesh's own mask: floating, or pieces given a solid tile)
+generator itself (tools/hstest, with the mesh's own mask: floating, pieces given a solid tile, or
+wall feet taken down past an invisible top or an overhang, round 2's open_foot)
 and cached in analysis/editor/cache/cutout.json, with the generator's source hash. Decoding the
 atlas needs Pillow: run export with the editor's venv (make install does).
 
@@ -123,8 +124,8 @@ def cutout_mask(m):
 
 
 def _mask_one(args):
-    """(name, floating, pieces given a solid tile) for one map file, through tools/hstest with the
-    file's own cut-out mask."""
+    """(name, floating, pieces given a solid tile plus wall samples opened) for one map file, through
+    tools/hstest with the file's own cut-out mask."""
     name, path, hstest = args
     with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
         verts, mask = os.path.join(tmp, 'v.bin'), os.path.join(tmp, 'cutout.bin')
@@ -135,13 +136,14 @@ def _mask_one(args):
             out.write(cutout_mask(m))
         r = subprocess.run([hstest, '-c', mask, verts], capture_output=True, text=True)
     fl, see = re.search(r' floating (\d)', r.stdout), re.search(r' seethrough (\d+)', r.stdout)
-    if r.returncode or not fl or not see:
+    opened = re.search(r' opened (\d+)', r.stdout)
+    if r.returncode or not fl or not see or not opened:
         raise SystemExit(f'hstest on {name}: {(r.stderr or r.stdout).strip()}')
-    return name, fl[1] == '1', int(see[1])
+    return name, fl[1] == '1', int(see[1]) + int(opened[1])  # ticket 46: both need the mask
 
 
 def _mask_survey(bg, keys):
-    """{mesh key: [floating, pieces given a solid tile]}, asked of the generator on the first map
+    """{mesh key: [floating, pieces given a solid tile or wall samples opened]}, asked of the generator on the first map
     file of each mesh with its own mask, and cached in cutout.json with the generator's source hash."""
     sys.path.insert(0, HERE)
     from serve import HSTEST, build_hstest, zig_path  # noqa: E402 (the editor builds hstest the same way)
@@ -177,7 +179,8 @@ def floating_meshes(bg, keys):
 
 def cutout_meshes(bg, keys):
     """{mesh key: its map files} for the meshes whose new faces the cut-out mask changes: the
-    floating ones (ticket 34), and those where it gives a wall piece a solid tile (ticket 46)."""
+    floating ones (ticket 34), and those where it gives a wall piece a solid tile or takes a wall's
+    foot down (ticket 46)."""
     groups = groups_of(keys)
     return {k: groups[k] for k, (fl, see) in _mask_survey(bg, keys).items() if (fl or see) and k in groups}
 

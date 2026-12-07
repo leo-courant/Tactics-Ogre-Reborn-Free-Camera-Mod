@@ -74,6 +74,11 @@ It reads only the map mesh: a triangle list of 36-byte vertices. It doesn't use 
     - Floating maps are left as ticket 34's round 8 builds them (their own rule keeps see-through tiles to a wall's lowest row): this rule there would add 47 px of wall behind rounded corners on `bg111_05` in ticket 34's checker.
     - Census over the 394 map files (ticket 46): 54 files change, all on the ground; on the battle maps, tiles with holes 422 → 10 and sky pixels through them at 90°/180°/270° 278,751 → 7,037. 0° renders are pixel-identical on all 54.
 
+14. **A wall's foot past an invisible top or an overhang (ticket 46, round 2, `open_foot`).** In `do_plane`, where `eave_foot` doesn't apply, a sample of new wall stopped at the neighbour's top across the plane (`L`), and a turned view looks past that top in two cases, which showed the sky inside the map. Only on a map that stands on the ground, with the cut-out mask (`c->lid`):
+    - **Lid:** the top across is one the atlas cuts out whole (`is_lid`: 9/10 of a grid of points at cut-out texels; the town maps leave such tops beside a house, sometimes over nothing, `bg000_50`), with no other top under it (`top_seen`). The foot goes to the ground, except at a chimney's mouth (a lid under 0.45 cell wide) and at a lid past the map's edge (there must be a top that isn't a lid within three cells further across).
+    - **Two tops:** on a whole cell line (not ticket 25's partial cells), a top lies half a step or more below `min(U, L)` under the top across. The foot goes down to it if a top over that cell as high as `min(U, L)` has a cut-out texel (`cell_seethru`: a parapet's see-through wedge) or the game has a rounded corner within a cell, standing between the two (`round_under`: a tower's square top over the game's rounded corner).
+    - Elsewhere the foot stays `L`. `hs_stats.opened` counts the samples moved, and `meshes.py` ships a mask for every mesh where it or `seethrough` is non-zero. Without a mask, and on floating maps, the output is unchanged byte for byte. Census over the battle maps (ticket 46): sky through walls the mod should build at 90°/180°/270°, 150 holes / 23,503 px → 34 / 591; 0° pixel-identical; 73 of the 394 map files change.
+
 The output is sorted by source vertex, so each group of the mesh draws the new faces whose texture it holds as one contiguous run.
 
 ### Numbers

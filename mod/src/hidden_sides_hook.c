@@ -405,6 +405,10 @@ static DWORD WINAPI build_worker(void *arg)
     if (st->seethrough)
         log_line("hidden sides: %d wall pieces took a solid tile in place of a see-through one (ticket 46, %ls)",
                  st->seethrough, cut_file);
+    if (st->opened)
+        log_line("hidden sides: %d wall samples opened: their foot goes down past an invisible top or an overhang "
+                 "(ticket 46, round 2, %ls)",
+                 st->opened, cut_file);
     if (nedits)
         log_line("hidden sides: %ls: %d painted tiles and %d cuts of the base applied (ticket 48), %d found no new face",
                  file, hf->edited - hf->cuts, hf->cuts, hf->missed);

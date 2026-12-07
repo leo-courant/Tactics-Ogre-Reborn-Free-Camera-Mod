@@ -137,11 +137,11 @@ int main(int argc, char **argv)
     int gs, gn;
     hs_group_range(&out, 0, count, &gs, &gn);
     printf("%s vertices %d new %d (in group range %d) planes %d pieces %d covered %d no_source %d "
-           "fallback %d  misfit %d feature %d resourced %d earth %d seethrough %d  %.1f ms  mesh %d %08x  "
+           "fallback %d  misfit %d feature %d resourced %d earth %d seethrough %d opened %d  %.1f ms  mesh %d %08x  "
            "floating %d cutout %d turned-only %d hidden %d",
            argv[1], count, out.count, gn, out.stats.planes, out.stats.pieces, out.stats.covered,
            out.stats.no_source, out.stats.fallback, out.stats.misfit, out.stats.feature, out.stats.resourced,
-           out.stats.earth, out.stats.seethrough, ms, count, hs_mesh_sum(v, count), out.floating, out.cutout_used,
+           out.stats.earth, out.stats.seethrough, out.stats.opened, ms, count, hs_mesh_sum(v, count), out.floating, out.cutout_used,
            (out.count - out.count0) / 3, out.hidden_count);
     if (argc > 4 && strcmp(argv[4], "-"))
         printf("  edits %d applied %d missed %d cuts %d", nedits, out.edited, out.missed, out.cuts);
