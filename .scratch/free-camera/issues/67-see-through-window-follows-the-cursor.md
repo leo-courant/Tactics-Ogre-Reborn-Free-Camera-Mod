@@ -6,7 +6,7 @@ Asked by the user in ticket 57's interview (Q3, Q10, Q11), changed after ticket 
 
 **Blocked by:** 64, 66, 69 (all done).
 
-**Status:** ready-for-agent (2026-12-07)
+**Status:** in progress (2026-12-07)
 
 ## The spec in short (ticket 69 has the details)
 
