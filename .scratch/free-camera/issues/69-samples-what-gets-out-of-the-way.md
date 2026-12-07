@@ -52,6 +52,8 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 2. **How far it fades (E, 50%; user's pick 2026-12-07: "I like E better").** A faded piece is drawn at 50%, one layer (its nearest faded face only); soldiers draw after the map, so they show whole over it.
 
+3. **What fills a faded piece (D; user's pick 2026-12-07: "D").** Where a piece's fade starts (the lowest top beside it), a flat cap closes it, drawn opaque in a dark tone like a cross-section, under the piece's own footprint; the piece's tops fade with it. The cap is drawn only while the piece fades.
+
 ## Acceptance
 
 - [ ] One page per aspect, built in order, each on the user's earlier picks.
@@ -70,3 +72,6 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 - 2026-12-07, user (via the dispatcher), aspect 2: "I like E better" (50%). Recorded under Picks. A new problem, with a crop of the walled yard (`bg019_04_c4_t00` at 180°, E): "we also need to figure out what to do with the 'under tiles' not rendered. a wall becomes semi-transparent but what do we do with the tiles it was supposed to be on?" (The flat grey L-shaped strip: the backdrop seen through the wall's footprint, since nothing closes the wall where its fade starts and its own top fades too.) Aspect 3 is reshaped around it, replacing "tops fade or stay solid".
 - 2026-12-07, agent: aspect 3 page built on H″ at 50%, offline: `analysis/ticket69/page-3/index.html` (the 6 scenes plus the walled yard with a soldier on its wall walk, × A nothing, B real tops solid, C a cap at the fade's start with the piece's top texture, D the same cap dark, E B and C; close-ups of the footprint, the wall-walk soldier and the town's left raised edge). The map file's cell height (cell record +0x46) equals the mesh's top on 2,126 of 2,134 cells of the five maps, so a unit on a piece stands on its real top, 2 to 18 steps above where a cap would be. Recommended: D. Waiting on the user's pick.
+
+- 2026-12-07, user (via the dispatcher), aspect 3: "D" (a dark cap where the fade starts; tops fade with the piece). Recorded under Picks.
+- 2026-12-07, agent: aspect 4 (while turning freely) page built on H″, 50%, cap D, figures at 35%, offline: `analysis/ticket69/page-4/index.html`. Strips every 15°: Almorica and the walled yard 90° to 180°, the hillside town 150° to 240°; A recomputed at every angle (0.2 s fade, a half-faded frame at each change), B kept until the turn stops, C switched every 45°. Flicker counts (Almorica / yard / town): A 4/0/7, B 2/0/3, C 4/0/6. The yard's wall is one piece faded through the whole turn. Pops: A, a 3-cell piece (165°→180°) and a 1-cell post (210°→225°) on the town fade and come back within 15°; C, five pieces switch at once at 165° on the town. B leaves Almorica's castle wall solid mid-turn (0 of 4 soldiers fully seen at 165°). Recommended: A. The offline renderer now drops the atlas's see-through texels (the town's roofs showed white jagged eaves on pages 1 to 3: a renderer flaw, not the fade). Waiting on the user's pick.
