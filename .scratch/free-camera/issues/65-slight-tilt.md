@@ -6,7 +6,7 @@ Decided by the user, 2026-12-07, in ticket 57's interview (Q2, Q8, Q9). The user
 
 **Blocked by:** 64 (the same input code).
 
-**Status:** ready-for-agent (2026-12-07)
+**Status:** in progress (2026-12-07)
 
 ## Controls
 
