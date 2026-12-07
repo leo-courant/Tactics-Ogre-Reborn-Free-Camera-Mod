@@ -18,7 +18,7 @@ Asked by the user, 2026-12-07: "Some of the maps, or a large majority, are desig
 
 1. **See-through walls on turned views:** fade, cut away or hide the walls that stand between the camera and the play area when turned (the outer walls, or anything above a height in front of the cursor or the acting unit). Which walls, how decided per map without per-map work (see memory: no manual per-map steps), how it looks.
 2. **Sprites that work at other angles:** let the camera rest at angles the sprites weren't drawn for, e.g. a pitch between the default isometric and the Bird's-eye View, or a Yaw between Quarter Angles. Ideas: put sprites on 3D stand-ins, billboarding tricks, picking the nearest drawn facing, other cheats. What it would take, and how it would look.
-3. Anything else that solves "the turned view hides the play area" more cheaply (e.g. a steeper pitch when turned, so walls hide less).
+3. ~~Anything else~~ dropped by the user (see Comments): only directions 1 and 2. Within direction 2, any easier way to make the sprites work at any angle counts.
 
 ## Acceptance
 
@@ -27,3 +27,7 @@ Asked by the user, 2026-12-07: "Some of the maps, or a large majority, are desig
 - [ ] Offline previews (the editor's renderer or ticket 34's pipeline) of the leading directions on a few maps, at the turned angles; plain page, statement at the top of what is tested
 - [ ] One recommendation, and the question for the user, at the end
 - [ ] Nothing built into `mod/src/`; no game run (other tickets hold the game)
+
+## Comments
+
+- 2026-12-07, the user, on the dispatcher's summary ("anything cheaper it finds, such as a steeper camera when turned"): "By anything cheaper it finds, I mean an easier way to get the sprites to work at any angle. I do not want to consider any other alternative than these two options." Only direction 1 (see-through walls) and direction 2 (sprites at any angle, including easier tricks for it) are in scope.
