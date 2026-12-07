@@ -8,9 +8,9 @@ Asked by the user, 2026-12-07, after ticket 53's in-game page of `bg111_10`, wit
 - `1-default-view-bottom-climbs.png`: the game's starting view. The island's right side steps up with the terrain; each column hangs a short way under its top and ends in crumbling rocks; under them, sky.
 - `2-turned-view-full-face.png`: a turned view of the same kind of face: one tall wall straight down to the flat base.
 
-**Blocked by:** none. Previews first, the user decides.
+**Blocked by:** ticket 58 (the Hidden Sides interview)
 
-**Status:** done (2026-12-07), awaiting the user's review of the proposal
+**Status:** needs-info (2026-12-07): held for ticket 58's interview; the proposal is kept as one of its notes, not built
 
 ## What this reverses, and what it keeps
 
@@ -145,3 +145,5 @@ Tried and dropped (all with the checker and pictures): a fixed hang under each t
 - The mod's -x/-z sides end in a row of rock points, not the game's tall light crumbling-rock texture of picture 1. Which texture a new face shows is ticket 16/46's matter; a ticket if the user wants it.
 - The shallow sides on `bg111_06`/`bg111_11` and the open side on `bg111_10`: not run down.
 - To port: the copy's diff into `mod/src/hidden_sides.c` (after ticket 46's port, which holds the file now). Then re-run the census and the in-game look.
+
+- 2026-12-07, the user (on reopening the floating maps): "I'm not satisfied with the result ... a lot of the maps have lost their relief ... their silhouette ... these sky maps where they looked like crumbling islands ... got reduced to these large cubic brutalist maps". The whole Hidden Sides question goes to a grilling session (ticket 58); this proposal is held as one of its notes and is not ported.
