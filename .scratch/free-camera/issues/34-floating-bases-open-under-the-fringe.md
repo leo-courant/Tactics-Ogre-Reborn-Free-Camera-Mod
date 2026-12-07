@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none Previews first, the user decides.
 
-**Status:** in progress (2026-12-07), round 8: the user's rule for edge blocks and jagged ends
+**Status:** done (2026-12-07), awaiting the user's review of the proposal
 
 ## What was found
 
@@ -476,6 +476,83 @@ Checker increases (`r6/tools/worse.py r5 g`):
 - Clean renders: `r6/clean/{r5,g}/`. Flag renders: `r6/chk/{today,r5,g}/`.
 - Review sheets: `r6/look/` (`dg-*.jpg` are all the changes against round 5; `s16-g-*.jpg` are the 16 maps per angle).
 
+## Round 8 (2026-12-07): the user's rule for edge blocks and jagged ends
+
+Previews only. Nothing is in the mod, the game was not run, and `mod/src/` and `mod/edits/` were not touched. Work files are in `analysis/ticket34/r8/`. Round 8 builds on round 7's work files (`r7/src`), which it found unfinished; round 7's backings and lids are part of it.
+
+Page: https://claude.ai/artifact/95mgfD8sqk5G4ucX2kqENP ("Ticket 34 round 8"; source `r8/page/index.html`, built by `r8/tools/page8.py` from `r8/tools/page8-body.html`, pictures by `r8/tools/page8img.py` and `r8/tools/camviews.sh`).
+
+### The user's rule as checks (`r8/src/check.c`, `r8_checks`)
+
+On the turned scene, per island (top cells joined side by side), on every open side of an edge cell (9 samples a side; sides facing into a pit are left out):
+- **missing:** an edge side with no face at all.
+- **flatbad, flatdev:** a side whose bottom is more than 1/8 step off the island's base (its lowest side bottom), and how far off, summed in steps.
+- **runbad:** a straight run of edge whose bottom is not one line (the user's straight line along the bottom).
+- **cornbad:** a corner whose two sides end at different heights (front shorter than side).
+- **tri1:** a side triangle with a diagonal lower edge and nothing on its plane just below it (the user's yellow triangle). **tri1base:** those within a step of the island's base, the jagged ends the line along the bottom would find.
+- **gaps:** round 7's small sky gaps, split by where the view ray goes: inside a block more than a step under its top, at a block's top edge, or through the map's own outline (under no block).
+
+### The rule (`r8/src/hidden_sides.c`, `T34=29353984` with `T34_R8=31`)
+
+`T34=29353984` is round 6's 4188160 plus round 7's backings (8388608) and lids (16777216). `T34_R8` bits:
+- **1, flat base.** Each island's blocks all go down to the deepest underside round 6 gave any of them. Nothing round 6 drew is raised or removed. Board backs are not drawn for a hidden game triangle.
+- **2, exact front fill.** Under each edge block's front face, each eighth of the cell is filled from the base up to the game's side foot, cut at whole steps, less the game triangles kept on that plane.
+- **4, whole tiles.** Where a front piece's source tile does not cover the piece (a tile drawn as one triangle or a slanted strip), the rest is filled from the nearest whole opaque tile of the same wall.
+- **8, no rock points on the base row.** The new faces on the lowest row use plain wall tiles, not the cut-out rock-point tile. This replaces round 5's rock points along the lowest row.
+- **16, closed behind the game's rock points.** Round 7's backings no longer skip the rows at a column's foot: with a flat base, the game's rock points sit part-way up a wall (sky showed through them on `bg111_02` at 90°).
+
+### The table (16 maps; 90°, 180° and 270° summed; pixels on 1920×1080; all in round 8's frame)
+
+| Check | Today | Round 6 | Round 8 |
+|---|---:|---:|---:|
+| flatbad (sides) | 1,869 | 1,946 | 21 |
+| flatdev (steps) | 12,559 | 13,235 | 17 |
+| runbad | 1,090 | 274 | 15 |
+| cornbad | 641 | 33 | 7 |
+| missing | 9 | 0 | 0 |
+| tri1base | 288 | 27 | 46 |
+| tri1 | 2,087 | 252 | 277 |
+| gaps (regions / px) | 4,819 / 740,298 | 1,081 / 59,175 | 83 / 5,860 |
+| holes | 890,598 | 148,884 | 44,657 |
+| slits | 19,049 | 8,181 | 3,092 |
+| loose | 436,236 | 9,940 | 0 |
+| stilt px | 577,386 | 6,152 | 0 |
+| teeth | 58 | 23 | 0 |
+| bare | 4,426,373 | 197,305 | 180,709 |
+| seeinto | 1,252,012 | 116,701 | 127,594 |
+| fins | 1,036,215 | 993,796 | 1,075,034 |
+| volume under the fringe (cells) | 8,442 | 3,726 | 26,996 |
+| changed px at 0° | 0 | 0 | 0 |
+
+Gaps split by place (round 6 → round 8): inside a block, more than a step under its top, 335 (38,162 px) → 7 (294 px); at a block's top edge 674 (13,903 px) → 30 (545 px); through the map's own outline 61 (4,753 px) → 46 (5,021 px).
+
+### The user's pictures
+
+- **`bg111_02`:** front, level with the base (the view under the spike in picture 1) and turned, round 6 beside round 8 (`r8/page/img/bg111_02_c0_t00-{front,level,turned}-{r6,r8}.jpg`). The bottom is one straight line; no single triangle at the base (tri1 0 on this map).
+- **Round 7's seven pictures** (in-block gaps, round 6 → round 8): `bg111_11` 270° 12 → 0; `bg111_01` 270° 12 → 0; `bg111_02` 270° 18 → 1 (14 px, a notch at a rounded top edge, as in round 6); `bg111_03` 270° 13 → 1 (26 px, the same kind); `bg111_05` 90° 20 → 2 (62 px: a top-edge notch and a small notch beside a rounded corner, smaller than round 6's); `bg111_07` 90° 17 → 0; `bg111_10` 270° 65 → 0. Pictures: `r8/page/img/MAP-YAW-{r6,r8,close}.jpg`.
+- **`bg111_08` at 90°:** round 6's 722 px hole is closed (27 in-block gaps → 0). One 112 px wedge of sky is left past the island's outer corner, the map's own outline.
+
+### What remains (with place)
+
+- **tri1base 46:** `bg022_01` 30, in and at the round pit (its pillars and rim, facing into the pit); `bg111_10` 16, all round cell (10,10), 1 to 3 steps above the base, behind other blocks at the three angles (checked at sample points).
+- **flatbad 21:** `bg022_01` 8 (the four pillars in the pit keep their own bottoms), `bg111_10` 4, `bg206_01` 9 (the thin deck, whose bottom is the game's zig-zag fringe; 0.13-step differences).
+- **In-block gaps 7 (294 px):** hairline slits at wall corners on `bg111_08` 270° and `bg111_10` 180°, and five notches beside rounded corners (`bg111_02` 90°, `bg111_05` 90° and 270°, `bg111_07` 270°). The slits and three notches are as in round 6; two are smaller than round 6's.
+- **Rises against round 6** (each map's biggest change looked at; walls where there was sky, no holes): fins +81,238 and seeinto +10,893 (walls behind rounded corners and eaves now reach the base); bare on `bg206_01` 180°/270° and `bg111_06` 90° (a new deeper wall with no wall behind it); holes on `bg021_05` 180° (+7,555: the slot between two tall columns is now closed at its top by the deeper base of an island behind it, so its sky counts as enclosed).
+- **The map's own outline:** sky between two separate islands or past an island's outer corner stays (the wedges on `bg111_04`, `bg111_09`, `bg111_08` 90°).
+- **The cost of the flat base:** the volume under the game's fringe goes from 3,726 to 26,996 cells, and tall parts read as solid blocks. On 2026-11-29 the user said closing a map down to its lowest point "is like turning a slim and slick body into a cube"; on 2026-12-07 they asked for one flat base. Round 8 follows the newer request, per island.
+
+### Checks
+
+- **Census** (`r8/tools/census.sh`, `T34=29353984`, `T34_R8=31`): 382 of 398 map files are byte for byte today's with an empty hide list. The 16 that differ are exactly the floating maps.
+- **0°:** 0 changed pixels on all 16 maps.
+- **Sanitizers** (`SAN=1 r8/build.sh`): the generator on all 16 maps and the checker show no errors; the generator's output and hide lists are byte-identical to the normal build.
+- **Not done:** a check halfway through a turn; a run in the game.
+
+### Pictures and files
+
+- Page images: `r8/page/img/` (round 6 left, round 8 right). Clean renders: `r8/clean/{r6,e}/MAP-YAW.jpg` (round 8 is variant `e`). Check numbers: `r8/chk/{today,r6,e}@c/MAP.txt`, totals in `r8/sum-final.txt`. Gap lists: `r8/gaps/{r6,e}/MAP.gaps`; gap sheets `r8/look/gaps-e/`.
+- Tools: `r8/tools/genp.sh e 29353984 31` (generate), `chkp.sh e c` (check), `cleanp.sh e c` (renders), `sum.py today@c r6@c e@c` (table). The checker's `CAM=A,P` gives the extra views of `bg111_02`.
+
 ## Comments
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
@@ -513,3 +590,4 @@ Checker increases (`r6/tools/worse.py r5 g`):
 - 2026-12-07, the user, with five screenshots of `bg111_02` in the editor (today's generator), in `analysis/ticket34/r8/user/`: "look at the yellow selection at the end of the jagged peak! this is why it's jagged! a texture face block sometimes consists of 2 triangular shaped textures, as opposed to a traditional rectnagular texture covering the entire face. so what we need to do, is the following: 1. does each edge block (a block which appears at the edge of the top down view of the map (if its a square from the top down, all squares that make up the silhouette for it, or of them if the map is many disconnected islands), and for each of those - we need to check if the surrounding face exists or not. since we always want to be adding rather than subtracting, if an **edge block** has a side face that is much longer than the front face, then we need to extend the front face's texture to match the side face's one. after all for any front facing camera view, the only problem you could find is either a missing texture, or a jagged end. we know for the jagged ends to just add the other triangular face. you can tell the jagged ends are gone if you can draw a straight line connecting the entire bottom of the map and it hits all the bottom edges (As opposed to just the spike). from those screenshots - it already seems like we want the map blocks to all start at the same y (depth at the bottom, vertical bottom) at the same point. giving us a flat underneath base when all things connect. this is not a recipe for "therefore model your algorithm as such to follow these exact rules", just pointers."
   - The pictures: `1-bg111_02-editor-yellow-triangle.png` (the yellow outline at the foot of a spike: one face is a single triangle, its other half missing); `2-bg111_02-top-down-edge-marked.png` (top-down view, red line along the map's edge blocks); `3-bg111_02-jagged-bottom-marked.png` (red lines where a front face stops short of its side face); `4-bg111_02-front.png`, `5-bg111_02-turned.png` (the whole map).
   - The user also asked for this to be the only work: every other ticket and agent paused until it is settled, and a fresh agent to take it.
+- 2026-12-07, agent: round 8 built as previews only (one proposal: a flat base per island, front faces filled to it with whole tiles, no rock points on the bottom row, closed behind the game's rock points). Round 6's gaps on the seven pictures and the `bg111_08` hole are closed. Page: https://claude.ai/artifact/95mgfD8sqk5G4ucX2kqENP. Waiting for the user's review; what remains is listed in "Round 8".
