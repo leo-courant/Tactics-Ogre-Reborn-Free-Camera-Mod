@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07: "For the sky maps, I would also like to bring it 
 
 **Blocked by:** nothing
 
-**Status:** ready-for-human (2026-12-07): the user opens a new session and runs the grilling there
+**Status:** done (2026-12-07): interview held; the user confirmed the shared understanding. Tickets 59 to 63, ADR 0006
 
 ## What "starting over" keeps
 
@@ -36,5 +36,34 @@ Starting over means the question, not the files: the generator in the mod stays 
 ## Starting prompt for the new session
 
 > /grilling Hidden Sides and the maps' silhouette, ticket 58: `.scratch/free-camera/issues/58-hidden-sides-silhouette-grilling.md`. Read it whole first, then interview me.
+
+## Outcome (2026-12-07, confirmed by the user)
+
+**The problem:** every check of ticket 34 counted sky inside the outline as a fault. Filling under the islands always lowered that count, and nothing measured the shape, so the maps became blocks. The sky maps' charm is the "floating staircase": high parts hang a limited depth, with sky under them ([ADR 0006](../../../docs/adr/0006-sky-maps-floating-staircase-shaped-by-hand.md)).
+
+**What was decided:**
+- **Scope:** `bg111_01` to `bg111_12` only. `bg111_13`, the `bg021` ruins and `bg022_01` stay as they are.
+- **What good means:** each turned side looks the way the game draws its own sides at 0° on that map.
+- **What counts as a fault:** sky seen past or under the island is wanted. Sky through something that should be solid is a fault, and so is a face with nothing behind it.
+- **The starting shape:** variant C of the pictures. Each column hangs the map's usual depth under its own top; the flat base goes, in one step.
+- **The foot:** the game's crumbling tile at each column's foot, with nothing filled in behind the rock points.
+- **Finishing:** the user shapes each map by hand in the editor's Base tool, which learns to cut the game's own sides on turned views and to deepen columns. No pink overlay. The user's screenshots are the record of what to correct on `bg111_10`, `_07` and `_02`, and the user redoes those marks in the editor.
+- **The user's saved files:** never touched. `bg111_10`'s 40 cuts stay in its file.
+
+**Tickets:**
+- 59: the sky maps start as a floating staircase (mod).
+- 60: the Base tool cuts the game's own sides and deepens columns.
+- 61: the user shapes the 12 maps (ready-for-human).
+- 62: a tool for agents to see the maps cell by cell.
+- 63: rounded towers get square backs (needs-triage).
+- 55 is closed as replaced.
+
+**Ground maps (handed to ticket 57):**
+- An agent measured 246 ground maps: their bottoms at 0° are already flat, at the lowest point (all but `bg112_01`).
+- What they lose when turned is their terraces. The high back edge comes to the front as one sheer wall: the median outer side hangs 4 steps at 0° and 21 steps turned. Examples are `bg001_01` and `bg120_05`.
+- This is the maps' own layout: only cutting away or fading that wall (ticket 57) can bring the terraces back.
+- Work and pictures: `analysis/ticket58/` (`table.tsv`, `*-0-vs-turned.jpg`). A comment goes into ticket 57 once its session has finished with the file.
+
+**Work files:** `analysis/ticket58/` (ground-map measure), `analysis/ticket58/vis/` (the A/B/C pictures, page https://claude.ai/artifact/4gwDuBeRRAfY4A4bhcrj5e), `analysis/ticket58/user/` (the user's cards and picks).
 
 ## Comments

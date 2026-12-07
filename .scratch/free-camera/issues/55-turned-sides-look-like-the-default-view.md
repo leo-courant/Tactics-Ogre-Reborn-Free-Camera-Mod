@@ -10,7 +10,7 @@ Asked by the user, 2026-12-07, after ticket 53's in-game page of `bg111_10`, wit
 
 **Blocked by:** ticket 58 (the Hidden Sides interview)
 
-**Status:** needs-info (2026-12-07): held for ticket 58's interview; the proposal is kept as one of its notes, not built
+**Status:** wontfix (2026-12-07): replaced by ticket 59 (ADR 0006) after ticket 58's interview; not built
 
 ## What this reverses, and what it keeps
 
@@ -147,3 +147,4 @@ Tried and dropped (all with the checker and pictures): a fixed hang under each t
 - To port: the copy's diff into `mod/src/hidden_sides.c` (after ticket 46's port, which holds the file now). Then re-run the census and the in-game look.
 
 - 2026-12-07, the user (on reopening the floating maps): "I'm not satisfied with the result ... a lot of the maps have lost their relief ... their silhouette ... these sky maps where they looked like crumbling islands ... got reduced to these large cubic brutalist maps". The whole Hidden Sides question goes to a grilling session (ticket 58); this proposal is held as one of its notes and is not ported.
+- 2026-12-07, ticket 58's interview: on the offline pictures (variant B, https://claude.ai/artifact/4gwDuBeRRAfY4A4bhcrj5e) the proposal still reads mostly as a block. The user picked the floating staircase (variant C) on 7 of 8 screenshots and B once (`bg111_10` at 90°). Replaced by ticket 59 (starting shape) and tickets 60 and 61 (hand shaping in the editor); [ADR 0006](../../../docs/adr/0006-sky-maps-floating-staircase-shaped-by-hand.md).
