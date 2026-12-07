@@ -1,42 +1,43 @@
-# 67: A see-through window that follows the cursor
+# 67: Walls and houses fade out of the way
 
-**What to build:** Whatever stands between the camera and the cursor's cell is drawn see-through, so the player sees what is behind a wall, as in Triangle Strategy and Disgaea. The same goes for the acting unit and its target when they're hidden. The window moves with the cursor, at every angle, and opens only when something actually hides those cells.
+**What to build:** When a wall, house, tower or other built piece hides the cursor's cell or a unit, the whole piece fades to half strength, so the player can see and target what is behind it. Plain terrain never fades; a unit it still hides is drawn through it as a faint figure. Everything follows the user's picks in ticket 69, whose section "### Ticket 67's spec" is this ticket's spec: read it whole.
 
-Decided by the user, 2026-12-07, in ticket 57's interview (Q3, Q10, Q11, Q12, Q13, Q16). The user's words: "you have this understanding that the wall blocking is still there, but it's see-through for you to see what happens through it."
+Asked by the user in ticket 57's interview (Q3, Q10, Q11), changed after ticket 66's probe (Comments below), and specified one aspect at a time from samples in ticket 69 (picks 1 to 5, 2026-12-07).
 
-**Blocked by:** 64, 66, 69 (the user picks each aspect from samples first).
+**Blocked by:** 64, 66, 69 (all done).
 
 **Status:** ready-for-agent (2026-12-07)
 
-## Decided
+## The spec in short (ticket 69 has the details)
 
-- **The look follows ticket 66's answer:**
-  1. a real fade if the game can blend the map;
-  2. otherwise a fine screen-door (a checker of cut-out texels) that keeps the wall's shape and colours;
-  3. a clean hole only if the screen-door looks bad. Then the preview shows both.
-- **What opens:** what lies between the eye and the cursor's cell, the acting unit and its target. It is recomputed as the cursor moves, during a turn too.
-- **Which faces:** it works on whatever the map draws: the game's faces and Hidden Sides, however ticket 58's tickets end up generating them. It doesn't wait on them, and it changes neither Hidden Sides nor `mod/edits/`.
-- **Every angle:** this includes 0°, where it only opens when something hides the cursor, so most of the time nothing changes.
-- **Units hidden elsewhere stay hidden.** No outlines through walls; that would be a later ticket if the user misses it.
-- **No Direct3D 11 hook** (ADR 0003).
+1. **What fades (H″):** each map's pieces are worked out from its shape alone, with nothing set per map. Every whole piece that hides the cursor's cell or a unit fades. Terrain never fades. Units still hidden are drawn a second time at 35% with the depth test off.
+2. **How far:** 50%, one layer. Units draw whole over it, and the piece's tops fade with it.
+3. **Where the fade starts:** a flat dark cap, like a cross-section.
+4. **While turning:** what fades is worked out again at every angle, and each piece fades in or out over about 0.2 s.
+5. **At 0°:** nothing fades, but the faint figures still show. The preview shows a 0° frame with a figure, so the user can say whether figures should go at 0° too.
+
+Still holds from the interview: no Direct3D 11 hook (ADR 0003). It works on whatever the map draws (the game's faces and Hidden Sides), changes neither the Hidden Sides generator nor `mod/edits/`, and does not wait on ticket 58's tickets.
 
 ## Where to start
 
-- The hook already draws a turned view without some of the game's triangles, and adds its own (ticket 34's hide list).
-- It already has ray tests against the map and Hidden Sides (`hidden_sides_ray_blocked`, the grid walk used by `glow.c`).
-- Ticket 49's lattice pictures show a whole-map screen-door: `analysis/ticket49/page/img/*-l-*`.
+- **The fade:** ticket 66's probe draws faces at any alpha with the game's own commands, and has the depth-test flag. It is in `mod/src/blend_probe.c`, switched off, with notes in ticket 66.
+- **Offline reference:** `analysis/ticket69/src/fade.c`, option J with `ALPHA=0.5 CAP=2 GHOST=0.35`, does all of it on the map files. It also finds the pieces.
+- **Rays:** the hook already has ray tests against the map and Hidden Sides (`hidden_sides_ray_blocked`, the grid walk used by `glow.c`).
+- **The cursor's cell and the units' cells:** these have to come from the game. The probe set its centre by hand.
 
 ## Acceptance
 
-- [ ] One proposal for the window's size and shape, self-checked: the cursor's cell and a unit on it are visible at every angle. Nothing far from the cursor opens.
-- [ ] In-game, with the cursor walked behind a wall:
-  - Almorica 180° (behind the castle);
-  - `bg019_04` 180° (walled yard);
+- [ ] In the game, at rest and while turning freely, with the cursor walked behind a wall:
+  - Almorica 180° and 135° (the castle wall);
+  - `bg019_04` 180° (the walled yard, including a unit on the wall walk);
+  - the hillside town `bg000_50` around 200° (houses fade; the front cliff stays whole; figures show);
   - one floating map;
-  - one diagonal.
+  - one odd free angle.
   No visible frame drop.
-- [ ] A plain preview page of in-game captures and one clip, saying at the top what is tested.
-- [ ] `docs/mod.md`, `GLOSSARY.md` (a term for the window) and an ADR if the approach needs one.
+- [ ] A 0° frame on a map where the game's own view hides a unit: nothing fades, and the figure shows.
+- [ ] A plain preview page of in-game captures and a clip of a turn, saying at the top what is tested.
+- [ ] `mod/src/blend_probe.c` is replaced or folded in; nothing of the probe is left switched off for no reason.
+- [ ] `docs/mod.md`, `GLOSSARY.md` (terms for a faded piece and a figure), and an ADR for the approach.
 
 ## Comments
 
