@@ -6,7 +6,7 @@ Asked by the user, 2026-12-06: "remove the story maps from the editor in that ca
 
 **Blocked by:** none
 
-**Status:** done (2026-12-06), awaiting the user's review
+**Status:** done (2026-12-07), accepted (the user left the decision to the dispatcher)
 
 ## Why
 
@@ -69,3 +69,4 @@ Measured on a copy of `mod/edits/` taken at 16:29 (`analysis/ticket42/edits`), t
 
 - 2026-12-06, the user, added to this ticket: "give me a % of the ratio (done / undone not story)", then "at the top of the editor next to that other sort of info".
 - 2026-12-06, the user, on where it goes: "it should show in bold "149 shown. 243 battle maps (44 others hidden): 94 done, 78 with painted tiles, 6 with holes." next to this". Built as that line with the share at its end in bold: `... 6 with holes. **39% done**`. Of the line's numbers, only "44 others hidden" moves, to 21, because the 23 story-room cards are no longer listed. 243, done, painted and holes count the same maps as before. ("149 shown" depends on the filter and menu chosen.) A first version also showed the count at the top of the left panel; it was taken out once the user said where the share goes.
+- 2026-12-07, the user: "you decide for 42". The dispatcher accepted it: the agent's checks (story rooms gone from the list and the count, the count over battle maps, the bold share following a saved done mark) were verified on return, and the code is still in place after tickets 48 and 52 (`serve.py` leaves out story rooms; `editor.js` writes the bold share).
