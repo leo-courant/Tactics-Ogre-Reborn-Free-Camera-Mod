@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07, accepting ticket 34's round 8 (a flat base per is
 
 **Blocked by:** none (34 accepted 2026-12-07)
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted by the user
 
 ## Notes
 
@@ -90,3 +90,7 @@ Private artifact: https://claude.ai/artifact/4vNxfFRbZCirDa6PRLTWBY (local copy 
 ## History
 
 - 2026-12-07: built by an agent (Opus 5.5): `base X Z K` lines, the Base tool (U), paintable front faces, checked offline (census of 398 maps, sides, round 8's checker, a stress test on 15 maps) and in the game. Awaiting the user's review.
+
+## Comments
+
+- 2026-12-07, the user, with the after picture of `bg111_10`: "well that's perfect for that ticket review  keep that map like in the after here such that i dont have to do the bridge edit myself". Accepted. The dispatcher appended the test copy's 41 lines (40 `base` cuts, 1 painted `+z` tile) to `mod/edits/bg111_10_c0_t00.txt` after checking the copy began with the user's file byte for byte; the user's 5 lines are unchanged (commit b115c88; their file before is kept in `analysis/ticket48/bg111_10-user-before.txt`).
