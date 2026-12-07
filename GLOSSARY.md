@@ -42,8 +42,12 @@ _Avoid_: Rotate, snap, 90° step
 The player action that turns the camera continuously for as long as the camera stick is held (or the mouse moves with the Camera Mode key held), and leaves it exactly where it is let go, at any Yaw Offset: nothing settles onto a Quarter Angle. Back since 2026-12-07 ([ADR 0007](docs/adr/0007-free-turning-as-in-triangle-strategy.md)), as in Triangle Strategy.
 _Avoid_: Free rotation, free camera, settle (the old pull onto a Quarter Angle, gone)
 
+**Tilt**:
+How far the Default View looks down, which the player can raise from the game's own 30° up to 45° at any Yaw Offset, to see past a wall or a terrace, and which stays where it is left (ticket 65, [ADR 0007](docs/adr/0007-free-turning-as-in-triangle-strategy.md)). In Camera Mode: the camera stick up/down, or the mouse up/down with the Camera Mode key held. A Preset View step keeps it: a Bird's-eye View looks as the game draws it, and stepping back to the Default View returns to the held Tilt. 30° means unmodded.
+_Avoid_: Pitch, angle, elevation, camera height
+
 **Reset Camera**:
-The player action that returns the Yaw Offset to zero, leaving everything else about the camera (including Bird's-eye View) as the game has it.
+The player action that returns the Yaw Offset to zero and the Tilt to 30°, leaving everything else about the camera (including Bird's-eye View) as the game has it.
 _Avoid_: Recenter, default camera
 
 ### Maps

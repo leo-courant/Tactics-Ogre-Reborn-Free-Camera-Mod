@@ -4,7 +4,9 @@
  * and values are not case-sensitive. Each entry is checked on its own: a bad
  * one keeps its default and is logged, the rest still apply. settle_degrees,
  * gone in ticket 38 and not back with the Free Turn in ticket 64, is skipped
- * without a word: a player's older file may still have it. */
+ * without a word: a player's older file may still have it. So is
+ * invert_stick_zoom, read as invert_dpad_zoom since the zoom moved to the
+ * D-pad (ticket 65). */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +21,8 @@ static const settings DEFAULTS = {
     .stick_turn_speed = 120.0f,
     .mouse_turn_speed = 0.25f,
     .flick_quarter_turn = 1,
+    .stick_tilt_speed = 30.0f,
+    .mouse_tilt_speed = 0.1f,
     .pad_camera_mode = PAD_LT,
     .pad_reset_camera = XINPUT_GAMEPAD_LEFT_THUMB,
     .key_camera_mode = VK_TAB,
@@ -170,8 +174,16 @@ static int apply(settings *s, const char *section, const char *name, const char 
         return parse_bool(v, &s->invert_stick_turn) || BAD("true or false");
     if (IS("camera", "invert_mouse_turn"))
         return parse_bool(v, &s->invert_mouse_turn) || BAD("true or false");
-    if (IS("camera", "invert_stick_zoom"))
-        return parse_bool(v, &s->invert_stick_zoom) || BAD("true or false");
+    if (IS("camera", "stick_tilt_speed"))
+        return parse_float(v, 1, 1000, &s->stick_tilt_speed) || BAD("a speed from 1 to 1000");
+    if (IS("camera", "mouse_tilt_speed"))
+        return parse_float(v, 0.01f, 10, &s->mouse_tilt_speed) || BAD("a speed from 0.01 to 10");
+    if (IS("camera", "invert_stick_tilt"))
+        return parse_bool(v, &s->invert_stick_tilt) || BAD("true or false");
+    if (IS("camera", "invert_mouse_tilt"))
+        return parse_bool(v, &s->invert_mouse_tilt) || BAD("true or false");
+    if (IS("camera", "invert_dpad_zoom") || IS("camera", "invert_stick_zoom")) /* its name until ticket 65 */
+        return parse_bool(v, &s->invert_dpad_zoom) || BAD("true or false");
     if (IS("camera", "invert_wheel_zoom"))
         return parse_bool(v, &s->invert_wheel_zoom) || BAD("true or false");
     if (IS("controller", "camera_mode"))
@@ -282,10 +294,12 @@ static void read_file(const wchar_t *path)
     current = s;
     loaded = 1;
     log_line("settings: read tor-free-camera.ini (%d problem%s): stick %.0f deg/s, mouse %.2f deg/px, flick %d, "
-             "invert stick turn %d, mouse turn %d, stick zoom %d, wheel zoom %d; pad camera mode %#x, reset %#x, %s "
-             "stick; keys camera mode %#x, quarter turns %#x/%#x, reset %#x",
+             "tilt stick %.0f deg/s, mouse %.2f deg/px; invert stick turn %d, mouse turn %d, stick tilt %d, mouse "
+             "tilt %d, d-pad zoom %d, wheel zoom %d; pad camera mode %#x, reset %#x, %s stick; keys camera mode %#x, "
+             "quarter turns %#x/%#x, reset %#x",
              problems, problems == 1 ? "" : "s", (double)s.stick_turn_speed, (double)s.mouse_turn_speed,
-             s.flick_quarter_turn, s.invert_stick_turn, s.invert_mouse_turn, s.invert_stick_zoom, s.invert_wheel_zoom,
+             s.flick_quarter_turn, (double)s.stick_tilt_speed, (double)s.mouse_tilt_speed, s.invert_stick_turn,
+             s.invert_mouse_turn, s.invert_stick_tilt, s.invert_mouse_tilt, s.invert_dpad_zoom, s.invert_wheel_zoom,
              s.pad_camera_mode, s.pad_reset_camera, s.pad_left_stick ? "left" : "right", s.key_camera_mode,
              s.key_turn_left, s.key_turn_right, s.key_reset_camera);
 }

@@ -49,6 +49,11 @@
  *     use the solve about the target: from the move's first frame the pivot
  *     moves with the target (PIVOT_EASING, ground.c), even if it was on the
  *     ground when the move was worked out.
+ *   - The Tilt (ticket 65) is part of the same rotation: the view is tilted
+ *     about the pivot before it is turned (yaw_camera_rotation). The solves
+ *     take the whole rotation, so a tilted view at 0 degrees is corrected too
+ *     (the stock push would land short there, by the cosine of the extra
+ *     tilt).
  *
  * For the pan we hook the camera update's entry and, for the one call, hand
  * mode 4 the solved shift in place of the game's, putting the game's back
@@ -112,16 +117,16 @@ static float dot3(const float *a, const float *b)
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-/* Turn v about the vertical axis: the same turn yaw.c gives the camera. */
-static void turn_vec(float *out, const float *v, float c, float s)
+/* v turned by the rotation yaw.c gives the camera (yaw_camera_rotation). */
+static void rotate(float *out, const float m[9], const float *v)
 {
-    out[0] = v[0] * c + v[2] * s;
-    out[1] = v[1];
-    out[2] = -v[0] * s + v[2] * c;
+    for (int i = 0; i < 3; i++)
+        out[i] = m[i * 3] * v[0] + m[i * 3 + 1] * v[1] + m[i * 3 + 2] * v[2];
 }
 
 /* The push that moves the target, inside the plane square to f, the way
- * `push` was meant to move it on screen, for a view turned by degrees.
+ * `push` was meant to move it on screen, for a view turned by the rotation m
+ * (the yaw, and since ticket 65 the tilt before it).
  *
  * Turned about the target (on_ground 0), the view moves with the target, and
  * the turned screen sees the plane foreshortened: a damped least-squares
@@ -130,7 +135,7 @@ static void turn_vec(float *out, const float *v, float c, float s)
  * push slides along the line of sight onto the ground: a push p moves it by
  * p - (p.y / f.y) f. The ground is seen at the same slant from every side, so
  * that solve is exact at every angle. */
-static int turned_push(float out[3], const float push[3], const float *forward, const float *up, float degrees,
+static int turned_push(float out[3], const float push[3], const float *forward, const float *up, const float m[9],
                        int on_ground)
 {
     float f[3], u[3], r[3];
@@ -155,10 +160,9 @@ static int turned_push(float out[3], const float push[3], const float *forward, 
     /* The shift the game meant, in screen axes (the sign of r cancels out). */
     float sx = dot3(push, r), sy = dot3(push, u);
     /* The turned screen's axes, and what a push along r or u does on it. */
-    float a = degrees * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
     float rt[3], ut[3];
-    turn_vec(rt, r, c, s);
-    turn_vec(ut, u, c, s);
+    rotate(rt, m, r);
+    rotate(ut, m, u);
     float x1, x2;
     if (on_ground && f[1] < -0.1f) {
         float gr[3], gu[3];
@@ -167,7 +171,7 @@ static int turned_push(float out[3], const float push[3], const float *forward, 
             gu[i] = u[i] - u[1] / f[1] * f[i];
         }
         float a11 = dot3(rt, gr), a12 = dot3(rt, gu), a21 = dot3(ut, gr), a22 = dot3(ut, gu);
-        float det = a11 * a22 - a12 * a21; /* sin(tilt) / -f.y: 1 in the Default View, about the same from above */
+        float det = a11 * a22 - a12 * a21; /* sin(view tilt) / -f.y: 1 untilted in the Default View */
         if (fabsf(det) < 1e-3f)
             return 0;
         x1 = (a22 * sx - a12 * sy) / det;
@@ -190,20 +194,21 @@ static int turned_push(float out[3], const float push[3], const float *forward, 
 static float *eye_from_point_hook(float *out, const float *point, const float *forward)
 {
     const uint8_t *cam = (const uint8_t *)forward - CAM_FORWARD;
-    float turn = yaw_camera_turn(cam);
-    if (turn == 0.0f)
+    float m[9];
+    if (!yaw_camera_rotation(cam, m))
         return eye_from_point(out, point, forward);
     const float *eye = (const float *)(cam + CAM_EYE), *up = (const float *)(cam + CAM_UP);
     float push[3] = {point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]}, fixed[3];
-    if (!turned_push(fixed, push, forward, up, turn, 0))
+    if (!turned_push(fixed, push, forward, up, m, 0))
         return eye_from_point(out, point, forward);
 
     static int logged;
     if (!logged) {
         logged = 1;
-        log_line("keep view: first push corrected at %.0f degrees: (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)",
-                 (double)turn, (double)push[0], (double)push[1], (double)push[2], (double)fixed[0],
-                 (double)fixed[1], (double)fixed[2]);
+        log_line("keep view: first push corrected at %.0f degrees, tilted %.1f more: (%.3f, %.3f, %.3f) -> "
+                 "(%.3f, %.3f, %.3f)",
+                 (double)yaw_camera_turn(cam), (double)yaw_camera_tilt(cam), (double)push[0], (double)push[1],
+                 (double)push[2], (double)fixed[0], (double)fixed[1], (double)fixed[2]);
     }
     _Alignas(16) float moved[4] = {eye[0] + fixed[0], eye[1] + fixed[1], eye[2] + fixed[2], point[3]};
     return eye_from_point(out, moved, forward);
@@ -231,21 +236,23 @@ static const uint8_t *cursor_camera;
 static float *cursor_eye_hook(float *out, const float *point, int view)
 {
     const uint8_t *cam = cursor_camera;
-    float turn = yaw_camera_turn(cam);
-    if (turn == 0.0f)
+    float m[9];
+    if (!yaw_camera_rotation(cam, m))
         return eye_from_view(out, point, view);
     const float *eye = (const float *)(cam + CAM_EYE), *up = (const float *)(cam + CAM_UP);
     const float *forward = (const float *)(cam + CAM_FORWARD);
     float push[3] = {point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]}, fixed[3];
-    if (dot3(push, push) < 1e-10f || !turned_push(fixed, push, forward, up, turn, 0))
+    if (dot3(push, push) < 1e-10f || !turned_push(fixed, push, forward, up, m, 0))
         return eye_from_view(out, point, view);
 
     static int logged;
     if (logged < 40) {
         logged++;
-        log_line("keep view: cursor following at %.0f degrees: push (%.3f, %.3f, %.3f) -> (%.3f, %.3f, %.3f)%s",
-                 (double)turn, (double)push[0], (double)push[1], (double)push[2], (double)fixed[0],
-                 (double)fixed[1], (double)fixed[2], logged == 40 ? "; no more of these lines" : "");
+        log_line("keep view: cursor following at %.0f degrees, tilted %.1f more: push (%.3f, %.3f, %.3f) -> "
+                 "(%.3f, %.3f, %.3f)%s",
+                 (double)yaw_camera_turn(cam), (double)yaw_camera_tilt(cam), (double)push[0], (double)push[1],
+                 (double)push[2], (double)fixed[0], (double)fixed[1], (double)fixed[2],
+                 logged == 40 ? "; no more of these lines" : "");
     }
     _Alignas(16) float moved[4] = {eye[0] + fixed[0], eye[1] + fixed[1], eye[2] + fixed[2], point[3]};
     return eye_from_view(out, moved, view);
@@ -483,9 +490,9 @@ static void trace_pan_frame(const uint8_t *cam)
     const float *f = (const float *)(cam + CAM_FORWARD);
     float g[3] = {0, 0, 0};
     int st = yaw_ground_pivot(cam, g);
-    log_line("pan: turn %.1f shift %.3f %.3f target %.3f %.3f %.3f f %.4f %.4f %.4f pivot %d %.3f %.3f %.3f "
-             "box %.1f %.1f %.1f %.1f",
-             (double)yaw_camera_turn(cam), (double)*(const float *)(cam + CAM_PAN_X),
+    log_line("pan: turn %.1f tilt %.1f shift %.3f %.3f target %.3f %.3f %.3f f %.4f %.4f %.4f pivot %d %.3f %.3f "
+             "%.3f box %.1f %.1f %.1f %.1f",
+             (double)yaw_camera_turn(cam), (double)yaw_camera_tilt(cam), (double)*(const float *)(cam + CAM_PAN_X),
              (double)*(const float *)(cam + CAM_PAN_Y), (double)(t[0] + to[0]), (double)(t[1] + to[1]),
              (double)(t[2] + to[2]), (double)f[0], (double)f[1], (double)f[2], st, (double)g[0], (double)g[1],
              (double)g[2], (double)trace_box[0], (double)trace_box[1], (double)trace_box[2], (double)trace_box[3]);
@@ -501,12 +508,12 @@ static void trace_pan_frame(const uint8_t *cam)
 
 static void camera_update_hook(uint8_t *cam, float t)
 {
-    float turn, ground[3];
+    float m[9], ground[3];
     if (cam[CAM_MODE] == MODE_PAN)
         trace_pan_frame(cam);
     if (cam[CAM_MODE] == MODE_PAN)
         ground_note_pan();
-    if (cam[CAM_MODE] != MODE_PAN || (turn = yaw_camera_turn(cam)) == 0.0f) {
+    if (cam[CAM_MODE] != MODE_PAN || !yaw_camera_rotation(cam, m)) {
         camera_update(cam, t);
         return;
     }
@@ -525,15 +532,16 @@ static void camera_update_hook(uint8_t *cam, float t)
         r[i] /= rn;
         push[i] = r[i] * x - up[i] * y;
     }
-    if (!turned_push(fixed, push, d, up, turn, yaw_ground_pivot(cam, ground) == PIVOT_GROUND)) {
+    if (!turned_push(fixed, push, d, up, m, yaw_ground_pivot(cam, ground) == PIVOT_GROUND)) {
         camera_update(cam, t);
         return;
     }
     static int logged;
     if (!logged) {
         logged = 1;
-        log_line("keep view: first pan turned at %.0f degrees: shift (%.3f, %.3f) -> (%.3f, %.3f)", (double)turn,
-                 (double)x, (double)y, (double)dot3(fixed, r), (double)(-dot3(fixed, up) / uu));
+        log_line("keep view: first pan turned at %.0f degrees, tilted %.1f more: shift (%.3f, %.3f) -> (%.3f, %.3f)",
+                 (double)yaw_camera_turn(cam), (double)yaw_camera_tilt(cam), (double)x, (double)y,
+                 (double)dot3(fixed, r), (double)(-dot3(fixed, up) / uu));
     }
     *px = dot3(fixed, r);
     *py = -dot3(fixed, up) / uu;
@@ -663,13 +671,13 @@ static int shape_on_screen(float box[4], char unzoomed)
     return 1;
 }
 
-/* With the view turned: the box around all eight corners, each projected by
- * the game's own function (given the corner as both min and max, it returns
- * that corner's x twice and y twice), cut down to the box around the map's
- * own shape (ticket 47). */
+/* With the view turned or tilted (ticket 65): the box around all eight
+ * corners, each projected by the game's own function (given the corner as
+ * both min and max, it returns that corner's x twice and y twice), cut down
+ * to the box around the map's own shape (ticket 47). */
 static void screen_box_hook(float *out, const float *min, const float *max, char unzoomed)
 {
-    if (yaw_view_degrees() == 0.0f) {
+    if (yaw_view_degrees() == 0.0f && yaw_view_tilt() == 0.0f) {
         screen_box(out, min, max, unzoomed);
         memcpy(trace_box, out, sizeof trace_box);
         return;

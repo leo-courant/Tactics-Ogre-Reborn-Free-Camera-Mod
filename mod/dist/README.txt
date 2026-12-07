@@ -2,8 +2,9 @@ Tactics Ogre Reborn Free Camera @VERSION@
 ==========================================
 
 Turn the battle camera all the way round in Tactics Ogre: Reborn (Steam, PC).
-In a Battle, you can turn the view freely or a quarter turn at a time, see
-behind walls and cliffs, and the cursor keys follow the turned screen. Units stand
+In a Battle, you can turn the view freely or a quarter turn at a time, raise
+it a little to see over walls, see behind walls and cliffs, and the cursor
+keys follow the turned screen. Units stand
 and face the right way at every angle, and each Battle starts from the game's
 own view.
 
@@ -65,8 +66,12 @@ Controller (Camera Mode: hold L2 / LT)
   Hold L2, flick the right stick left/right   Quarter turn (to the next of
                                               0, 90, 180, 270 degrees);
                                               flicks add up
-  Hold L2, right stick up/down                Zoom
-  Hold L2, press L3                           Reset Camera
+  Hold L2, right stick up/down                Raise / lower the camera
+                                              (from the game's 30 degrees
+                                              up to 45); it stays there
+  Hold L2, D-pad up/down                      Zoom
+  Hold L2, press L3                           Reset Camera (turn and
+                                              height back to the game's)
   Tap L2 quickly                              L2 as usual (Chariot Tarot)
 
   While L2 is held, the game gets nothing else from the controller. L3 alone
@@ -75,21 +80,23 @@ Controller (Camera Mode: hold L2 / LT)
 Keyboard and mouse
   R / T                        Quarter turn left / right
   F                            Reset Camera (works at any time)
-  Hold Tab, move the mouse     Turn freely; the view stays where you stop
+  Hold Tab, move the mouse     Left/right: turn freely; up/down: raise or
+                               lower the camera. The view stays where you stop
   Hold Tab, mouse wheel        Zoom
 
   While Tab is held, the game gets no keys, clicks or mouse movement.
 
 The game's own camera controls (right stick, J/L, I/K, the Camera entry in
-the battle menu) work as before.
+the battle menu) work as before. Its overhead views look as the game draws
+them; back in the normal view, your raised camera comes back.
 
 
 SETTINGS
 --------
 
 tor-free-camera.ini, in the game folder, holds every binding, the turning
-speeds, a switch for the flick's quarter turn and options to reverse each
-direction. Every entry is explained inside the file. Changes take effect
+and raising speeds, a switch for the flick's quarter turn and options to
+reverse each direction. Every entry is explained inside the file. Changes take effect
 within a second, even while the game runs. If an entry is wrong, the mod
 keeps its default and tor-free-camera.log says which line and why. Delete
 the file to get the defaults back.

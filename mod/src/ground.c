@@ -43,6 +43,15 @@
  * Any camera the game only tries out within a frame (its keep-cursor-on-screen
  * search) turns about its own target (ground_pivot). Only the battle camera
  * (slot 0) has a pivot of its own; the action camera turns about its target.
+ *
+ * The Tilt (ticket 65) turns the view about the same pivot, so "turned" here
+ * means a yaw or a tilt. The game's cursor following leaves the target off
+ * the ground (it slides on the stock plane), and a view tilted about a target
+ * in the air slides the map across the screen as it tilts. So the player's
+ * tilting moves the pivot onto the ground as a pan does: at once if the view
+ * was the game's own on the frame before (nothing shows), otherwise from the
+ * pivot's own height, eased toward the map's on the tilting frames only. The
+ * game's next move puts it back on the target as after a pan.
  */
 
 #include <math.h>
@@ -82,7 +91,8 @@ static float along;        /* PIVOT_EASING */
 static int battle_logged;
 static float last_target[3], last_f[3];
 static int have_last;
-static volatile long pans, pans_seen;
+static volatile long pans, pans_seen, tilts, tilts_seen;
+static int was_turned; /* the view on the frame before wasn't the game's own */
 
 static float dot3(const float *a, const float *b)
 {
@@ -148,18 +158,25 @@ void ground_note_pan(void)
     pans++;
 }
 
+void ground_note_tilt(void)
+{
+    tilts++;
+}
+
 static void ease(float *v, float to, float dt, float seconds)
 {
     float k = dt / seconds;
     *v += (to - *v) * (k > 1.0f ? 1.0f : k);
 }
 
-void ground_frame(const uint8_t *cam, float turn, float dt)
+void ground_frame(const uint8_t *cam, float turn, float tilt, float dt)
 {
     float target[3], f[3], h;
-    long p = pans;
-    int panned = p != pans_seen;
-    pans_seen = p;
+    long p = pans, tl = tilts;
+    int panned = p != pans_seen, tilted = tl != tilts_seen;
+    pans_seen = p, tilts_seen = tl;
+    int turned = turn != 0.0f || tilt != 0.0f, turned_before = was_turned;
+    was_turned = turned;
     if (!line_of_sight(cam, target, f))
         return;
     float dx = target[0] - last_target[0], dy = target[1] - last_target[1], dz = target[2] - last_target[2];
@@ -177,9 +194,17 @@ void ground_frame(const uint8_t *cam, float turn, float dt)
                  (double)h, (double)target[0], (double)target[1], (double)target[2]);
     }
 
-    if (panned && (moved || state != PIVOT_GROUND)) {
-        if (turn == 0.0f) { /* nothing shows: the map's height at once */
+    /* A pan, or the player tilting while the game leaves the camera be. */
+    int tilting = tilted && !moved && !panned;
+    if ((panned && (moved || state != PIVOT_GROUND)) || tilting) {
+        /* Nothing shows (for a tilt: on the frame before; the tilt's first
+         * step is a hair): the map's height at once. */
+        if (tilting ? !turned_before : !turned) {
             if (map_height(target, f, &h)) {
+                if (tilting && state != PIVOT_GROUND)
+                    log_line("ground: tilt from the game's own view: pivot to the ground at once, height %.2f "
+                             "(target at %.2f)",
+                             (double)h, (double)target[1]);
                 height = goal = h;
                 state = PIVOT_GROUND;
             }
@@ -191,9 +216,10 @@ void ground_frame(const uint8_t *cam, float turn, float dt)
             /* Start where the pivot is if it moved with the target, as it did
              * for the pan's move, so the picture doesn't jump. */
             float start = target[1] + before * f[1];
-            log_line("ground: pan on a turned view (%.0f degrees): pivot from %s to the ground, height %.2f easing "
-                     "to %.2f",
-                     (double)turn, state == PIVOT_EASING ? "easing back" : "the target", (double)start, (double)h);
+            log_line("ground: %s on a turned view (%.0f degrees, tilted %.1f more): pivot from %s to the ground, "
+                     "height %.2f easing to %.2f",
+                     tilting ? "tilt" : "pan", (double)turn, (double)tilt,
+                     state == PIVOT_EASING ? "easing back" : "the target", (double)start, (double)h);
             height = start;
             goal = h;
             state = PIVOT_GROUND;
@@ -202,18 +228,18 @@ void ground_frame(const uint8_t *cam, float turn, float dt)
         return;
     }
     if (moved && state == PIVOT_GROUND) { /* the game moved the camera itself */
-        if (turn == 0.0f) {
+        if (!turned) {
             state = PIVOT_TARGET;
             return;
         }
         along = before;
         state = PIVOT_EASING;
-        log_line("ground: the game moved a turned camera (%.0f degrees): pivot back to the target, %.2f along the "
-                 "line of sight, easing to it",
-                 (double)turn, (double)along);
+        log_line("ground: the game moved a turned camera (%.0f degrees, tilted %.1f more): pivot back to the target, "
+                 "%.2f along the line of sight, easing to it",
+                 (double)turn, (double)tilt, (double)along);
     }
     if (state == PIVOT_EASING) {
-        if (turn == 0.0f)
+        if (!turned)
             along = 0.0f;
         ease(&along, 0.0f, dt, EASE_OUT_SECONDS);
         if (fabsf(along) < EASED)

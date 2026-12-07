@@ -17,8 +17,21 @@ float yaw_offset_degrees(void);
 float yaw_view_degrees(void);
 
 /* How far View build turns this camera object's view right now, in degrees
- * [0, 360): 0 for a camera that isn't turned (ticket 22). */
+ * [0, 360): 0 for a camera that isn't turned (ticket 22). The yaw only. */
 float yaw_camera_turn(const uint8_t *cam);
+
+/* How far View build tilts this camera's view further down than the game
+ * does, in degrees: 0 at the Default View's own 30, and in a Bird's-eye View
+ * (ticket 65). */
+float yaw_camera_tilt(const uint8_t *cam);
+
+/* The same for the frame's view as last built (yaw_view_degrees' tilt). */
+float yaw_view_tilt(void);
+
+/* The whole rotation View build gives this camera's view about its pivot
+ * (the tilt, then the yaw), as a row-major 3x3 matrix in m. Returns 0, m
+ * untouched, when the view is the game's own: no turn and no tilt. */
+int yaw_camera_rotation(const uint8_t *cam, float m[9]);
 
 /* Whether View build turns this camera's view about a point other than its
  * look-at target (ticket 37: the battle camera after a pan), that point, and
@@ -57,3 +70,17 @@ float yaw_target_degrees(void);
 
 /* Whether an eased turn is in progress. */
 int yaw_animating(void);
+
+/* The Tilt (ticket 65): how far the Default View looks down, in degrees below
+ * the horizontal, from the game's own 30 to 45. Kept through Preset View
+ * steps: a Bird's-eye View shows as the game's, and the step back to the
+ * Default View comes back to the held tilt. */
+float yaw_tilt_degrees(void);
+
+/* Tilts it by degrees (positive: further down), within the range, at once.
+ * Only while the battle camera is in the Default View at rest; returns 0
+ * (nothing changed) otherwise. */
+int yaw_tilt_by(float degrees);
+
+/* Eases it to degrees (Reset Camera: 30). */
+void yaw_tilt_animate_to(float degrees);

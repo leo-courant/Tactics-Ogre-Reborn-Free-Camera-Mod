@@ -11,7 +11,11 @@
  *     on_message(). One the mod takes is turned into WM_NULL before the game
  *     sees it, so TranslateMessage makes no WM_CHAR from it either.
  *   - GetCursorPos: in Camera Mode it returns where the pointer was when
- *     Camera Mode began, so the game's hover and picking stay put.
+ *     Camera Mode began, so the game's hover and picking stay put. Meanwhile
+ *     the real pointer is parked in the middle of the game's window, so the
+ *     mouse can move every way even if it began at an edge (ticket 65: a
+ *     pointer at the top edge couldn't tilt up), and goes back where it was
+ *     when Camera Mode ends.
  *
  * The keys (settings.c; defaults Tab, R, T, F, all unused by the game in a
  * Battle):
@@ -23,10 +27,12 @@
  *     message is kept from the game (and the pad is neutral). Moving the
  *     mouse left and right is a Free Turn (ticket 64, ADR 0007): each frame
  *     the pointer's movement turns the camera and the pointer is put back.
- *     The view stays where the mouse stops; nothing settles. Each wheel notch
- *     is one step of the game's zoom (camera_zoom_step). R / T still make
- *     Quarter Turns. Letting go, losing focus, or the game no longer Awaiting
- *     Input ends it and keeps the Yaw Offset.
+ *     The view stays where the mouse stops; nothing settles. Moving it up
+ *     and down tilts the camera (ticket 65): up raises it, from 30 toward 45
+ *     degrees, in the Default View only. Each wheel notch is one step of the
+ *     game's zoom (camera_zoom_step). R / T still make Quarter Turns.
+ *     Letting go, losing focus, or the game no longer Awaiting Input ends it
+ *     and keeps the Yaw Offset and the Tilt.
  * A key the mod took on the way down is also taken on the way up, and its
  * auto-repeats with it.
  *
@@ -52,6 +58,7 @@ static volatile LONG mode;         /* Camera Mode on: set by the tick */
 static volatile LONG mode_key;     /* the Camera Mode key is held, pressed while Awaiting Input */
 static volatile LONG turns_left, turns_right, resets, wheel;
 static volatile POINT anchor;      /* the pointer when Camera Mode began */
+static POINT park;                 /* where the real pointer is kept meanwhile */
 static unsigned char taken[256];   /* keys whose press the mod took */
 
 static int on_key_down(int vk, int repeat)
@@ -178,8 +185,8 @@ static LONG take_all(volatile LONG *n)
 
 void kbm_tick(double now, int await)
 {
-    static int wheel_left, turning;
-    static double entered_at, moved_at;
+    static int wheel_left, turning, tilting, tilt_refused;
+    static double entered_at, moved_at, tilted_at;
     if (!real_peek)
         return;
     awaiting = await;
@@ -197,7 +204,16 @@ void kbm_tick(double now, int await)
         if (real_cursor)
             real_cursor(&p);
         anchor.x = p.x, anchor.y = p.y;
-        wheel_left = 0, turning = 0;
+        park = p;
+        RECT r;
+        HWND w = GetForegroundWindow();
+        if (w && GetClientRect(w, &r) && r.right > r.left && r.bottom > r.top) {
+            POINT c = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+            if (ClientToScreen(w, &c))
+                park = c;
+        }
+        SetCursorPos(park.x, park.y);
+        wheel_left = 0, turning = 0, tilting = 0, tilt_refused = 0;
         take_all(&wheel);
         entered_at = now;
         mode = 1;
@@ -206,6 +222,9 @@ void kbm_tick(double now, int await)
         mode = 0;
         if (turning)
             camera_free_turn_end("mouse");
+        if (tilting)
+            camera_tilt_end("mouse");
+        SetCursorPos(anchor.x, anchor.y);
         log_line("camera mode: off (keyboard: %s, after %.2f s)", !mode_key ? "key let go" : "no longer Awaiting Input",
                  now - entered_at);
     }
@@ -214,9 +233,9 @@ void kbm_tick(double now, int await)
 
     POINT p;
     if (real_cursor && real_cursor(&p)) {
-        LONG dx = p.x - anchor.x;
-        if (dx || p.y != anchor.y)
-            SetCursorPos(anchor.x, anchor.y);
+        LONG dx = p.x - park.x, dy = p.y - park.y; /* dy: down the screen */
+        if (dx || dy)
+            SetCursorPos(park.x, park.y);
         if (dx) {
             float deg = (float)dx * s->mouse_turn_speed;
             camera_free_turn(s->invert_mouse_turn ? -deg : deg);
@@ -225,6 +244,19 @@ void kbm_tick(double now, int await)
         } else if (turning && now - moved_at > REST_LOG_SECONDS) {
             camera_free_turn_end("mouse");
             turning = 0;
+        }
+        if (dy) {
+            float deg = -(float)dy * s->mouse_tilt_speed;
+            if (camera_tilt(s->invert_mouse_tilt ? -deg : deg)) {
+                tilting = 1;
+                tilted_at = now;
+            } else if (!tilt_refused) {
+                tilt_refused = 1;
+                log_line("camera mode: tilt left as it is: not the Default View at rest (mouse)");
+            }
+        } else if (tilting && now - tilted_at > REST_LOG_SECONDS) {
+            camera_tilt_end("mouse");
+            tilting = 0;
         }
     }
     wheel_left += (int)take_all(&wheel);

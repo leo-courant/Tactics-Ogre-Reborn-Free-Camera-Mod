@@ -16,10 +16,15 @@ typedef struct {
     float stick_turn_speed; /* Free Turn, degrees a second at full tilt */
     float mouse_turn_speed; /* Free Turn, degrees per pixel of mouse movement */
     int flick_quarter_turn; /* 1: a quick flick of the stick is a Quarter Turn */
-    int invert_stick_turn, invert_mouse_turn, invert_stick_zoom, invert_wheel_zoom;
+    /* The Tilt (ticket 65): up raises the camera toward looking straight down
+     * unless inverted. */
+    float stick_tilt_speed; /* degrees a second, stick pushed all the way */
+    float mouse_tilt_speed; /* degrees per pixel of mouse movement */
+    int invert_stick_turn, invert_mouse_turn, invert_stick_tilt, invert_mouse_tilt;
+    int invert_dpad_zoom, invert_wheel_zoom; /* invert_dpad_zoom was invert_stick_zoom until ticket 65 */
 
     uint32_t pad_camera_mode, pad_reset_camera; /* button bits (one each) */
-    int pad_left_stick;                          /* 1: the left stick turns and zooms */
+    int pad_left_stick;                          /* 1: the left stick turns and tilts */
 
     /* Windows virtual-key codes (VK_MBUTTON, VK_XBUTTON1/2 for mouse buttons); 0 = unbound. */
     int key_camera_mode, key_turn_left, key_turn_right, key_reset_camera;

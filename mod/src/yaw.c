@@ -42,6 +42,19 @@
  * yaw_animate_by/_to below. The offset rests at any angle (ADR 0007, which
  * brought the Free Turn back in ticket 64). Ticket 06's debug keys ([ ] \)
  * were removed in ticket 10.
+ *
+ * The Tilt (ticket 65, ADR 0007). The player can also hold the Default View's
+ * tilt anywhere from its own 30 degrees up to TILT_MAX (45), at any turn. The
+ * same turned copy is tilted first: eye, up and forward turn about the
+ * horizontal axis through the pivot square to the stock line of sight, then
+ * about the vertical axis by the yaw. So the tilt means the same thing on
+ * screen at every angle. The tilt is scaled by how far the camera's own tilt
+ * is from the Bird's-eye View's: whole in the Default View, nothing in a
+ * Bird's-eye View, in between during the game's 0.3 s view step, which so
+ * rises from the held tilt into the Bird's-eye View and comes back down onto
+ * it. The game's sprite billboards follow the view's tilt by themselves
+ * (0x28b96a: built from the view View build returns; ticket 49). At 30
+ * degrees the tilt is none and everything is as before ticket 65.
  */
 
 #include <math.h>
@@ -128,6 +141,22 @@ static int lock_ready;
 #define LOCK() (lock_ready ? EnterCriticalSection(&lock) : (void)0)
 #define UNLOCK() (lock_ready ? LeaveCriticalSection(&lock) : (void)0)
 
+/* The Tilt: how far the Default View looks down, in degrees below the
+ * horizontal, [TILT_MIN, TILT_MAX]. TILT_MIN is the game's own. Analysis
+ * tools can set it through the marker (tools/memscan/tilt.py). */
+#define TILT_MIN 30.0f
+#define TILT_MAX 45.0f
+static volatile struct {
+    char marker[16];
+    float degrees;
+} tilt = {"TORFC-TILT-DEGS", TILT_MIN};
+
+/* Reset Camera's eased tilt back to TILT_MIN. */
+static struct {
+    int on;
+    float from, to, t, seconds;
+} tilt_anim;
+
 static void set_yaw_quiet(float degrees)
 {
     float d = wrap360(degrees);
@@ -209,23 +238,39 @@ static void step_animation(float dt)
     UNLOCK();
 }
 
-/* Turn v about the vertical axis: the same sense as tools/memscan/turn.py. */
-static void turn_vec(float *v, float c, float s)
+static void step_tilt_animation(float dt)
 {
-    float x = v[0], z = v[2];
-    v[0] = x * c + z * s;
-    v[2] = -x * s + z * c;
+    LOCK();
+    if (tilt_anim.on) {
+        tilt_anim.t += dt;
+        float u = tilt_anim.t >= tilt_anim.seconds ? 1.0f : tilt_anim.t / tilt_anim.seconds;
+        float e = u * u * (3.0f - 2.0f * u);
+        tilt.degrees = u >= 1.0f ? tilt_anim.to : tilt_anim.from + (tilt_anim.to - tilt_anim.from) * e;
+        if (u >= 1.0f)
+            tilt_anim.on = 0;
+    }
+    UNLOCK();
 }
 
-/* A turned copy of the camera: the eye goes round the vertical axis through
- * the pivot, and up and forward turn with it. The pivot is the look-at target,
- * or for the battle camera the ground point on the stock line of sight through
- * it (ground.c, ticket 37), in which case the target turns round it too. The
+/* v turned by the row-major 3x3 rotation m. With m a pure yaw (the tilt
+ * none) this is exactly the turn before ticket 65: x c + z s, y, -x s + z c. */
+static void mat_apply(const float m[9], float *v)
+{
+    float x = v[0], y = v[1], z = v[2];
+    v[0] = m[0] * x + m[1] * y + m[2] * z;
+    v[1] = m[3] * x + m[4] * y + m[5] * z;
+    v[2] = m[6] * x + m[7] * y + m[8] * z;
+}
+
+/* A turned copy of the camera: the eye goes round the pivot by the rotation m
+ * (yaw_camera_rotation: the tilt, then the yaw about the vertical axis), and
+ * up and forward turn with it. The pivot is the look-at target, or for the
+ * battle camera the ground point on the stock line of sight through it
+ * (ground.c, ticket 37), in which case the target turns round it too. The
  * effective eye and target are the stored ones plus their offsets, as View
  * build adds them. */
-static void turn_camera(uint8_t *cam, float degrees, const float *ground)
+static void turn_camera(uint8_t *cam, const float m[9], const float *ground)
 {
-    float a = degrees * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
     float *eye = (float *)(cam + CAM_EYE), *eye_off = (float *)(cam + CAM_EYE_OFFSET);
     float *target = (float *)(cam + CAM_TARGET), *target_off = (float *)(cam + CAM_TARGET_OFFSET);
     float pivot[3], rel[3], trel[3];
@@ -234,16 +279,16 @@ static void turn_camera(uint8_t *cam, float degrees, const float *ground)
         rel[i] = eye[i] + eye_off[i] - pivot[i];
         trel[i] = target[i] + target_off[i] - pivot[i];
     }
-    turn_vec(rel, c, s);
+    mat_apply(m, rel);
     for (int i = 0; i < 3; i++)
         eye[i] = pivot[i] + rel[i] - eye_off[i];
     if (ground) {
-        turn_vec(trel, c, s);
+        mat_apply(m, trel);
         for (int i = 0; i < 3; i++)
             target[i] = pivot[i] + trel[i] - target_off[i];
     }
-    turn_vec((float *)(cam + CAM_UP), c, s);
-    turn_vec((float *)(cam + CAM_FORWARD), c, s);
+    mat_apply(m, (float *)(cam + CAM_UP));
+    mat_apply(m, (float *)(cam + CAM_FORWARD));
 }
 
 /* Logs each camera object View build is given, once, for ticket 07. */
@@ -321,12 +366,110 @@ static float view_turn(const uint8_t *cam, float offset)
     return turn > 359.99f || turn < 0.01f ? 0.0f : turn;
 }
 
+/* How much of the Tilt this camera gets: 1 at the Default View's tilt (or
+ * less), 0 at the Bird's-eye View's, linear in degrees between. The view
+ * seen, stock + held tilt * share, then only ever rises during a view step
+ * into a Bird's-eye View (TILT_MAX is well below the Bird's-eye View's). */
+#define TILT_BIRDS_EYE_DEGREES 84.2894f /* asin(0.995) */
+
+static float tilt_share(const uint8_t *cam)
+{
+    float sn = tilt_sine(cam);
+    sn = sn < -1.0f ? -1.0f : sn > 1.0f ? 1.0f : sn;
+    float stock = asinf(sn) * (180.0f / 3.14159265358979f);
+    float u = (TILT_BIRDS_EYE_DEGREES - stock) / (TILT_BIRDS_EYE_DEGREES - TILT_MIN);
+    return u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+}
+
+static float clamp_tilt(float d)
+{
+    return d < TILT_MIN ? TILT_MIN : d > TILT_MAX ? TILT_MAX : d;
+}
+
+float yaw_tilt_degrees(void)
+{
+    return tilt.degrees;
+}
+
+int yaw_tilt_by(float degrees)
+{
+    /* Only in the Default View at rest: a Bird's-eye View has its own tilt,
+     * and the held one comes back with the Default View. */
+    if (!battle_camera || tilt_share(battle_camera) < 0.999f)
+        return 0;
+    LOCK();
+    tilt_anim.on = 0;
+    tilt.degrees = clamp_tilt(tilt.degrees + degrees);
+    UNLOCK();
+    return 1;
+}
+
+void yaw_tilt_animate_to(float degrees)
+{
+    LOCK();
+    float to = clamp_tilt(degrees), from = tilt.degrees;
+    tilt_anim.on = fabsf(to - from) > 0.001f;
+    tilt_anim.from = from, tilt_anim.to = to, tilt_anim.t = 0.0f;
+    float s = 0.3f * sqrtf(fabsf(to - from) / (TILT_MAX - TILT_MIN));
+    tilt_anim.seconds = s < 0.12f ? 0.12f : s;
+    if (!tilt_anim.on)
+        tilt.degrees = to;
+    UNLOCK();
+}
+
+/* The rotation View build gives a camera, as a row-major 3x3 matrix: the tilt
+ * by tilt_degrees about the horizontal axis square to the stock line of
+ * sight (a positive angle looks further down), then the yaw about the
+ * vertical axis. 0 when it is none (m untouched). */
+static int rotation_for(const uint8_t *cam, float yaw_degrees, float tilt_degrees, float m[9])
+{
+    if (yaw_degrees == 0.0f && tilt_degrees == 0.0f)
+        return 0;
+    float a = yaw_degrees * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
+    /* The yaw, the same sense as tools/memscan/turn.py: x' = x c + z s,
+     * z' = -x s + z c. */
+    float y[9] = {c, 0.0f, s, 0.0f, 1.0f, 0.0f, -s, 0.0f, c};
+    if (tilt_degrees == 0.0f) {
+        memcpy(m, y, sizeof y);
+        return 1;
+    }
+    float f[3], dist;
+    memcpy(&dist, cam + CAM_DISTANCE, 4);
+    if (dist != 0.0f) {
+        memcpy(f, cam + CAM_FORWARD, sizeof f);
+    } else {
+        const float *e = (const float *)(cam + CAM_EYE), *tg = (const float *)(cam + CAM_TARGET);
+        for (int i = 0; i < 3; i++)
+            f[i] = tg[i] - e[i];
+    }
+    float hn = sqrtf(f[0] * f[0] + f[2] * f[2]);
+    if (!(hn > 1e-4f)) { /* looking straight down: no axis */
+        if (yaw_degrees == 0.0f)
+            return 0;
+        memcpy(m, y, sizeof y);
+        return 1;
+    }
+    /* Axis k = Y x h, h the line of sight laid flat: turning about it by a
+     * positive angle takes h down, since k x h = -Y (Rodrigues). */
+    float k[3] = {f[2] / hn, 0.0f, -f[0] / hn};
+    float b = tilt_degrees * (3.14159265358979f / 180.0f), cb = cosf(b), sb = sinf(b), v = 1.0f - cb;
+    float t[9] = {
+        cb + k[0] * k[0] * v,        k[0] * k[1] * v - k[2] * sb, k[0] * k[2] * v + k[1] * sb,
+        k[1] * k[0] * v + k[2] * sb, cb + k[1] * k[1] * v,        k[1] * k[2] * v - k[0] * sb,
+        k[2] * k[0] * v - k[1] * sb, k[2] * k[1] * v + k[0] * sb, cb + k[2] * k[2] * v,
+    };
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            m[i * 3 + j] = y[i * 3 + 0] * t[0 * 3 + j] + y[i * 3 + 1] * t[1 * 3 + j] + y[i * 3 + 2] * t[2 * 3 + j];
+    return 1;
+}
+
 #define CAM_ACTIVE 0x18f
 #define ACTION_SLOT 3
 #define TRANSITION_SLOT 4
 #define EASE_SECONDS 0.3f
 
-static float last_view_turn;
+static float last_view_turn, last_view_tilt;
 static float frame_to_eye[3];
 static int frame_to_eye_set;
 static float context = 0.0f; /* 0 = unturned camera in use, 1 = turned; eased */
@@ -374,6 +517,31 @@ float yaw_camera_turn(const uint8_t *cam)
     return turn_for(cam);
 }
 
+/* The tilt for this camera now, in degrees past the game's own: the held
+ * Tilt, by the camera's share of it, scaled as the yaw by the context. */
+static float tilt_for(const uint8_t *cam)
+{
+    if (context <= 0.0f || slot_of(cam) < 0 || tilt.degrees <= TILT_MIN)
+        return 0.0f;
+    float t = (tilt.degrees - TILT_MIN) * tilt_share(cam) * context;
+    return t < 0.001f ? 0.0f : t;
+}
+
+float yaw_camera_tilt(const uint8_t *cam)
+{
+    return tilt_for(cam);
+}
+
+float yaw_view_tilt(void)
+{
+    return last_view_tilt;
+}
+
+int yaw_camera_rotation(const uint8_t *cam, float m[9])
+{
+    return rotation_for(cam, turn_for(cam), tilt_for(cam), m);
+}
+
 int yaw_ground_pivot(const uint8_t *cam, float out[3])
 {
     return cam == battle_camera ? ground_pivot(cam, out) : PIVOT_TARGET;
@@ -401,6 +569,10 @@ static void watch_battle(void)
     if (was_active >= 0 && active != was_active) {
         log_line("yaw: battle camera %s: Reset Camera", active ? "activated (Battle start)" : "released (Battle end)");
         set_yaw(0.0f);
+        LOCK();
+        tilt_anim.on = 0;
+        tilt.degrees = TILT_MIN;
+        UNLOCK();
         context = context_target = 0.0f;
     }
     was_active = active;
@@ -421,6 +593,7 @@ static void frame_view_started(const uint8_t *cam)
         dt = 0.1f;
 
     step_animation(dt);
+    step_tilt_animation(dt);
     note_frame_camera(cam);
     watch_battle();
     static float logged = 0.0f;
@@ -429,6 +602,16 @@ static void frame_view_started(const uint8_t *cam)
     } else if (yaw.degrees != logged) {
         logged = yaw.degrees;
         log_line("yaw offset: %.0f degrees", (double)logged);
+    }
+    { /* the Tilt, once it has stayed put for a quarter second */
+        static float tilt_logged = TILT_MIN, tilt_seen = TILT_MIN, still;
+        if (tilt.degrees != tilt_seen) {
+            tilt_seen = tilt.degrees;
+            still = 0.0f;
+        } else if (tilt_seen != tilt_logged && (still += dt) >= 0.25f) {
+            tilt_logged = tilt_seen;
+            log_line("tilt: %.1f degrees", (double)tilt_logged);
+        }
     }
     int slot = slot_of(cam);
     if (slot == 0 || slot == ACTION_SLOT)
@@ -442,16 +625,17 @@ static void frame_view_started(const uint8_t *cam)
         context = context - step < context_target ? context_target : context - step;
 
     last_view_turn = turn_for(cam);
+    last_view_tilt = tilt_for(cam);
     { /* the direction toward the eye, as View build will see it (ticket 21) */
         const float *eye = (const float *)(cam + CAM_EYE), *eye_off = (const float *)(cam + CAM_EYE_OFFSET);
         const float *target = (const float *)(cam + CAM_TARGET), *target_off = (const float *)(cam + CAM_TARGET_OFFSET);
-        float d[3], n = 0.0f;
+        float d[3], n = 0.0f, m[9];
         for (int i = 0; i < 3; i++) {
             d[i] = eye[i] + eye_off[i] - target[i] - target_off[i];
             n += d[i] * d[i];
         }
-        float a = last_view_turn * (3.14159265358979f / 180.0f);
-        turn_vec(d, cosf(a), sinf(a));
+        if (rotation_for(cam, last_view_turn, last_view_tilt, m))
+            mat_apply(m, d);
         if (n > 1e-6f) {
             n = sqrtf(n);
             for (int i = 0; i < 3; i++)
@@ -460,7 +644,7 @@ static void frame_view_started(const uint8_t *cam)
         }
     }
     if (battle_camera[CAM_ACTIVE]) /* in a Battle: its map is the one loaded */
-        ground_frame(battle_camera, turn_for(battle_camera), dt);
+        ground_frame(battle_camera, turn_for(battle_camera), tilt_for(battle_camera), dt);
     else
         ground_reset();
     facing_update(last_view_turn);
@@ -484,13 +668,13 @@ static void *view_build_hook(float *out, const uint8_t *cam)
     note_camera(cam);
     if (frame_view_return ? __builtin_return_address(0) == frame_view_return : cam == battle_camera)
         frame_view_started(cam);
-    float turn = hold_stock && cam == battle_camera ? 0.0f : turn_for(cam);
-    if (turn == 0.0f)
+    float m[9];
+    if ((hold_stock && cam == battle_camera) || !yaw_camera_rotation(cam, m))
         return view_build(out, cam);
     _Alignas(16) uint8_t copy[CAMERA_SIZE];
     memcpy(copy, cam, CAMERA_SIZE);
     float ground[3];
-    turn_camera(copy, turn, yaw_ground_pivot(cam, ground) != PIVOT_TARGET ? ground : NULL);
+    turn_camera(copy, m, yaw_ground_pivot(cam, ground) != PIVOT_TARGET ? ground : NULL);
     return view_build(out, copy);
 }
 
@@ -545,7 +729,7 @@ void yaw_install(uint8_t *exe_base, code_range text)
         return;
     }
     log_line("yaw: View build at RVA %#llx (analysis copy: 0x28b200) hooked; battle camera at RVA %#llx "
-             "(0xce1c30); offset at %p",
+             "(0xce1c30); offset at %p, tilt at %p",
              (unsigned long long)(entry - exe_base), (unsigned long long)(battle_camera - exe_base),
-             (void *)&yaw.degrees);
+             (void *)&yaw.degrees, (void *)&tilt.degrees);
 }

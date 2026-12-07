@@ -25,9 +25,9 @@
  * press), and a quick tap of the Camera Mode button is replayed.
  *
  * In Camera Mode (the Camera Mode button held, entered while Awaiting Input;
- * LT by default) the game gets a neutral pad, with one exception: when the
- * camera stick is pushed mostly up or down, that becomes the right stick's
- * up/down alone, so the game steps its own zoom.
+ * LT by default) the game gets a neutral pad, with one exception: the
+ * D-pad's up/down becomes the right stick's up/down alone, so the game steps
+ * its own zoom (it was the camera stick's up/down until ticket 65).
  *   - Camera stick left/right (ticket 64, ADR 0007): a push past STICK_START
  *     starts a Free Turn at once, faster the further the stick leans, and
  *     the view stays wherever the stick comes back to the middle (no
@@ -35,7 +35,13 @@
  *     FLICK_SECONDS is a Quarter Turn instead: an eased turn on to the next
  *     Quarter Angle that way from where the view was heading, so flicks
  *     chain. Off, every push turns freely.
- *   - Reset button (L3): Reset Camera, eased.
+ *   - Camera stick up/down (ticket 65, ADR 0007): the Tilt, held smoothly. A
+ *     push mostly up or down past TILT_START tilts at a speed growing with
+ *     the push (the square of how far past TILT_DEAD it is, times the speed
+ *     setting) until the stick is back inside TILT_DEAD. Up raises the
+ *     camera (from 30 toward 45 degrees). Only in the Default View: in a
+ *     Bird's-eye View the push does nothing (yaw_tilt_by).
+ *   - Reset button (L3): Reset Camera, eased: the turn to 0, the tilt to 30.
  *   - The Camera Mode button let go within TAP_SECONDS, with nothing else
  *     touched: the game gets a press of TAP_REPLAY_SECONDS (so L2's Chariot
  *     Tarot keeps working).
@@ -50,6 +56,7 @@
 #include <xinput.h>
 
 #include "camera_mode.h"
+#include "ground.h"
 #include "hook.h"
 #include "kbm.h"
 #include "log.h"
@@ -79,6 +86,8 @@ static const char CAMERA_INPUT_PATTERN[] =
 #define STICK_START 0.5f       /* a stick gesture starts past this */
 #define STICK_CENTRE 0.3f      /* and ends back inside this */
 #define FLICK_SECONDS 0.2      /* a push let go sooner is a Quarter Turn */
+#define TILT_START 0.3f        /* a push mostly up or down past this starts a tilt */
+#define TILT_DEAD 0.2f         /* which tilts past this, and ends back inside it */
 /* Pushing the stick right (or a Quarter Turn right) turns the view the way
  * the game's own right-stick view step does: its right Bird's-eye View turns
  * the map anticlockwise on screen, which is a falling Yaw Offset (cursor.c:
@@ -201,7 +210,21 @@ void camera_free_turn_end(const char *by)
 void camera_reset(const char *by)
 {
     yaw_animate_to(0.0f);
+    yaw_tilt_animate_to(30.0f);
     log_line("camera mode: Reset Camera (%s)", by);
+}
+
+int camera_tilt(float degrees_up)
+{
+    if (!yaw_tilt_by(degrees_up))
+        return 0;
+    ground_note_tilt();
+    return 1;
+}
+
+void camera_tilt_end(const char *by)
+{
+    log_line("camera mode: tilt (%s) let go at %.1f degrees", by, (double)yaw_tilt_degrees());
 }
 
 void camera_zoom_step(int in)
@@ -211,7 +234,7 @@ void camera_zoom_step(int in)
 
 /* ---- The controller ---- */
 
-enum { GESTURE_NONE, GESTURE_TURN, GESTURE_ZOOM };
+enum { GESTURE_NONE, GESTURE_TURN, GESTURE_TILT };
 
 typedef struct {
     int camera_mode, button_was_down;
@@ -221,6 +244,8 @@ typedef struct {
     int gesture, stick_wait; /* stick_wait: deflected on entry; wait for the centre */
     double gesture_at;
     int gesture_right, turned; /* turned: the Free Turn has moved the view */
+    int tilt_moved, tilt_refused; /* this tilt changed the Tilt / was refused */
+    int zoom_logged;         /* the D-pad zoom last logged: +1 up, -1 down, 0 none */
     float gesture_base;      /* where the Yaw Offset was heading when the push began */
     /* After Camera Mode: inputs hidden until let go, and the tap replay. */
     WORD hide_buttons;
@@ -266,8 +291,16 @@ static void end_turn(pad_state *p, double now)
     p->gesture = GESTURE_NONE;
 }
 
+static void end_tilt(pad_state *p)
+{
+    if (p->tilt_moved)
+        camera_tilt_end("stick");
+    p->gesture = GESTURE_NONE;
+}
+
 /* One pad state in Camera Mode: steers the camera, and returns what the game
- * gets (neutral, or just the right stick's up/down for the zoom). */
+ * gets (neutral, or just the right stick's up/down for the zoom, from the
+ * D-pad). */
 static XINPUT_GAMEPAD camera_mode_input(pad_state *p, const XINPUT_GAMEPAD *g, double now, float dt)
 {
     const settings *s = settings_get();
@@ -284,8 +317,18 @@ static XINPUT_GAMEPAD camera_mode_input(pad_state *p, const XINPUT_GAMEPAD *g, d
         camera_reset("controller");
     p->reset_was_down = reset_down;
 
+    /* The zoom, from the D-pad: the game reads it from the right stick's Y,
+     * one step a push. */
+    int zoom = ((g->wButtons & XINPUT_GAMEPAD_DPAD_UP) != 0) - ((g->wButtons & XINPUT_GAMEPAD_DPAD_DOWN) != 0);
+    if (zoom && zoom != p->zoom_logged)
+        log_line("camera mode: zoom %s (d-pad)", zoom > 0 ? "up" : "down");
+    p->zoom_logged = zoom;
+    if (s->invert_dpad_zoom)
+        zoom = -zoom;
+    out.sThumbRY = zoom > 0 ? 32767 : zoom < 0 ? -32768 : 0;
+
     SHORT sx = s->pad_left_stick ? g->sThumbLX : g->sThumbRX, sy = s->pad_left_stick ? g->sThumbLY : g->sThumbRY;
-    float x = axis(sx), size = stick_size(sx, sy);
+    float x = axis(sx), y = axis(sy), size = stick_size(sx, sy);
     if (p->stick_wait) {
         if (size < STICK_CENTRE)
             p->stick_wait = 0;
@@ -293,17 +336,15 @@ static XINPUT_GAMEPAD camera_mode_input(pad_state *p, const XINPUT_GAMEPAD *g, d
     }
     switch (p->gesture) {
     case GESTURE_NONE:
-        if (size <= STICK_START)
-            break;
-        if (fabsf(x) >= fabsf(axis(sy))) {
+        if (size > STICK_START && fabsf(x) >= fabsf(y)) {
             p->gesture = GESTURE_TURN;
             p->gesture_at = now;
             p->gesture_right = (x > 0.0f) != (s->invert_stick_turn != 0);
             p->gesture_base = yaw_target_degrees();
             p->turned = 0;
-        } else {
-            p->gesture = GESTURE_ZOOM;
-            log_line("camera mode: zoom %s (stick)", (sy > 0) != (s->invert_stick_zoom != 0) ? "up" : "down");
+        } else if (fabsf(y) > TILT_START && fabsf(y) > fabsf(x)) {
+            p->gesture = GESTURE_TILT;
+            p->tilt_moved = p->tilt_refused = 0;
         }
         break;
     case GESTURE_TURN: {
@@ -323,13 +364,24 @@ static XINPUT_GAMEPAD camera_mode_input(pad_state *p, const XINPUT_GAMEPAD *g, d
         }
         break;
     }
-    case GESTURE_ZOOM:
-        if (size < STICK_CENTRE)
-            p->gesture = GESTURE_NONE;
+    case GESTURE_TILT:
+        if (size < TILT_DEAD)
+            end_tilt(p);
         break;
     }
-    if (p->gesture == GESTURE_ZOOM)
-        out.sThumbRY = s->invert_stick_zoom ? (SHORT)(sy == -32768 ? 32767 : -sy) : sy;
+    if (p->gesture == GESTURE_TILT) {
+        float u = (fabsf(y) - TILT_DEAD) / (1.0f - TILT_DEAD);
+        u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+        float deg = s->stick_tilt_speed * u * u * dt * (y > 0.0f ? 1.0f : -1.0f) * (s->invert_stick_tilt ? -1.0f : 1.0f);
+        if (deg != 0.0f) {
+            if (camera_tilt(deg))
+                p->tilt_moved = 1;
+            else if (!p->tilt_refused) {
+                p->tilt_refused = 1;
+                log_line("camera mode: tilt left as it is: not the Default View at rest (stick)");
+            }
+        }
+    }
     return out;
 }
 
@@ -340,6 +392,7 @@ static void enter_camera_mode(pad_state *p, const XINPUT_GAMEPAD *g, double now)
     p->entered_at = now;
     p->touched = 0;
     p->gesture = GESTURE_NONE;
+    p->zoom_logged = 0;
     p->stick_wait = s->pad_left_stick ? stick_size(g->sThumbLX, g->sThumbLY) >= STICK_CENTRE
                                       : stick_size(g->sThumbRX, g->sThumbRY) >= STICK_CENTRE;
     p->reset_was_down = held(g, s->pad_reset_camera);
@@ -362,6 +415,8 @@ static void leave_camera_mode(pad_state *p, const XINPUT_GAMEPAD *g, double now,
 {
     if (p->gesture == GESTURE_TURN)
         end_turn(p, now);
+    else if (p->gesture == GESTURE_TILT)
+        end_tilt(p);
     p->camera_mode = 0;
     p->gesture = GESTURE_NONE;
     hide_held(p, g);
