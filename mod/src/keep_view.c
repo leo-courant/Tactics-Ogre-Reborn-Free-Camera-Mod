@@ -16,7 +16,9 @@
  *     (0x28a740), measured through the turned view. Mode 4 then moves the eye
  *     by right * x - up * y. The box on screen is also wrong once turned
  *     (screen_box_hook below), and its top is air at a turned view's far
- *     corner (ticket 47, the map's shape below).
+ *     corner (ticket 47, the map's shape below). Since ticket 68 a turned
+ *     view's pan stops at the map's outline on screen, not that box
+ *     (outline_cut below).
  *   - Keeping a point in a box in the middle of the screen (0x3a3640, called
  *     from 0x3a7280): it measures in the turned view how far the point is
  *     outside, pushes the eye along right and up, and hands eye + push to "eye
@@ -90,6 +92,11 @@ static const char CAMERA_UPDATE_PATTERN[] =
     "4C 8B DC 55 57 49 8D 6B A1 48 81 EC B8 00 00 00 0F BE 81 8D 01 00 00 48 8B F9 FF C8 41 0F 29 73 D8 "
     "0F 28 F1 83 F8 07 0F 87 ?? ?? ?? ??";
 #define CAMERA_UPDATE_STOLEN 16
+/* Mode 4's load of its scale k (movss xmm2,[rip+disp32]; analysis copy
+ * 0x2918ff, the global 0xce4990): it moves the eye by (R x - U y) t k. */
+#define CAMERA_UPDATE_PAN_SCALE 0x45f
+static const uint8_t PAN_SCALE_LOAD[] = {0xF3, 0x0F, 0x10, 0x15};
+static const float *pan_scale; /* k, or NULL if not found: then no outline cut */
 
 /* The camera object (docs/camera-code.md). The eye-from-point call's third
  * argument is camera + CAM_FORWARD. */
@@ -506,6 +513,185 @@ static void trace_pan_frame(const uint8_t *cam)
     }
 }
 
+/* The map's outline on screen (ticket 68).
+ *
+ * The game's clamp keeps the middle of the screen inside the rectangle around
+ * the map on screen (ticket 47). At 0 degrees that rectangle's top is the
+ * castle, at the far corner; at a turned view whatever stands at the screen's
+ * sides sets it, and a long pan up at 135 or 315 degrees ended with only
+ * backdrop on screen, the middle's line of sight 9 units past the far edge.
+ * On a turned or tilted view the pan's limit is the map's own outline on
+ * screen instead: after the game's clamp, the shift is cut so the middle's
+ * line of sight still meets the map (the game's mesh and the new faces a
+ * turned view draws). A pan so stops with the map's edge in the middle of the
+ * screen, and slides along that edge when pushed across it.
+ *
+ * The middle's line of sight is the line through the pivot along the turned
+ * forward (yaw.c turns eye and target about a pivot on the stock line of
+ * sight). Whether a line meets a triangle is a question in the plane square
+ * to it, so the map is projected onto that plane (axes: the turned screen's
+ * right and up) and the middle is a point there. A shift moves the pivot by
+ * the push mode 4 makes (turned_push), along the ground at a ground pivot:
+ * linear in the shift.
+ *   - If the middle ends over the map, the shift is the game's.
+ *   - If it was over the map and the shift takes it off, it goes to the
+ *     nearest point of the outline instead (at most twice the shift away).
+ *   - If it was already off the map (the game's own moves can leave it so),
+ *     a shift may bring it closer or keep its distance, sliding round the
+ *     outline, but not take it further off.
+ * With no map, or a view the mod doesn't turn, the game's shift stands. */
+#define OUTLINE_ON 0.02f /* world units: this close counts as over the map */
+
+static float (*outline_pts)[2];
+static int outline_cap;
+static int outline_trace_count;
+static int outline_held; /* the last pan frame was cut; a frame without a pan ends the hold (for the log) */
+
+/* The map's vertices projected on the plane with axes a and b, into
+ * outline_pts; their number (whole triangles), 0 with no map. */
+static int outline_project(const float a[3], const float b[3])
+{
+    int count, fcount = 0;
+    uint32_t sum;
+    const hs_vertex *v = hidden_sides_map_mesh(&count, &sum);
+    if (!v || count < 3)
+        return 0;
+    const hs_vertex *f = hidden_sides_turned_faces(&fcount);
+    if (!f || fcount < 0)
+        fcount = 0;
+    count -= count % 3, fcount -= fcount % 3;
+    int total = count + fcount;
+    if (total > outline_cap) {
+        void *grown = realloc(outline_pts, (size_t)total * sizeof *outline_pts);
+        if (!grown)
+            return 0;
+        outline_pts = grown, outline_cap = total;
+    }
+    for (int i = 0; i < total; i++) {
+        const float *pos = i < count ? v[i].pos : f[i - count].pos;
+        outline_pts[i][0] = dot3(pos, a);
+        outline_pts[i][1] = dot3(pos, b);
+    }
+    return total;
+}
+
+static float cross2(const float *o, const float *e, const float *p)
+{
+    return (e[0] - o[0]) * (p[1] - o[1]) - (e[1] - o[1]) * (p[0] - o[0]);
+}
+
+/* How far p lies from the map projected (n vertices of outline_pts): 0 over
+ * it. The nearest point of the map in q. */
+static float outline_distance(int n, const float p[2], float q[2])
+{
+    float best = INFINITY;
+    q[0] = p[0], q[1] = p[1];
+    for (int i = 0; i + 2 < n; i += 3) {
+        const float *A = outline_pts[i], *B = outline_pts[i + 1], *C = outline_pts[i + 2];
+        float x0 = fminf(fminf(A[0], B[0]), C[0]), x1 = fmaxf(fmaxf(A[0], B[0]), C[0]);
+        float y0 = fminf(fminf(A[1], B[1]), C[1]), y1 = fmaxf(fmaxf(A[1], B[1]), C[1]);
+        float bx = fmaxf(fmaxf(x0 - p[0], p[0] - x1), 0.0f), by = fmaxf(fmaxf(y0 - p[1], p[1] - y1), 0.0f);
+        if (bx * bx + by * by >= best * best)
+            continue;
+        if (fabsf(cross2(A, B, C)) > 1e-6f) { /* seen edge-on, only its edges count */
+            float d1 = cross2(A, B, p), d2 = cross2(B, C, p), d3 = cross2(C, A, p);
+            if ((d1 >= 0.0f && d2 >= 0.0f && d3 >= 0.0f) || (d1 <= 0.0f && d2 <= 0.0f && d3 <= 0.0f)) {
+                q[0] = p[0], q[1] = p[1];
+                return 0.0f;
+            }
+        }
+        const float *e[3][2] = {{A, B}, {B, C}, {C, A}};
+        for (int k = 0; k < 3; k++) {
+            const float *s0 = e[k][0], *s1 = e[k][1];
+            float ex = s1[0] - s0[0], ey = s1[1] - s0[1], ee = ex * ex + ey * ey;
+            float u = ee > 0.0f ? ((p[0] - s0[0]) * ex + (p[1] - s0[1]) * ey) / ee : 0.0f;
+            u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+            float cx = s0[0] + u * ex, cy = s0[1] + u * ey;
+            float dd = sqrtf((p[0] - cx) * (p[0] - cx) + (p[1] - cy) * (p[1] - cy));
+            if (dd < best)
+                best = dd, q[0] = cx, q[1] = cy;
+        }
+    }
+    return best;
+}
+
+/* The shift (*x, *y) cut so the middle stays over the map's outline, as
+ * above, for the pan mode 4 is about to make: r the stock right (unit), up
+ * the stock up then, d the stock line of sight, m the view's rotation, pivot
+ * the point it turns about (at a ground pivot, on_ground), scale mode 4's t k
+ * (the push turned_push gives is in shift units). Returns 1 if the shift was
+ * changed. */
+static int outline_cut(const uint8_t *cam, const float m[9], const float r[3], const float *up, const float d[3],
+                       int on_ground, const float pivot[3], float scale, float *x, float *y)
+{
+    int was_held = outline_held;
+    outline_held = 0;
+    float f[3], u[3], a[3], b[3], fu, n = sqrtf(dot3(d, d));
+    if (n < 1e-6f)
+        return 0;
+    for (int i = 0; i < 3; i++)
+        f[i] = d[i] / n;
+    fu = dot3(f, up);
+    for (int i = 0; i < 3; i++)
+        u[i] = up[i] - fu * f[i];
+    n = sqrtf(dot3(u, u));
+    if (n < 1e-6f)
+        return 0;
+    for (int i = 0; i < 3; i++)
+        u[i] /= n;
+    if (!(scale > 0.0f) || !isfinite(scale))
+        return 0;
+    rotate(a, m, r);
+    rotate(b, m, u);
+    int count = outline_project(a, b);
+    if (count == 0)
+        return 0;
+
+    /* Where a unit shift in x and in y takes the middle, in the plane. */
+    float e[2][2];
+    for (int k = 0; k < 2; k++) {
+        float push[3], fixed[3];
+        for (int i = 0; i < 3; i++)
+            push[i] = k == 0 ? r[i] : -up[i];
+        if (!turned_push(fixed, push, d, up, m, on_ground))
+            return 0;
+        if (on_ground && f[1] < -0.1f) { /* the pivot slides along the line of sight onto its height */
+            float s = fixed[1] / f[1];
+            for (int i = 0; i < 3; i++)
+                fixed[i] -= s * f[i];
+        }
+        e[k][0] = dot3(fixed, a) * scale;
+        e[k][1] = dot3(fixed, b) * scale;
+    }
+    float c[2] = {dot3(pivot, a), dot3(pivot, b)}, qc[2], q[2];
+    float p[2] = {c[0] + *x * e[0][0] + *y * e[1][0], c[1] + *x * e[0][1] + *y * e[1][1]};
+    float dc = outline_distance(count, c, qc), dp = outline_distance(count, p, q);
+    if (trace_pan && outline_trace_count < 20000) {
+        outline_trace_count++;
+        log_line("pan: outline: middle %.3f from the map, after the game's shift %.3f", (double)dc, (double)dp);
+    }
+    if (dp <= fmaxf(dc, OUTLINE_ON))
+        return 0;
+    float keep = dc > OUTLINE_ON ? dc / dp : 0.0f;
+    float to[2] = {q[0] + (p[0] - q[0]) * keep - c[0], q[1] + (p[1] - q[1]) * keep - c[1]};
+    float det = e[0][0] * e[1][1] - e[0][1] * e[1][0], nx = 0.0f, ny = 0.0f;
+    if (fabsf(det) > 1e-12f) {
+        nx = (to[0] * e[1][1] - to[1] * e[1][0]) / det;
+        ny = (e[0][0] * to[1] - e[0][1] * to[0]) / det;
+    }
+    static int logged;
+    if (!was_held && logged < 60) {
+        logged++;
+        log_line("keep view: pan held at the map's outline at %.0f degrees, tilted %.1f more: the middle %.2f from the "
+                 "map, the game's shift (%.3f, %.3f) would take it %.2f off: (%.3f, %.3f)%s",
+                 (double)yaw_camera_turn(cam), (double)yaw_camera_tilt(cam), (double)dc, (double)*x, (double)*y,
+                 (double)dp, (double)nx, (double)ny, logged == 60 ? "; no more of these lines" : "");
+    }
+    outline_held = 1;
+    *x = nx, *y = ny;
+    return 1;
+}
+
 static void camera_update_hook(uint8_t *cam, float t)
 {
     float m[9], ground[3];
@@ -513,6 +699,8 @@ static void camera_update_hook(uint8_t *cam, float t)
         trace_pan_frame(cam);
     if (cam[CAM_MODE] == MODE_PAN)
         ground_note_pan();
+    else if (cam == yaw_battle_camera())
+        outline_held = 0;
     if (cam[CAM_MODE] != MODE_PAN || !yaw_camera_rotation(cam, m)) {
         camera_update(cam, t);
         return;
@@ -528,11 +716,19 @@ static void camera_update_hook(uint8_t *cam, float t)
         camera_update(cam, t);
         return;
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3; i++)
         r[i] /= rn;
-        push[i] = r[i] * x - up[i] * y;
+    int kind = yaw_ground_pivot(cam, ground);
+    if (kind == PIVOT_TARGET) {
+        const float *tg = (const float *)(cam + CAM_TARGET), *to = (const float *)(cam + CAM_TARGET_OFFSET);
+        for (int i = 0; i < 3; i++)
+            ground[i] = tg[i] + to[i];
     }
-    if (!turned_push(fixed, push, d, up, m, yaw_ground_pivot(cam, ground) == PIVOT_GROUND)) {
+    if (pan_scale)
+        outline_cut(cam, m, r, up, d, kind == PIVOT_GROUND, ground, t * *pan_scale, &x, &y);
+    for (int i = 0; i < 3; i++)
+        push[i] = r[i] * x - up[i] * y;
+    if (!turned_push(fixed, push, d, up, m, kind == PIVOT_GROUND)) {
         camera_update(cam, t);
         return;
     }
@@ -546,7 +742,19 @@ static void camera_update_hook(uint8_t *cam, float t)
     *px = dot3(fixed, r);
     *py = -dot3(fixed, up) / uu;
     camera_update(cam, t);
-    *px = x, *py = y; /* the game's own shift, for the clamp and the next frame */
+    static int scale_logged;
+    if (pan_scale && scale_logged < 3 && dot3(fixed, fixed) > 1e-10f) { /* the outline's model of mode 4's move */
+        scale_logged++;
+        const float *eye = (const float *)(cam + CAM_EYE);
+        float moved[3] = {eye[0] - eye0[0], eye[1] - eye0[1], eye[2] - eye0[2]};
+        log_line("keep view: pan move %.4f along the push, %.4f across it; the outline's model says %.4f (t %.3f, k "
+                 "%.4f)",
+                 (double)(dot3(moved, fixed) / sqrtf(dot3(fixed, fixed))),
+                 (double)sqrtf(fmaxf(dot3(moved, moved) - dot3(moved, fixed) * dot3(moved, fixed) / dot3(fixed, fixed),
+                                     0.0f)),
+                 (double)(t * *pan_scale * sqrtf(dot3(fixed, fixed))), (double)t, (double)*pan_scale);
+    }
+    *px = x, *py = y; /* the shift on the turned screen, as the game's own (cut to the map's outline, ticket 68) */
 }
 
 /* The map's box on screen (RVA 0x28a740): out = {left, right, top, bottom}
@@ -581,19 +789,24 @@ static screen_box_fn screen_box;
 #define SHAPE_MAX_BUCKETS 1024 /* along x or z */
 
 static struct {
-    const hs_vertex *mesh;
-    int count;
+    const hs_vertex *mesh, *faces;
+    int count, faces_count;
     uint32_t sum;
     float (*points)[3];
     int n;
 } shape;
 
-static int shape_build(const hs_vertex *v, int count)
+/* Vertex i of the mesh (count vertices) followed by the turned view's new
+ * faces (ticket 68: the pan's box then holds all the outline the pan keeps
+ * the middle of the screen in). */
+#define SHAPE_VERTEX(i) ((i) < count ? &v[i] : &f[(i) - count])
+
+static int shape_build(const hs_vertex *v, int count, const hs_vertex *f, int fcount)
 {
-    int x0 = INT32_MAX, x1 = INT32_MIN, z0 = INT32_MAX, z1 = INT32_MIN;
-    for (int i = 0; i < count; i++) {
-        int x = (int)floorf(v[i].pos[0] * SHAPE_BUCKETS_PER_CELL + 0.5f),
-            z = (int)floorf(v[i].pos[2] * SHAPE_BUCKETS_PER_CELL + 0.5f);
+    int x0 = INT32_MAX, x1 = INT32_MIN, z0 = INT32_MAX, z1 = INT32_MIN, total = count + fcount;
+    for (int i = 0; i < total; i++) {
+        int x = (int)floorf(SHAPE_VERTEX(i)->pos[0] * SHAPE_BUCKETS_PER_CELL + 0.5f),
+            z = (int)floorf(SHAPE_VERTEX(i)->pos[2] * SHAPE_BUCKETS_PER_CELL + 0.5f);
         x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1;
         z0 = z < z0 ? z : z0, z1 = z > z1 ? z : z1;
     }
@@ -608,15 +821,15 @@ static int shape_build(const hs_vertex *v, int count)
     memset(lo, 0xff, (size_t)w * h * sizeof *lo);
     memset(hi, 0xff, (size_t)w * h * sizeof *hi);
     int columns = 0;
-    for (int i = 0; i < count; i++) {
-        int x = (int)floorf(v[i].pos[0] * SHAPE_BUCKETS_PER_CELL + 0.5f),
-            z = (int)floorf(v[i].pos[2] * SHAPE_BUCKETS_PER_CELL + 0.5f);
+    for (int i = 0; i < total; i++) {
+        const float *pos = SHAPE_VERTEX(i)->pos;
+        int x = (int)floorf(pos[0] * SHAPE_BUCKETS_PER_CELL + 0.5f), z = (int)floorf(pos[2] * SHAPE_BUCKETS_PER_CELL + 0.5f);
         int k = (z - z0) * w + (x - x0);
         if (lo[k] < 0)
             columns++, lo[k] = hi[k] = i;
-        else if (v[i].pos[1] < v[lo[k]].pos[1])
+        else if (pos[1] < SHAPE_VERTEX(lo[k])->pos[1])
             lo[k] = i;
-        else if (v[i].pos[1] > v[hi[k]].pos[1])
+        else if (pos[1] > SHAPE_VERTEX(hi[k])->pos[1])
             hi[k] = i;
     }
     shape.points = malloc((size_t)columns * 2 * sizeof *shape.points);
@@ -624,9 +837,9 @@ static int shape_build(const hs_vertex *v, int count)
         for (int k = 0; k < w * h; k++) {
             if (lo[k] < 0)
                 continue;
-            memcpy(shape.points[shape.n++], v[lo[k]].pos, sizeof *shape.points);
+            memcpy(shape.points[shape.n++], SHAPE_VERTEX(lo[k])->pos, sizeof *shape.points);
             if (hi[k] != lo[k])
-                memcpy(shape.points[shape.n++], v[hi[k]].pos, sizeof *shape.points);
+                memcpy(shape.points[shape.n++], SHAPE_VERTEX(hi[k])->pos, sizeof *shape.points);
         }
     }
     free(lo), free(hi);
@@ -635,11 +848,13 @@ static int shape_build(const hs_vertex *v, int count)
         for (int j = 0; j < 3; j++)
             b0[j] = fminf(b0[j], shape.points[i][j]), b1[j] = fmaxf(b1[j], shape.points[i][j]);
     log_line("keep view: the map's shape for the pan's box on a turned view: %d points, the tops and feet of %d "
-             "columns of its %d vertices, from (%.2f, %.2f, %.2f) to (%.2f, %.2f, %.2f)",
-             shape.n, columns, count, (double)b0[0], (double)b0[1], (double)b0[2], (double)b1[0], (double)b1[1],
-             (double)b1[2]);
+             "columns of its %d vertices and %d of the turned view's new faces, from (%.2f, %.2f, %.2f) to (%.2f, "
+             "%.2f, %.2f)",
+             shape.n, columns, count, fcount, (double)b0[0], (double)b0[1], (double)b0[2], (double)b1[0],
+             (double)b1[1], (double)b1[2]);
     return shape.n;
 }
+#undef SHAPE_VERTEX
 
 /* The box on screen around the map's own shape, or 0 with no map. */
 static int shape_on_screen(float box[4], char unzoomed)
@@ -649,11 +864,15 @@ static int shape_on_screen(float box[4], char unzoomed)
     const hs_vertex *v = hidden_sides_map_mesh(&count, &sum);
     if (!v)
         return 0;
-    if (v != shape.mesh || count != shape.count || sum != shape.sum) {
+    int fcount = 0;
+    const hs_vertex *f = hidden_sides_turned_faces(&fcount);
+    if (!f)
+        fcount = 0;
+    if (v != shape.mesh || count != shape.count || sum != shape.sum || f != shape.faces || fcount != shape.faces_count) {
         free(shape.points);
         memset(&shape, 0, sizeof shape);
-        shape.mesh = v, shape.count = count, shape.sum = sum;
-        shape_build(v, count);
+        shape.mesh = v, shape.count = count, shape.sum = sum, shape.faces = f, shape.faces_count = fcount;
+        shape_build(v, count, f, fcount);
     }
     if (shape.n == 0)
         return 0;
@@ -725,6 +944,15 @@ static void install_pan(uint8_t *exe_base, code_range text)
     }
     camera_update = (camera_update_fn)g;
     trace_pan = GetEnvironmentVariableW(L"TORFC_TRACE_PAN", NULL, 0) != 0;
+    if (memcmp(entry + CAMERA_UPDATE_PAN_SCALE, PAN_SCALE_LOAD, sizeof PAN_SCALE_LOAD) == 0) {
+        pan_scale = (const float *)hook_rip_target(entry + CAMERA_UPDATE_PAN_SCALE, 4, 8);
+        log_line("keep view: mode 4's scale at RVA %#llx (analysis copy: 0xce4990); a turned view's pan stops at the "
+                 "map's outline",
+                 (unsigned long long)((const uint8_t *)pan_scale - exe_base));
+    } else {
+        log_line("keep view: mode 4's scale isn't at +%#x; a turned view's pan stops at the map's box as before",
+                 CAMERA_UPDATE_PAN_SCALE);
+    }
     log_line("keep view: camera update at RVA %#llx (analysis copy: 0x2914a0) and screen box at RVA %#llx "
              "(0x28a740) hooked",
              (unsigned long long)(entry - exe_base), (unsigned long long)(box - exe_base));

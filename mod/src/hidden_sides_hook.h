@@ -23,3 +23,7 @@ int hidden_sides_ray_nearest(const float p[3], const float d[3], float *t);
 /* Ticket 47: the map mesh drawn this frame (a triangle list of *count
  * vertices) and its key in *sum, or NULL if no map is loaded. */
 const hs_vertex *hidden_sides_map_mesh(int *count, uint32_t *sum);
+
+/* Ticket 68: the new faces a turned view draws with that mesh this frame (a
+ * triangle list of *count vertices), or NULL if there are none yet. */
+const hs_vertex *hidden_sides_turned_faces(int *count);

@@ -701,6 +701,15 @@ const hs_vertex *hidden_sides_map_mesh(int *count, uint32_t *sum)
     return m->mesh;
 }
 
+const hs_vertex *hidden_sides_turned_faces(int *count)
+{
+    const mesh_entry *m = current;
+    if (!m || !m->mesh || !hs_switch.on || m->state != READY)
+        return NULL;
+    *count = m->over_budget ? m->faces.count0 : m->faces.count;
+    return m->over_budget ? m->faces.v0 : m->faces.v;
+}
+
 int hidden_sides_ray_blocked(const float p[3], const float d[3])
 {
     const mesh_entry *m = current;
