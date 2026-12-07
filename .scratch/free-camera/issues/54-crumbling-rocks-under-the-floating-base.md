@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07, on ticket 50's preview (`bg021_06` at 90°, befor
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-07): offline previews first
 
 ## What is known
 
