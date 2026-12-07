@@ -50,6 +50,8 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 1. **What fades (H″, user's pick 2026-12-07: "H″ is the right choice").** A piece is found from the map's shape, with nothing set per map: a cell standing 2+ steps above the map's heights opened over 3 cells (min, then max) is part of a piece, and 4-connected such cells make one piece; it fades from the lowest top beside it up. Every whole piece that hides the cursor's cell or a soldier (any of its faces between the eye and that cell's top or a soldier's height above it, 2+ steps above the cell) fades. Plain terrain (anything not a piece) never fades. Every soldier still hidden after the fade is drawn a second time over the map, without the depth test, at 35%. (Step 1b; H, which also faded the hiding terrain columns, was set aside for the cut-throughs it made in the hillside town's cliff.)
 
+2. **How far it fades (E, 50%; user's pick 2026-12-07: "I like E better").** A faded piece is drawn at 50%, one layer (its nearest faded face only); soldiers draw after the map, so they show whole over it.
+
 ## Acceptance
 
 - [ ] One page per aspect, built in order, each on the user's earlier picks.
