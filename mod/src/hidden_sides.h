@@ -68,15 +68,43 @@ typedef struct {
     int turns;  /* then (u, v) becomes (v, 1 - u) this many times; v counts up the tile */
 } hs_edit;
 
+/* Ticket 34: a floating map's base. On a map that floats (an island over the
+ * sky), every block of an island is closed down to one flat base, with front
+ * faces (+x, +z) and lids that only a turned view draws, and some of the game's
+ * own triangles (its rock points under the old fringe, see-through tiles the
+ * base now stands behind) are left out of a turned view. The Default View (yaw
+ * 0) draws the game's mesh whole and only the new faces it always drew, so it
+ * stays the game's picture. Ground maps get none of this. */
 typedef struct {
-    hs_vertex *v;         /* new triangles, 3 vertices each, sorted by src_first */
+    hs_vertex *v;         /* new triangles, 3 vertices each, sorted by src_first: what a turned view draws */
     hs_colour_src *cs;    /* per new vertex */
     uint32_t *src_first;  /* per new triangle: first vertex of the source triangle */
     hs_edit *shows;       /* per new triangle, with HS_RECORD_TILES only: its tile and what it shows */
     int count;            /* new vertices */
+    /* Ticket 34: the Default View's subset of v (no front faces, no lids), in v's order. On a map
+       that doesn't float it is all of v, and v0 == v (no copy). */
+    hs_vertex *v0;
+    uint32_t *src_first0; /* per triangle of v0 */
+    int *of0;             /* per triangle of v0: its triangle in v (NULL when v0 == v) */
+    int count0;           /* vertices of v0 */
+    unsigned char *turned; /* per new triangle: 1 if only a turned view draws it (NULL if none is) */
+    unsigned char *hidden; /* per triangle of the mesh: 1 if a turned view leaves it out (NULL if none is) */
+    int hidden_count;     /* triangles of the mesh a turned view leaves out */
+    int floating;         /* ticket 34: the map floats (its base is built) */
+    int cutout_used;      /* ticket 34: the atlas's cut-out mask was given and used */
     hs_stats stats;
     int edited, missed;   /* ticket 19: edits applied, and edits whose tile has no new face */
 } hs_faces;
+
+/* Ticket 34: which texels of the map's colour atlas the game cuts out (alpha 0;
+ * the atlases hold only 0 or 251..255). One bit a texel, row by row from the
+ * atlas's first row (uv v = 0), bit x % 8 of byte (y * HS_ATLAS_W + x) / 8.
+ * Made at install time from the map file (tools/editor/meshes.py), since the
+ * mod has no access to the decoded atlas. A floating map's base needs it to
+ * tell see-through tiles from solid ones. */
+#define HS_ATLAS_W 2048
+#define HS_ATLAS_H 1024
+#define HS_CUTOUT_BYTES (HS_ATLAS_W * HS_ATLAS_H / 8)
 
 /* hs_build flags. */
 #define HS_MATCH_EDGES 1 /* ticket 16: a piece whose far-side tile is painted for other edges (a
@@ -92,6 +120,12 @@ int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out);
 
 /* The same, then the user's edits on top (ticket 19). */
 int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *edits, int nedits, hs_faces *out);
+
+/* The same, with the atlas's cut-out mask (HS_CUTOUT_BYTES, or NULL if there is
+ * none: a floating map then gets a rougher base, see out->cutout_used). */
+int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *edits, int nedits,
+                  const uint8_t *cutout, hs_faces *out);
+
 
 /* A mesh's key: an FNV-1a hash of 64 sampled positions. The hook tells loaded
  * meshes apart by it and its vertex count, and an edits file names its mesh so.
@@ -114,11 +148,19 @@ int hs_parse_edits(const char *text, int count, uint32_t sum, hs_edit **edits, i
 int hs_format_edit(const hs_edit *e, char *buf, int size);
 
 /* Copies the source colours into the new vertices (once a frame): lit where they
- * stand if lit_here (ticket 16), else as their far side is. */
+ * stand if lit_here (ticket 16), else as their far side is. hs_update_colours
+ * refreshes v and v0; hs_update_view_colours only the view the frame draws
+ * (ticket 34): turned, v; else v0, which on a floating map is apart from v and
+ * several times smaller. */
 void hs_update_colours(const hs_vertex *mesh, hs_faces *f, int lit_here);
+void hs_update_view_colours(const hs_vertex *mesh, hs_faces *f, int lit_here, int turned);
 
 /* The new vertices whose texture comes from mesh vertices [first, first+count):
- * the ones to draw with that group of the mesh. */
+ * the ones to draw with that group of the mesh, in v. */
 void hs_group_range(const hs_faces *f, int first, int count, int *start, int *n);
+
+/* The same for one view (ticket 34): turned, in v; else in v0. *verts gets the
+ * first of them. */
+void hs_view_range(const hs_faces *f, int turned, int first, int count, const hs_vertex **verts, int *n);
 
 void hs_free(hs_faces *f);

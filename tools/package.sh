@@ -5,7 +5,9 @@
 # the same file the DLL embeds), README.txt, LICENSE.txt, and the folder
 # tor-free-camera-edits/ with the user's painted tiles from tools/editor
 # (mod/edits/*.txt, coordinates only: ticket 19), the story rooms' left out,
-# and story-rooms.txt (ticket 40). Text files get Windows line
+# story-rooms.txt (ticket 40), and the floating maps' cut-out masks,
+# cutout-*.bin (ticket 34: one bit a texel, made from the game's atlases at
+# build time; no picture in them). Text files get Windows line
 # endings. Only the mod's own files: nothing from the game.
 # Fails if anything shipped names a path on the build machine, or if
 # tools/editor/meshes.py check finds a problem with the edits (it reads the
@@ -28,13 +30,14 @@ rm "$STAGE/README.tmp"
 crlf LICENSE "$STAGE/LICENSE.txt"
 EDITS=tor-free-camera-edits
 # as the game reads them: a mesh line per mesh of the map (tools/editor/same-maps.txt)
-python3 tools/editor/meshes.py export "$STAGE/$EDITS" --crlf ${MESHES_ARGS:-}
+tools/editor/python.sh tools/editor/meshes.py export "$STAGE/$EDITS" --crlf ${MESHES_ARGS:-}  # Pillow, for the masks
 
-# Nothing shipped may name the build machine's paths or user.
+# Nothing shipped may name the build machine's paths or user (the masks are
+# bits of the atlases' alpha, made here: a match in them would be by chance).
 USER_NAME=$(id -un)
-if grep -r -a -i -E "/home/|/var/home|/tmp/|\\\\Users\\\\|$USER_NAME|\.zig-cache" "$STAGE" >/dev/null; then
+if grep -r -a -i -E --exclude='cutout-*.bin' "/home/|/var/home|/tmp/|\\\\Users\\\\|$USER_NAME|\.zig-cache" "$STAGE" >/dev/null; then
     echo "package: a shipped file names a build-machine path:" >&2
-    grep -r -a -i -l -E "/home/|/var/home|/tmp/|\\\\Users\\\\|$USER_NAME|\.zig-cache" "$STAGE" >&2
+    grep -r -a -i -l -E --exclude='cutout-*.bin' "/home/|/var/home|/tmp/|\\\\Users\\\\|$USER_NAME|\.zig-cache" "$STAGE" >&2
     exit 1
 fi
 
@@ -42,6 +45,6 @@ ZIP="build/tor-free-camera-$VERSION.zip"
 rm -f "$ZIP"
 find "$STAGE" -exec touch -d "2000-01-01 00:00:00" {} +  # same bytes in, same zip out
 (cd "$STAGE" && zip -X -q "../$(basename "$ZIP")" dinput8.dll tor-free-camera.ini README.txt LICENSE.txt "$EDITS/" \
-    $(find "$EDITS" -name '*.txt' | LC_ALL=C sort))
+    $(find "$EDITS" -name '*.txt' -o -name 'cutout-*.bin' | LC_ALL=C sort))
 echo "packaged $ZIP:"
 unzip -l "$ZIP"

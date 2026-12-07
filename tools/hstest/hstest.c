@@ -1,9 +1,16 @@
 /* hstest: run the mod's Hidden Sides generator (mod/src/hidden_sides.c) natively
  * on a map's vertex block, as dumped by `tools/mapfile/bgmap.py dump`.
  *
- *   hstest VERTS.bin                 one line of stats
- *   hstest VERTS.bin NEW.bin [MODE [EDITS.txt|- [SHOWS.txt]]]
+ *   hstest [OPTIONS] VERTS.bin                 one line of stats
+ *   hstest [OPTIONS] VERTS.bin NEW.bin [MODE [EDITS.txt|- [SHOWS.txt]]]
  *                                    also write the new vertices (same 36-byte layout)
+ *
+ * OPTIONS (ticket 34, a floating map's base):
+ *   -c CUTOUT.bin  the atlas's cut-out mask (HS_CUTOUT_BYTES, tools/editor/meshes.py cutout)
+ *   -0 NEW0.bin    write the new vertices the Default View draws (no front faces, no lids)
+ *   -H HIDE.txt    write the mesh's triangles a turned view leaves out, one number a line
+ *   -T TURNED.bin  write one byte per new triangle: 1 if only a turned view draws it
+ * NEW.bin holds what a turned view draws.
  *
  * MODE: on (default) as the mod draws them; t16 with ticket 16's structure backs
  * (a castle back mirrors its whole front); t13 with ticket 13's textures and
@@ -45,11 +52,46 @@ static char *slurp(const char *path, long *size)
     return b;
 }
 
+static void write_file(const char *path, const void *data, size_t size)
+{
+    FILE *o = fopen(path, "wb");
+    if (!o || (size && fwrite(data, 1, size, o) != size)) {
+        perror(path);
+        exit(1);
+    }
+    fclose(o);
+}
+
 int main(int argc, char **argv)
 {
+    const char *cutout_path = NULL, *new0_path = NULL, *hide_path = NULL, *turned_path = NULL;
+    while (argc > 2 && argv[1][0] == '-' && argv[1][1] && !argv[1][2]) {
+        char o = argv[1][1];
+        if (o == 'c')
+            cutout_path = argv[2];
+        else if (o == '0')
+            new0_path = argv[2];
+        else if (o == 'H')
+            hide_path = argv[2];
+        else if (o == 'T')
+            turned_path = argv[2];
+        else
+            break;
+        argv += 2, argc -= 2;
+    }
     if (argc < 2) {
-        fprintf(stderr, "usage: hstest VERTS.bin [NEW.bin [MODE [EDITS.txt|- [SHOWS.txt]]]]\n");
+        fprintf(stderr, "usage: hstest [-c CUTOUT.bin] [-0 NEW0.bin] [-H HIDE.txt] [-T TURNED.bin] VERTS.bin "
+                        "[NEW.bin [MODE [EDITS.txt|- [SHOWS.txt]]]]\n");
         return 2;
+    }
+    uint8_t *cutout = NULL;
+    if (cutout_path) {
+        long csize;
+        cutout = (uint8_t *)slurp(cutout_path, &csize);
+        if (csize != HS_CUTOUT_BYTES) {
+            fprintf(stderr, "%s: %ld bytes, not a cut-out mask (%d)\n", cutout_path, csize, HS_CUTOUT_BYTES);
+            return 1;
+        }
     }
     long size;
     hs_vertex *v = (hs_vertex *)slurp(argv[1], &size);
@@ -80,7 +122,7 @@ int main(int argc, char **argv)
 
     clock_t t0 = clock();
     hs_faces out;
-    int rc = hs_build_edited(v, count, flags, edits, nedits, &out);
+    int rc = hs_build_full(v, count, flags, edits, nedits, cutout, &out);
     double ms = 1000.0 * (double)(clock() - t0) / CLOCKS_PER_SEC;
     if (rc < 0) {
         fprintf(stderr, "hs_build failed\n");
@@ -90,19 +132,35 @@ int main(int argc, char **argv)
     int gs, gn;
     hs_group_range(&out, 0, count, &gs, &gn);
     printf("%s vertices %d new %d (in group range %d) planes %d pieces %d covered %d no_source %d "
-           "fallback %d  misfit %d feature %d resourced %d earth %d  %.1f ms  mesh %d %08x",
+           "fallback %d  misfit %d feature %d resourced %d earth %d  %.1f ms  mesh %d %08x  "
+           "floating %d cutout %d turned-only %d hidden %d",
            argv[1], count, out.count, gn, out.stats.planes, out.stats.pieces, out.stats.covered,
            out.stats.no_source, out.stats.fallback, out.stats.misfit, out.stats.feature, out.stats.resourced,
-           out.stats.earth, ms, count, hs_mesh_sum(v, count));
+           out.stats.earth, ms, count, hs_mesh_sum(v, count), out.floating, out.cutout_used,
+           (out.count - out.count0) / 3, out.hidden_count);
     if (argc > 4 && strcmp(argv[4], "-"))
         printf("  edits %d applied %d missed %d", nedits, out.edited, out.missed);
     printf("\n");
-    if (argc > 2) {
-        FILE *o = fopen(argv[2], "wb");
-        if (!o || fwrite(out.v, 36, (size_t)out.count, o) != (size_t)out.count) {
-            perror(argv[2]);
+    if (argc > 2)
+        write_file(argv[2], out.v, 36 * (size_t)out.count);
+    if (new0_path)
+        write_file(new0_path, out.v0, 36 * (size_t)out.count0);
+    if (turned_path) {
+        unsigned char *t = calloc((size_t)out.count / 3 + 1, 1);
+        if (out.turned)
+            memcpy(t, out.turned, (size_t)out.count / 3);
+        write_file(turned_path, t, (size_t)out.count / 3);
+        free(t);
+    }
+    if (hide_path) {
+        FILE *o = fopen(hide_path, "w");
+        if (!o) {
+            perror(hide_path);
             return 1;
         }
+        for (int t = 0; out.hidden && t < count / 3; t++)
+            if (out.hidden[t])
+                fprintf(o, "%d\n", t);
         fclose(o);
     }
     if (shows_path) {
@@ -120,6 +178,7 @@ int main(int argc, char **argv)
     }
     hs_free(&out);
     free(edits);
+    free(cutout);
     free(v);
     return 0;
 }

@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none (previews done: round 8 accepted)
 
-**Status:** in progress (2026-12-07): round 8 accepted by the user; building it into the mod
+**Status:** done (2026-12-07), awaiting the user's review
 
 ## What was found
 
@@ -553,6 +553,103 @@ Gaps split by place (round 6 → round 8): inside a block, more than a step unde
 - Page images: `r8/page/img/` (round 6 left, round 8 right). Clean renders: `r8/clean/{r6,e}/MAP-YAW.jpg` (round 8 is variant `e`). Check numbers: `r8/chk/{today,r6,e}@c/MAP.txt`, totals in `r8/sum-final.txt`. Gap lists: `r8/gaps/{r6,e}/MAP.gaps`; gap sheets `r8/look/gaps-e/`.
 - Tools: `r8/tools/genp.sh e 29353984 31` (generate), `chkp.sh e c` (check), `cleanp.sh e c` (renders), `sum.py today@c r6@c e@c` (table). The checker's `CAM=A,P` gives the extra views of `bg111_02`.
 
+## Built into the mod (2026-12-07)
+
+Round 8's rule is the mod's default for floating maps, with no switch; the editor shows the same result. Tested in the game on `bg111_02` and `bg111_05` (at the four Quarter Turns), and on Almorica. Preview page: https://claude.ai/artifact/KrmDsabnSZJ2jrSPs6ZBVR. Work files: `analysis/ticket34/r9/` (offline), `analysis/ticket34/build/` (game).
+
+### Starting measurements (round 8's prototype as it stands)
+
+- **Build time** (`r8/build/hstest.r5`, one core, offline): 1.1 s (`bg111_11`) to 4.7 s (`bg111_10`) per map; `bg206_01` 0.09 s. In the game that would be a stall of seconds on the render thread when the map loads.
+- **Where the time goes** (callgrind, `bg111_11`): 69% in `cg_hit` (the backings' set-back rays, 1.2 M calls, each looping over every triangle in the cell's column), 10% in `tile_partner` (from `solid_tile`), 6% `stock_covers`, 6% the pit test (`r6_offax_piece`, rays over the whole mesh).
+- **New vertices** (all drawn when turned; the 0° set in brackets): 98k (23k) `bg111_11` to 303k (60k) `bg111_12`; `bg022_01` 189k (52k). Today's generator: 6k to 23k.
+- **The atlas alpha** is two-valued on all 16 maps: 0 or 251 to 255, nothing between. So a 1-bit mask (cut out or not) gives the generator exactly what the `.rgba` file gave it.
+- **The game's vertex ring** (analysis copy): the renderer copies each draw's vertices into one shared ring (`0x1400809c0`): if the draw does not fit after the last one it starts again at 0, and nothing checks that a single draw is smaller than the ring. Its size is set at device creation (`0x140057fd3`, twice a value from the device settings); measured in the game below.
+
+### The port (`mod/src/hidden_sides.c`)
+
+- Round 8's source, with its mode fixed: `T34_MODE` 29353984 and `R8_MODE` 31 are constants (a function the compiler folds), so the trials round 8 does not run are dead code. Every `getenv` is gone: the trial overrides take their defaults, the debug prints and the analysis-only checks (`T34_CHECK`, `T34_GRID`, `R8LOW`, `R8SPAN`) are removed. Made by `r9/port.py`, `port2.py`, `port3.py`, `port4.py` from `r8/src/hidden_sides.c` (copy in `r9/proto_r8.c`), then the speed-ups below by hand.
+- **In:** `hs_build_full(..., cutout, out)` takes the atlas's cut-out mask (1 bit a texel, `HS_CUTOUT_BYTES`), in place of `T34_ALPHA`'s `.rgba` file. The generator turns it back into the 0/255 alpha bytes it read before, so nothing else changed.
+- **Out:** `hs_faces` gains `v0`/`src_first0`/`count0` (the Default View's subset, in `v`'s order: what `front0.py` cut out of the prototype's output), `turned` (per new triangle), `hidden` (per game triangle: the prototype's `T34_HIDE` list), `floating` and `cutout_used`. On a map that doesn't float `v0` is `v` itself. `hs_view_range` gives a group's run for either view; `hs_update_view_colours` lights only the view drawn.
+- **Same output as round 8's prototype:** `r9/cmp.sh` runs the mod's generator (`tools/hstest`, built from `mod/src` by `r9/build.sh`) on the 16 maps with their masks: the turned set, the 0° set and the hide list are byte for byte round 8's (`r8/gen/MAP.e.bin`, `.e.0.bin`, `.e.hide.txt`) on all 16, after every speed-up below. So round 8's checker numbers (`r8/sum-final.txt`) hold for the mod's output as they are.
+- **Census** (`r9/census.sh`, all 394 map files, today's generator from git HEAD against the mod's, once without a mask as the game builds a ground map and once with the map's own mask): 378 are byte for byte today's in both, with an empty hide list and no turned-only triangle; the 16 that differ are exactly round 8's floating maps (`r9/census/census-maps.txt`). `tools/editor/meshes.py floating`, which asks the generator, lists the same 16.
+- **Sanitizers:** `SAN=1 r9/build.sh` then `r9/cmp.sh`: no errors, the same output (`r9/cmp-san.txt`).
+
+### The open engineering, and how each was solved
+
+- **The slow hidden-face test, and speed overall.** Three speed-ups by hand, each checked with `r9/cmp.sh` (output unchanged):
+  - `tile_partner` is memoised per triangle and axis;
+  - the pit test's level rays go through a grid of the game's triangles by cell (`mg_build`), in place of the whole mesh;
+  - the set-back rays (`cg_hit`) skip a triangle whose bounds they miss, and tops and zero-area triangles (`cg_info`).
+  
+  `bg111_12` went from 69 G to 28.7 G instructions (callgrind, `r9/cg4.out`; now `stock_covers` 53%, `cg_hit` 25%). Offline build times are 29 ms (`bg206_01`) to 1,145 ms (`bg111_12`); the per-map times are in `r9/cmp-final.txt`. In the game the build runs on a worker thread at below-normal priority, from a copy of the mesh: the game never waits. The map shows without its new faces until the build is done, during the fade-in. Measured: Almorica 29.5 ms, `bg111_02` 777 ms, `bg111_05` 1,346 ms. One build at a time, since the generator keeps scratch in statics.
+- **The pit test's mesh grid:** done, as above (`mg_build`).
+- **Front faces in the editor:** left to ticket 48. The editor shows them (turned view) but doesn't paint them: the brush says "a floating map's base is edited in ticket 48", and hovering one names it. Painting tiles elsewhere is unchanged. `HS_RECORD_TILES` (the editor's tile record) now clears its current-tile state in `emit_front_piece` and `emit_back`, so a base face never borrows the last painted tile's record; the geometry is unchanged (checked with `cmp.sh`).
+- **The vertex budget, and the game's buffers.** Two limits matter:
+  - **The vertex ring** is 33,554,432 bytes (measured in the game). The hook draws the new faces in pieces of at most an eighth of it (about 116k vertices).
+  - **The game's frame allocator** is 17 MB, double-buffered (`[0x140f6c030]+0x1d8`). At replay the game merges a draw into the previous one of the same kind (`0x14018b280`), copying both into a new allocation each time. The first build therefore **crashed on `bg111_05` at its first Quarter Turn**: three 116k pieces became three growing copies, and the allocator ran out. The game then `memcpy`s to the NULL it got (exe `0x18b363`, log `build/mod-crash-bg111_05.log`).
+  
+  The fix:
+  - Before each piece of a draw of 16,384 vertices or more, the hook records an empty line-strip draw (`draw(cmd, 2, 0)`, a kind the game doesn't merge), which breaks the chain.
+  - `FRAME_BUDGET` (12 MB): a turned view with more new faces than that would draw `v0` as at 0°, with a log line. None of the 16 maps reaches it; `bg111_12` is the largest at 10.9 MB.
+  
+  Measured on `bg111_05` (`build/fa.py`, the allocator read from the running game), in MB a frame:
+
+  | Situation | MB a frame |
+  |---|---|
+  | Stock | 1.62 |
+  | 0°, first build | 3.96 |
+  | 0°, fixed | 3.51 |
+  | Turned, fixed | 11.1–11.5 |
+
+  No crash after the fix.
+- **The glow and ground ray tests.**
+  - The glow test (ticket 21) runs only on turned views (`glow.c` skips it at 0°). It now tests what a turned view draws: the game's kept triangles plus every new face. These go through a per-mesh grid of one-unit cells (`ray_grid`), walked along the ray, so 300k new vertices cost no more than a few cells. Over budget, or with no grid, it falls back to `v0` or to the whole list.
+  - The ground ray (ticket 37's pivot) stays on the map's own mesh on purpose: the base isn't ground to stand on.
+- **The texture alpha in the generator.** The game's atlas alpha can't be read from the DLL. So `meshes.py export` (run by `make install` and `tools/package.sh` with the editor's Python, `tools/editor/python.sh`, which has Pillow) writes `cutout-COUNT-SUM.bin` for each floating mesh: 1 bit a texel, 256 KB. The mod reads the one matching the mesh it builds. Which meshes float is asked of the generator (`meshes.py floating`, cached by the generator's source hash), so there are no per-map steps. Without a mask the base is still built, and the log says so.
+- **Colours** are re-lit only when the game changes the mesh's colours, the view or the `hs.py` mode. Per-frame cost (log, 600 frames per view):
+
+  | Map | 0° | Turned |
+  |---|---|---|
+  | Almorica | 0.019 ms | 0.026 ms |
+  | `bg111_02` | 0.009 ms | 0.062 ms |
+  | `bg111_05` | 0.034 ms | 0.057 ms |
+
+### In the game
+
+- **How:** save 001 is in Chapter I, where no floating map can be reached. So the floating map's file was copied over Almorica's (`bg003_01_c0_t00.dat` and `_t20.dat`, backed up in `build/bg-backup/`) for one session each, then restored; the hashes match `build/bg-before.sha256`. The save folder was backed up (`build/save-backup/`), and its hashes match `build/saves-before.sha256` at the end. Each load list was checked with 001 highlighted (`analysis/harness/t34-list-*.png`). The game ran muted.
+- **`bg111_02`:** at 90°, 180° and 270° the base is closed with a flat bottom and no sky slots, as in round 8's renders (`r8/clean/e/bg111_02_c0_t00-*.jpg`). Log: 188,631 new vertices turned, 42,768 at 0°, 512 of 4,296 game triangles left out when turned. Pictures:
+  - `analysis/harness/t34-fturn-{off,on}-{090,180,270}.png` (grid `build/fturn-offon.jpg`);
+  - Far zoom `t34-fltfar-*` (`build/fltfar-grid.jpg`);
+  - panned `t34-fltpan-*`.
+- **`bg111_05`** (fixed build): closed and flat at the three turns. 277,128 new vertices turned, 54,663 at 0°, 584 of 4,484 left out. Pictures: `t34-f5-{off,on}-{000,090,180,270}.png` (grid `build/f5-offon.jpg`).
+- **0° is stock:** Hidden Sides off against on in the same session differs only where things animate:
+
+  | Map | Off against on | Off against off (control) |
+  |---|---|---|
+  | `bg111_05` | 50,095 pixels over 24 levels | 51,908 |
+  | `bg111_02` | `build/f0-diff-offon-*.png` | `f0-diff-offoff.png` |
+
+  On `bg111_02` the differences are the help ticker, sprites and floating crystals; the waterfall crops are in `f0-waterfall-crops.png`.
+- **Almorica (ground map, the real one from save 001):** the mod at git HEAD against the final build, at the four Quarter Turns, in the same scene. The only differences are sprites, water and the cursor:
+
+  | Yaw | Pixels over 24 levels |
+  |---|---|
+  | 0° | 37,439 |
+  | 90° | 37,047 |
+  | 180° | 20,010 |
+  | 270° | 20,685 |
+
+  This is the same range as HEAD against the first build. The build took 29.5 ms on the worker thread (5,097 new vertices). No crash, no stall. Pictures: `t34-alm-before-*`, `t34-alm-final-*`, diffs `build/alm-final-diff-*.png` (grid `alm-final-diff-grid.jpg`). Logs: `build/mod-before.log`, `mod-final-almorica.log`, `mod-after-bg111_02.log`, `mod-after-bg111_05.log`.
+- **The editor:** headless shots (`r9/edshot.py`) of `bg022_01`, `bg111_02` and `bg003_01` (ground) at 0/90/180/270 are in `r9/editor/`. At 0° the editor draws the map whole plus `v0`; turned, it draws the map without the hidden triangles plus every new face, as the game does. The ground map is unchanged.
+- At the end the game was stopped, and `dinput8.dll` and `tor-free-camera-edits/` were removed from the game folder (`tor-free-camera.ini` was there before and stays).
+
+### What remains (with place)
+
+- **`bg111_12` is untested in the game:** its width doesn't fit in Almorica's place. It has the most new faces (303k turned, 10.9 MB). By the measurements above it should use about 12.5 of the allocator's 17 MB a frame. If it were ever over, the 12 MB budget would draw it as at 0° rather than crash.
+- **A lighter base** (merging coplanar tiles into larger faces) would cut the vertex count and the allocator use, leaving room on the biggest maps. If wanted, that's a new ticket, not this one.
+- **Not done:** a check halfway through a turn in the game (mid-turn counts as turned, as everywhere in the hook).
+- **Editing the base by hand:** ticket 48.
+
 ## Comments
 
 - 2026-12-06, the user, triage, after the dispatcher explained ticket 34 and recommended ready-for-agent for 34 and 18: "ok do that for those then". Ready for an agent, previews first: nothing goes into the mod before the user has judged the previews.
@@ -592,3 +689,4 @@ Gaps split by place (round 6 → round 8): inside a block, more than a step unde
   - The user also asked for this to be the only work: every other ticket and agent paused until it is settled, and a fresh agent to take it.
 - 2026-12-07, agent: round 8 built as previews only (one proposal: a flat base per island, front faces filled to it with whole tiles, no rock points on the bottom row, closed behind the game's rock points). Round 6's gaps on the seven pictures and the `bg111_08` hole are closed. Page: https://claude.ai/artifact/95mgfD8sqk5G4ucX2kqENP. Waiting for the user's review; what remains is listed in "Round 8".
 - 2026-12-07, the user, on round 8: "ok let's go with that and yes do as you recommend for the space. we will go with that depth for now, maybe later we can look at editing it ourselves in the make editor, to remove blocks etc". Round 8 is accepted, depth included. Next: build it into the mod and the editor, and test it in the game. Hand-editing the base in the editor is ticket 48. Space: the dispatcher deleted rounds 5–7's check renders, build scratch and generator outputs (`r5/chk,tmp,gen`, `r6/chk,tmp`, `r7/chk,clean,tmp,gen`). Sources, pages, `r6/gen` and the user's pictures stay.
+- 2026-12-07, agent: round 8 built into the mod (default for floating maps, no switch) and the editor. The mod's generator gives round 8's output byte for byte on all 16 maps; only those 16 map files change. In the game, `bg111_02` and `bg111_05` are closed and flat-bottomed at the three turned Quarter Turns, 0° is stock, and Almorica is unchanged. A crash found on `bg111_05` (the game's frame allocator) is fixed. Page: https://claude.ai/artifact/KrmDsabnSZJ2jrSPs6ZBVR. Details under "Built into the mod". Waiting for the user's review; `bg111_12` is untested in the game.

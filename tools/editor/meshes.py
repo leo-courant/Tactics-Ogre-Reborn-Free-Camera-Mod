@@ -41,6 +41,10 @@ be widened in hs_mesh_sum, the hook and the editor together.
                      write one edits file per map into DIR (never mod/edits) as the game
                      reads it: one mesh line per mesh of the map (same-maps.txt), and the
                      map's files merged; story rooms left out, and story-rooms.txt.
+                     Also a cut-out mask per floating map's mesh (ticket 34, below).
+  meshes.py floating list the meshes the generator finds floating (ticket 34)
+  meshes.py cutout MAP OUT.bin
+                     write one map file's cut-out mask
 
 Not every map file is a Battle's map (ticket 23): not-battles.txt, beside this script, lists
 by hand the cutscene stages, small rooms and test maps, each with why. The editor's map list
@@ -52,6 +56,14 @@ and so is every mesh of its map. The game draws the picture over a stand-in mesh
 leaves them as the game draws them: `export` leaves their edits files out (mod/edits keeps them)
 and writes story-rooms.txt, a mesh line per story-room mesh under a `story room` mark, which
 tells the mod to build no Hidden Sides there. The editor doesn't list them at all (ticket 42).
+
+Floating maps (ticket 34): the generator closes an island's base with faces that only a turned
+view draws, and needs to know which texels of the map's atlas the game cuts out (alpha 0), which
+the mod can't read in the game. So `export` writes, for each mesh the generator finds floating,
+cutout-COUNT-SUM.bin: one bit a texel of the 2048x1024 atlas (mod/src/hidden_sides.h). Which
+meshes float is asked of the generator itself (tools/hstest) and cached in
+analysis/editor/cache/floating.json, with the generator's source hash. Decoding the atlas needs
+Pillow: run export with the editor's venv (make install does).
 
 Options: --bg DIR (the game's Data/bg), --edits DIR (default mod/edits), --same FILE
 (default same-maps.txt), --not-battles FILE (default not-battles.txt).
@@ -82,6 +94,75 @@ DEFAULT_BG = os.path.expanduser('~/.local/share/Steam/steamapps/common/Tactics O
 MAP_RE = re.compile(r'^bg\d{3}_[0-9A-F]{2}_.*\.dat$')  # battle maps (not bg_common.dat)
 STORY_FILE = 'story-rooms.txt'  # written by export into the game's folder, never into mod/edits
 EDIT_RE = re.compile(r'^-[xz] \S+ -?\d+ -?\d+ (side|top|rect)( |$)')  # an edit line, roughly; the C has the last word
+
+
+HSTEST_SRC = [os.path.join(ROOT, 'mod', 'src', 'hidden_sides.c'), os.path.join(ROOT, 'mod', 'src', 'hidden_sides.h'),
+              os.path.join(ROOT, 'tools', 'hstest', 'hstest.c')]
+ATLAS_W, ATLAS_H = 2048, 1024
+_REV = bytes(int(f'{b:08b}'[::-1], 2) for b in range(256))  # bit order within a byte, reversed
+
+
+def cutout_mask(m):
+    """The map file's cut-out mask (ticket 34): bit x % 8 of byte (y * 2048 + x) / 8 is set where the
+    atlas's alpha is under 128 (the atlases hold only 0 or 251..255). Needs Pillow."""
+    from PIL import Image
+    b, c = m.b, m.sections['C']
+    i = b.find(b'btx', c, c + 0x10000)
+    if i < 0:
+        raise ValueError('no btx in the texture section')
+    w, h = struct.unpack_from('<HH', b, i + 8)
+    if b[i + 0x10] != 13 or (w, h) != (ATLAS_W, ATLAS_H):
+        raise ValueError(f'atlas format {b[i + 0x10]} {w}x{h}, only BC7 2048x1024 is known')
+    alpha = Image.frombytes('RGBA', (w, h), b[i + 0x60:i + 0x60 + w * h], 'bcn', 7).getchannel('A')
+    # mode '1' packs 8 pixels a byte, the first in the high bit, 1 for white: white where cut out
+    return alpha.point(lambda a: 255 if a < 128 else 0).convert('1').tobytes().translate(_REV)
+
+
+def _floats_one(args):
+    """(name, floating) for one map file, through tools/hstest."""
+    name, path, hstest = args
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        verts = os.path.join(tmp, 'v.bin')
+        with open(verts, 'wb') as out:
+            out.write(BgMap(path).raw_vertices)
+        r = subprocess.run([hstest, verts], capture_output=True, text=True)
+    m = re.search(r' floating (\d)', r.stdout)
+    if r.returncode or not m:
+        raise SystemExit(f'hstest on {name}: {(r.stderr or r.stdout).strip()}')
+    return name, m[1] == '1'
+
+
+def floating_meshes(bg, keys):
+    """{mesh key: its map files} for the meshes the generator finds floating (ticket 34), asked of
+    the first map file of each mesh and cached in floating.json with the generator's source hash."""
+    sys.path.insert(0, HERE)
+    from serve import HSTEST, build_hstest, zig_path  # noqa: E402 (the editor builds hstest the same way)
+    src = hashlib.sha1(b''.join(open(f, 'rb').read() for f in HSTEST_SRC)).hexdigest()[:16]
+    cache_p = os.path.join(CACHE, 'floating.json')
+    try:
+        cache = json.load(open(cache_p))
+    except (OSError, ValueError):
+        cache = {}
+    if cache.get('src') != src:
+        cache = {'src': src, 'keys': {}}
+    groups = groups_of(keys)
+    todo = [(names[0], os.path.join(bg, names[0] + '.dat')) for k, names in groups.items() if k not in cache['keys']]
+    if todo:
+        build_hstest(zig_path())
+        print(f'asking the generator which of {len(todo)} meshes float (once; cached in {cache_p})', flush=True)
+        with ProcessPoolExecutor() as ex:
+            for name, fl in ex.map(_floats_one, [(n, p, HSTEST) for n, p in todo]):
+                cache['keys'][keys[name]['key']] = fl
+        os.makedirs(CACHE, exist_ok=True)
+        with open(cache_p + '.tmp', 'w') as f:
+            json.dump(cache, f)
+        os.replace(cache_p + '.tmp', cache_p)
+    return {k: groups[k] for k, fl in cache['keys'].items() if fl and k in groups}
+
+
+def cutout_name(key):
+    n, s = key.split()
+    return f'cutout-{n}-{s}.bin'
 
 
 def mesh_sum(raw, count):
@@ -435,9 +516,10 @@ def story_text(keys, same):
     return '\n'.join(lines) + '\n', len(story)
 
 
-def export(keys, same, edits_dir, dst, crlf=False):
+def export(keys, same, edits_dir, dst, crlf=False, bg=DEFAULT_BG):
     """Writes one edits file per map into dst as the game reads it (merged), leaving out the story
-    rooms, and story-rooms.txt. Returns (maps written, story-room meshes, edits files left out)."""
+    rooms, story-rooms.txt, and a cut-out mask per floating mesh (story rooms left out). Returns
+    (maps written, story-room meshes, edits files left out, [floating meshes' masks written])."""
     d = os.path.realpath(dst)
     if any(d == os.path.realpath(e) or d.startswith(os.path.realpath(e) + os.sep) for e in (edits_dir, EDITS)):
         raise SystemExit(f'export: {dst} is the edits folder; the painted files are never rewritten')
@@ -452,7 +534,20 @@ def export(keys, same, edits_dir, dst, crlf=False):
     text, n = story_text(keys, same)
     with open(os.path.join(dst, STORY_FILE), 'w', encoding='utf-8', newline=nl) as out:
         out.write(text)
-    return len(maps), n, left
+    story = story_rooms(keys, fam)
+    masks = []
+    for k, names in sorted(floating_meshes(bg, keys).items(), key=lambda kv: kv[1][0]):
+        if k in story:
+            continue
+        mask = cutout_mask(BgMap(os.path.join(bg, names[0] + '.dat')))
+        for other in names[1:]:  # variants of one mesh can have their own atlas
+            if cutout_mask(BgMap(os.path.join(bg, other + '.dat'))) != mask:
+                print(f'note: {other} cuts out other texels than {names[0]} (same mesh {k}); the mask is '
+                      f'{names[0]}\'s', flush=True)
+        with open(os.path.join(dst, cutout_name(k)), 'wb') as out:
+            out.write(mask)
+        masks.append(names[0])
+    return len(maps), n, left, masks
 
 
 def applied(bg, keys, groups, files, edits_dir, same=()):
@@ -493,8 +588,9 @@ def _apply(bg, name, edits_p, hstest):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('what', choices=['groups', 'similar', 'check', 'holes', 'export'])
-    ap.add_argument('dir', nargs='?', help='export: the folder to write into')
+    ap.add_argument('what', choices=['groups', 'similar', 'check', 'holes', 'export', 'floating', 'cutout'])
+    ap.add_argument('dir', nargs='?', help='export: the folder to write into; cutout: the map file')
+    ap.add_argument('out', nargs='?', help='cutout: the mask file to write')
     ap.add_argument('--crlf', action='store_true', help='export: Windows line endings')
     ap.add_argument('--bg', default=DEFAULT_BG)
     ap.add_argument('--edits', default=EDITS)
@@ -518,9 +614,22 @@ def main():
     if a.what == 'export':
         if not a.dir:
             ap.error('export needs a folder')
-        n, story, left = export(keys, same, a.edits, a.dir, a.crlf)
+        n, story, left, masks = export(keys, same, a.edits, a.dir, a.crlf, a.bg)
         print(f'exported {n} maps\' edits files to {a.dir}, and {STORY_FILE} ({story} story-room meshes, '
-              f'drawn as the game draws them; left out: {" ".join(left) or "nothing"})')
+              f'drawn as the game draws them; left out: {" ".join(left) or "nothing"}), and the cut-out masks of '
+              f'{len(masks)} floating maps ({" ".join(masks) or "none"})')
+        return 0
+    if a.what == 'floating':
+        fl = floating_meshes(a.bg, keys)
+        for k, names in sorted(fl.items(), key=lambda kv: kv[1][0]):
+            print(k, ' '.join(names))
+        print(f'{len(fl)} of {len(groups)} meshes float')
+        return 0
+    if a.what == 'cutout':
+        if not a.dir or not a.out:
+            ap.error('cutout needs a map file and an output file')
+        with open(a.out, 'wb') as f:
+            f.write(cutout_mask(BgMap(os.path.join(a.bg, a.dir + '.dat') if not a.dir.endswith('.dat') else a.dir)))
         return 0
     files = edit_files(a.edits)
     if a.what == 'holes':

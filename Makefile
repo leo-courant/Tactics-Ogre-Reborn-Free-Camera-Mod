@@ -21,8 +21,8 @@ install: dll
 	cp build/dinput8.dll "$(GAME)/"
 	rm -rf "$(GAME)/tor-free-camera-edits"
 	mkdir -p "$(GAME)/tor-free-camera-edits"
-	python3 tools/editor/meshes.py export "$(GAME)/tor-free-camera-edits"  # each with a mesh line per mesh of its map (same-maps.txt); story rooms left out (ticket 40)
-	@echo "installed: dinput8.dll and $$(ls "$(GAME)/tor-free-camera-edits" | grep -c '^bg') painted maps, story-rooms.txt"
+	tools/editor/python.sh tools/editor/meshes.py export "$(GAME)/tor-free-camera-edits"  # each with a mesh line per mesh of its map (same-maps.txt); story rooms left out (ticket 40); a cut-out mask per floating map (ticket 34; Pillow, from the editor's venv)
+	@echo "installed: dinput8.dll and $$(ls "$(GAME)/tor-free-camera-edits" | grep -c '^bg') painted maps, $$(ls "$(GAME)/tor-free-camera-edits" | grep -c '^cutout-') floating maps' cut-out masks, story-rooms.txt"
 
 uninstall:
 	rm -rf "$(GAME)/dinput8.dll" "$(GAME)/tor-free-camera-edits" "$(GAME)/tor-free-camera.log" "$(GAME)/tor-free-camera.ini"

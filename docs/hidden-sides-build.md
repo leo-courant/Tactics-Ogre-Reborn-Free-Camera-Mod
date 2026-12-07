@@ -62,6 +62,12 @@ It reads only the map mesh: a triangle list of 36-byte vertices. It doesn't use 
 
 11. **The user's edits (ticket 19).** `hs_build_edited` applies a map's painted tiles (`mod/edits/`, format in [tools/editor/README.md](../tools/editor/README.md)) after step 8 and before the light levelling: each edited tile is cut again along the tile it should show, a side or top of the map, or a rectangle of the atlas. Without edits the output is unchanged byte for byte.
 
+12. **A floating map's base (ticket 34, round 8, built into the mod 2026-12-07).** A map that floats over the sky (`hs_faces.floating`: the 13 maps `bg111_01` to `_13`, `bg022_01` and `bg021_05`; also `bg206_01`, a story room the mod leaves as the game draws it) gets a flat base under each island, closed on all four sides, depth included. Everything else stays as above; ground maps are unchanged byte for byte (all 394 map files checked).
+    - **Two views.** The base needs faces pointing +x and +z (front faces) and lids, which the stock camera would see, and it stands in front of some of the game's own triangles (rock points under the old fringe, see-through tiles). So `hs_build_full` returns two sets: `v`, every new face, which a turned view draws, with the game's triangles `hidden` names left out; and `v0`, the new faces without the front faces and lids, which the Default View draws with the game's mesh whole. Yaw 0 is therefore still the stock picture. On a map that doesn't float `v0` is `v`.
+    - **The cut-out mask.** Telling see-through tiles from solid ones needs the atlas's alpha, which the mod can't read in the game. `tools/editor/meshes.py export` (run by `make install` and `tools/package.sh`) writes `cutout-COUNT-SUM.bin` for each floating mesh: a bit a texel (`hidden_sides.h`, `HS_CUTOUT_BYTES`). Without it the base is still built, rougher, and the log says so.
+    - **Where the rule comes from:** the user's review of rounds 1 to 8 in the ticket (`.scratch/free-camera/issues/34-floating-bases-open-under-the-fringe.md`); round 8's prototype is `analysis/ticket34/r8/src/hidden_sides.c`. The mod's generator gives its output byte for byte on all 16 maps.
+    - **Speed.** 0.03 to 1.1 s a map offline (`bg111_12` the slowest), so the hook builds every map on a worker thread (below). The main costs left are `stock_covers` and `cg_hit` (half and a quarter of the time on `bg111_12`).
+
 The output is sorted by source vertex, so each group of the mesh draws the new faces whose texture it holds as one contiguous run.
 
 ### Numbers
@@ -86,7 +92,13 @@ The map render function records, for each group of the mesh, a set-vertex-pointe
   - Meshes are told apart by their vertex block's address, vertex count and a hash of 64 sampled positions.
   - Up to 8 meshes are kept. One is freed only after 10 s unused, because the renderer may still be reading a command list that points into it.
 
-Story-scene maps go through the same path and get Hidden Sides too.
+- **A worker thread (ticket 34).** A mesh seen for the first time is copied, and a thread at below-normal priority builds its Hidden Sides from the copy while the game draws the map as it is; they appear when the build is done (a few ms on a ground map, up to about a second on a floating one, during the map's fade-in). One build at a time: the generator keeps scratch in statics.
+- **The two views (ticket 34).** On a turned view (any Yaw Offset but 0, mid-turn included) the hook draws each group of a floating map without the triangles `hs_faces.hidden` names, packed into a copy, then the group's part of `v`. At Yaw 0 it draws the group whole, then its part of `v0`.
+- **Colours** are re-lit only when the game has changed the mesh's colours, the view or the `hs.py` mode. The log gives the cost once per view per map (`over 600 frames, new faces re-lit on N, X ms a frame`).
+- **The vertex ring.** The game copies each draw's vertices into a ring buffer (its size is in the log, `vertex ring ... bytes`). A floating map's turned view draws up to 303k new vertices (`bg111_12`, 10.9 MB), so the hook draws them in pieces of at most an eighth of the ring.
+- **The game's frame allocator (ticket 34).** When the game replays its draws, it merges a draw into the one before it if they're the same kind (a triangle list after a triangle list). The merge copies both into a new buffer from a per-frame allocator of 17 MB (exe `0x14018b280`; the allocator is `[0x140f6c030]+0x1d8`, double-buffered). The old copy stays in use until the frame ends, so k pieces cost k growing copies, and an allocation that fails is written to anyway. That crashed `bg111_05` at its first Quarter Turn (`memcpy` to NULL, from exe `0x18b363`). So before each piece of a draw of 16384 vertices or more, the hook records an empty line-strip draw (`draw(cmd, 2, 0)`), which is another kind and breaks the chain; the cost is then linear. A turned view whose new faces exceed 12 MB (`FRAME_BUDGET`) is drawn as at Yaw 0 (`v0`, the game's mesh whole) with a log line. None of the 16 floating maps reaches it: `bg111_12` has the most, at 10.9 MB. Measured on `bg111_05`: 1.6 MB a frame stock, 3.5 MB at Yaw 0, 11.1 to 11.5 MB on a turned view.
+
+Story rooms (ticket 40) get no Hidden Sides: the game draws them as it does without the mod.
 
 **Not covered:** the prebuilt-buffer path (global flag at RVA `0xf2dd30`, off in every Battle seen) skips the hooked call, so maps drawn that way get no Hidden Sides. Nothing breaks.
 
@@ -106,9 +118,9 @@ Story-scene maps go through the same path and get Hidden Sides too.
 
 ## Known limits
 
-- **Floating maps** (e.g. `bg022_01`, a platform over the void with rock pillars hanging below): since ticket 29, every new wall hangs down to the map's lowest point. Small floating rock islands become long columns, and a floor over the void becomes a closed block (user's choice, 2026-11-28: no gaps, on every map).
+- **Floating maps** (e.g. `bg022_01`, a platform over the void with rock pillars hanging below): ticket 29 hung every new wall down to the map's lowest point (user's choice, 2026-11-28: no gaps, on every map). On a floating map ticket 34 replaces that with a flat base per island (step 12); ground maps keep it.
 - **Off-axis walls** (e.g. `bg006_01`) get no new faces. Their planes aren't along x or z.
-- **Floating bases** (`bg111_05`, `bg111_07`, `bg111_10`, `bg022_01`): the map's own +x and +z sides end in a ragged fringe above the lowest point, while the new walls go down to it. Turned, you see under the fringe to the sky: ticket 34.
+- **Floating bases** are built (ticket 34, step 12), but the editor can't paint them yet: the edits format names only −x and −z tiles, and the base's pieces are cut at the islands' own planes. Ticket 48.
 - **House backs** (Golyat): the back roof slopes run down to the map edge in the mesh itself, so a house seen from behind is still a long roof over the closed edge.
 - **Castle or house is a guess from the top's material.** Water or a floor whose material the outer edges never stand under counts as a structure, and as a castle unless it slopes somewhere. The plain-masonry rule then applies to its walls; on the maps checked that changed little, because it only swaps one-off tiles for others of the same wall. The user finishes each map by hand in an editor (ticket 19).
 - **Painted story rooms** (the 38 `bg2xx` files and `bg009_03`): the game draws them from a painted picture, not from the atlas the generator, the offline render and the editor use ([battle-maps.md](battle-maps.md), "Painted story rooms"). Their Hidden Sides are built all the same, but the mod never turns the view there, and offline pictures of them don't show what the game shows. Ticket 39.

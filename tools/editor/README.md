@@ -52,6 +52,7 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
 - **Mirror (M)** and **Turn 90° (R)** change the texture you are painting with. Turned 180°, a full block's halves swap. The swatch shows it as it will look on the wall: a tile keeps the look it had where you picked it.
 - **Undo (Ctrl+Z), Redo (Ctrl+Y), Save (Ctrl+S).** Nothing is written until you save. Leaving a map or the page with unsaved tiles asks first.
 - Only new faces can be painted, never the map's own.
+- **Floating maps (ticket 34)** show what the mod draws: at the Default View (Yaw 0, the **0°** button or the 0 key) the game's map whole and the new faces it always had; turned any other way, the island's base with its front faces and lids, and without the game's triangles the base stands in front of. The stats line says how many of each. The base's faces can't be painted yet (ticket 48): the pointer readout says so, and the eyedropper, brush and paste skip them.
 - A tile taken from a partial face (less than a whole cell by one step) leaves gaps where it has no texture. The eyedropper warns when that happens.
 
 ## The edits file

@@ -63,6 +63,12 @@ const ghostMaterial = material.clone();
 Object.assign(ghostMaterial, { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
 let mapMesh = null, newMesh = null, info = null, side = THREE.FrontSide, maps = [];
+// Ticket 34, a floating map's base: the mod draws two views. A turned view (any Yaw Offset) draws the
+// map without the triangles hide names (mapTurned) and every new face (newMesh); the Default View draws
+// the map whole and the new faces without the turned-only ones (newMesh0). The copies keep every
+// triangle in place, the left-out ones made degenerate, so faceIndex still names the map's triangle
+// and shows[] stays per new triangle. Both are null on a map that doesn't float.
+let mapTurned = null, newMesh0 = null, hideKey = '';
 let meshF32 = null; // the map's vertices, for the eyedropper and the swatch
 let atlasData = null, atlasImage = null; // the atlas's pixels, for the swatch and the atlas picker
 let shows = []; // per new triangle: its tile and what it shows (an edit), from the generator
@@ -72,6 +78,17 @@ outline.visible = false;
 const paintedLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x40e0ff }));
 paintedLines.renderOrder = 1;
 scene.add(outline, paintedLines);
+
+// A copy of a triangle list with the triangles drop(t) names collapsed to a point.
+function without(buf, drop) {
+  const f = new Float32Array(buf.slice(0));
+  for (let t = 0; t < f.length / (3 * STRIDE); t++) {
+    if (!drop(t)) continue;
+    const o = t * 3 * STRIDE;
+    for (let j = 1; j < 3; j++) f.copyWithin(o + j * STRIDE, o, o + 3);
+  }
+  return f.buffer;
+}
 
 function geometry(buf) {
   const g = new THREE.BufferGeometry();
@@ -450,7 +467,8 @@ async function load(name, keepView) {
     tex.colorSpace = THREE.NoColorSpace;
     tex.generateMipmaps = false;
     setFilter(tex);
-    if (mapMesh) { scene.remove(mapMesh); mapMesh.geometry.dispose(); }
+    for (const m of [mapMesh, mapTurned]) if (m) { scene.remove(m); m.geometry.dispose(); }
+    mapTurned = null, hideKey = '';
     material.uniforms.atlas.value?.dispose();
     material.uniforms.atlas.value = newMaterial.uniforms.atlas.value = ghostMaterial.uniforms.atlas.value = tex;
     atlasImage = tex.image;
@@ -516,15 +534,35 @@ async function preview(force) {
         { method: 'POST', body: mode === 'on' ? editsText() : '' });
       if (seq !== loadSeq) return;
       const bin = Uint8Array.from(atob(r.new), (ch) => ch.charCodeAt(0)).buffer;
-      if (newMesh) { scene.remove(newMesh); newMesh.geometry.dispose(); }
+      for (const m of [newMesh, newMesh0]) if (m) { scene.remove(m); m.geometry.dispose(); }
       newMesh = new THREE.Mesh(geometry(bin), newMaterial);
       newMesh.userData.isNew = true;
       scene.add(newMesh);
+      const turned = Uint8Array.from(atob(r.turned || ''), (ch) => ch.charCodeAt(0));
+      newMesh0 = null;
+      if (turned.some((b) => b)) {
+        newMesh0 = new THREE.Mesh(geometry(without(bin, (t) => turned[t])), newMaterial);
+        newMesh0.userData.isNew = true;
+        scene.add(newMesh0);
+      }
+      const key = (r.hide || []).join(','); // the same on every preview of a map: painting changes new faces only
+      if (key !== hideKey) {
+        if (mapTurned) { scene.remove(mapTurned); mapTurned.geometry.dispose(); mapTurned = null; }
+        hideKey = key;
+      }
+      if (key && !mapTurned) {
+        const hide = new Uint8Array(info.vertices / 3);
+        for (const t of r.hide) hide[t] = 1;
+        mapTurned = new THREE.Mesh(geometry(without(meshF32.buffer, (t) => hide[t])), material);
+        scene.add(mapTurned);
+      }
       shows = r.shows.split('\n').filter(Boolean).map(parseEdit);
       showsAt = new Map();
       for (const e of shows) if (e && !showsAt.has(tileKey(e))) showsAt.set(tileKey(e), e);
       newTiles = new Set(showsAt.keys());
-      ui.stats.textContent = `${info.vertices / 3} map triangles, ${bin.byteLength / 108} new\n${r.stats}` + (r.warning ? `\n${r.warning}` : '');
+      const floats = newMesh0 || mapTurned ? `\nfloating: a base under the island; a turned view draws ${turned.filter((b) => b).length} ` +
+        `front faces and lids more and leaves out ${r.hide.length} map triangles (the Default View draws the game's picture)` : '';
+      ui.stats.textContent = `${info.vertices / 3} map triangles, ${bin.byteLength / 108} new\n${r.stats}` + floats + (r.warning ? `\n${r.warning}` : '');
       applyToggles();
       drawPainted();
       drawPaste();
@@ -587,7 +625,7 @@ function aim(ev) {
 function hitAt(ev) {
   if (!mapMesh) return null;
   aim(ev);
-  return ray.intersectObjects([mapMesh, newMesh].filter((m) => m && m.visible), false)[0] || null;
+  return ray.intersectObjects([mapMesh, mapTurned, newMesh, newMesh0].filter((m) => m && m.visible), false)[0] || null;
 }
 
 function facing(n) {
@@ -601,7 +639,7 @@ function facing(n) {
 function pickBrush(hit) {
   if (hit.object.userData.isNew) {
     const e = shows[hit.faceIndex];
-    return e ? brushFromEdit(e) : 'no tile recorded for this face';
+    return e ? brushFromEdit(e) : 'no tile recorded for this face (a floating map\'s base is edited in ticket 48)';
   }
   const v = meshF32, o = hit.faceIndex * 3 * STRIDE, n = new THREE.Vector3(v[o + 3], v[o + 4], v[o + 5]), p = hit.point;
   if (n.y > 0.3) return { kind: 'top', src_s: Math.floor(p.x + 1e-4), src_k: Math.floor(p.z + 1e-4), ms: 0, turns: 0 };
@@ -1201,7 +1239,6 @@ function applyToggles() {
   if (!mapMesh || !newMesh) return;
   material.side = newMaterial.side = ui.cull.checked ? side : THREE.DoubleSide;
   material.needsUpdate = newMaterial.needsUpdate = true;
-  newMesh.visible = ui.hs.checked;
   paintedLines.visible = ui.painted.checked && ui.hs.checked;
   newMaterial.uniforms.tint.value = ui.tint.checked ? 0.55 : 0;
   render();
@@ -1247,7 +1284,22 @@ function quarterTurn(dir) {
   controls.update();
 }
 
+// Whether the camera looks along another horizontal direction than the Default View's: the mod's
+// turned view, where a floating map's base shows whole (ticket 34).
+function turnedView() {
+  const d = controls.target.clone().sub(camera.position);
+  const a = Math.atan2(d.x, d.z) - Math.atan2(F0.x, F0.z);
+  return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > THREE.MathUtils.degToRad(0.5);
+}
+
 function render() {
+  if (mapMesh && newMesh) { // the view the mod would draw (ticket 34); without Hidden Sides, the game's map
+    const turned = ui.hs.checked && turnedView();
+    mapMesh.visible = !(turned && mapTurned);
+    if (mapTurned) mapTurned.visible = turned;
+    newMesh.visible = ui.hs.checked && (turned || !newMesh0);
+    if (newMesh0) newMesh0.visible = ui.hs.checked && !turned;
+  }
   renderer.render(scene, camera);
 }
 
@@ -1275,6 +1327,11 @@ function hover(ev) {
   if (hit.object.userData.isNew) {
     const e = shows[t];
     const painted = e && edits.get(tileKey(e));
+    if (!e) {
+      ui.pick.textContent = `new face, facing ${facing(n)}: a floating map's base (ticket 34), not painted tile by tile (ticket 48)`;
+      if (outline.visible) { outline.visible = false; render(); }
+      return;
+    }
     text = `new face, tile -${e.axis ? 'z' : 'x'} plane ${num(e.plane)}, cell ${e.s}, step ${e.k}\n` +
       `${painted ? 'painted' : 'generator'}: ${formatEdit(e).split(' ').slice(4).join(' ')}`;
     pts = tileCorners(e, 0.006);
@@ -1444,4 +1501,8 @@ window.editor = {
   get maps() { return maps; }, get editsFile() { return editsFile; }, get done() { return done; }, get holes() { return holes; },
   get clip() { return clip; }, get selection() { return selection; }, get pasteAt() { return pasteAt; },
   get newTiles() { return newTiles; }, get shows() { return shows; },
+  get view() { // ticket 34: which copies a frame draws
+    const v = (m) => (m ? m.visible : null);
+    return { turned: turnedView(), map: v(mapMesh), mapTurned: v(mapTurned), newAll: v(newMesh), new0: v(newMesh0) };
+  },
 };

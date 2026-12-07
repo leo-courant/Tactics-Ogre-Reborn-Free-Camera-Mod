@@ -34,7 +34,11 @@ Endpoints (NAME is a map file name without .dat, e.g. bg003_01_c0_t00):
   PUT  /api/map/NAME/edits        save them (a file with no edit lines and no done or holes mark is removed)
   POST /api/map/NAME/preview      run the generator with the edits in the body (?mode=on|t16|t13|farlight;
                                   edits apply in "on" only): JSON with the stats, the new vertices
-                                  (base64, same layout) and, per new triangle, the tile it shows
+                                  (base64, same layout) and, per new triangle, the tile it shows.
+                                  Ticket 34, a floating map's base: turned (base64, a byte per new
+                                  triangle, 1 if only a turned view draws it) and hide (the map's
+                                  triangles a turned view leaves out), as the mod draws them; the
+                                  generator gets the atlas's cut-out mask, as the mod does
 """
 import argparse
 import base64
@@ -201,11 +205,14 @@ class Maps:
             raise FileNotFoundError(name)
         info_p, mesh_p = self.path(name, '.json'), self.path(name, '.bin')
         with lock_for(name):
-            if not os.path.exists(info_p) or os.path.getmtime(info_p) < os.path.getmtime(src):
+            if (not os.path.exists(info_p) or os.path.getmtime(info_p) < os.path.getmtime(src)
+                    or not os.path.exists(self.path(name, '.cutout.bin'))):
                 m = BgMap(src)
                 with open(mesh_p, 'wb') as f:
                     f.write(m.raw_vertices)
                 atlas_png(m, self.path(name, '.png'))
+                with open(self.path(name, '.cutout.bin'), 'wb') as f:
+                    f.write(meshes.cutout_mask(m))
                 info = {'name': name, 'mapname': m.mapname, 'width': m.width, 'depth': m.depth,
                         'maxh': m.maxh, 'vertices': len(m.verts),
                         'sum': '%08x' % mesh_sum(m.raw_vertices, len(m.verts))}
@@ -217,16 +224,22 @@ class Maps:
         """The generator's new faces with these edits on top, through tools/hstest."""
         self.prepare(name)
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-            new_p, shows_p, edits_p = (os.path.join(tmp, f) for f in ('new.bin', 'shows.txt', 'edits.txt'))
+            new_p, shows_p, edits_p, turned_p, hide_p = (os.path.join(tmp, f) for f in (
+                'new.bin', 'shows.txt', 'edits.txt', 'turned.bin', 'hide.txt'))
             with open(edits_p, 'w') as f:
                 f.write(edits if mode == 'on' else '')
-            r = subprocess.run([HSTEST, self.path(name, '.bin'), new_p, mode, edits_p, shows_p],
+            # the mod reads a cut-out mask for floating maps only (meshes.py export); the generator
+            # uses it on those only, so giving it always draws the same
+            r = subprocess.run([HSTEST, '-c', self.path(name, '.cutout.bin'), '-T', turned_p, '-H', hide_p,
+                                self.path(name, '.bin'), new_p, mode, edits_p, shows_p],
                                capture_output=True, text=True)
             if r.returncode:
                 raise ValueError('hstest: ' + (r.stderr or r.stdout).strip())
             return {'mode': mode, 'stats': r.stdout.split(' ', 1)[1].strip(), 'warning': r.stderr.strip(),
                     'new': base64.b64encode(open(new_p, 'rb').read()).decode(),
-                    'shows': open(shows_p).read()}
+                    'shows': open(shows_p).read(),
+                    'turned': base64.b64encode(open(turned_p, 'rb').read()).decode(),
+                    'hide': [int(x) for x in open(hide_p).read().split()]}
 
 
 
