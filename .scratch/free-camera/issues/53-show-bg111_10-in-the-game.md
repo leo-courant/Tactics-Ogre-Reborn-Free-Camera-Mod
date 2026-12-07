@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07, after seeing ticket 48's grid of in-game shots: "
 
 **Blocked by:** none (game lane: after ticket 50)
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-07)
 
 ## What the page holds
 
