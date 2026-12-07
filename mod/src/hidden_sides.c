@@ -1190,6 +1190,27 @@ static void r5_fronts(ctx *c, const float *top)
         }
 }
 
+/* Ticket 50: does side triangle t end in rock points? More than half of its
+ * texture is cut out (the atlas's cut-out mask). A floating island's columns
+ * end in the game's rock points; a map on the ground ends in earth, whose foot
+ * tile has at most a thin zig-zag cut out (under 8% on the ground maps but
+ * bg120_05, a tower in the sky, see build_bottoms). */
+static int rock_point(const ctx *c, int t)
+{
+    const hs_vertex *vv = &c->v[3 * t];
+    int cut = 0, all = 0;
+    for (int a = 0; a <= 16; a++)
+        for (int b = 0; a + b <= 16; b++) {
+            float wa = (0.02f + (float)a) / 16.06f, wb = (0.02f + (float)b) / 16.06f, wc = 1 - wa - wb;
+            float tu = wa * vv[0].uv[0] + wb * vv[1].uv[0] + wc * vv[2].uv[0];
+            float tv = wa * vv[0].uv[1] + wb * vv[1].uv[1] + wc * vv[2].uv[1];
+            int ux = (int)floorf(tu * 2048), vy = (int)floorf(tv * 1024);
+            ux = ux < 0 ? 0 : ux > 2047 ? 2047 : ux, vy = vy < 0 ? 0 : vy > 1023 ? 1023 : vy;
+            cut += c->alpha[(size_t)vy * 2048 + (size_t)ux] < 128, all++;
+        }
+    return 2 * cut > all;
+}
+
 static int build_bottoms(ctx *c)
 {
     grid *g = &c->tops;
@@ -1218,8 +1239,15 @@ static int build_bottoms(ctx *c)
     /* Does the map float? Most of its outer +x and +z edge (the side of its
      * earth, at each whole s) ends more than a step above the mesh's lowest
      * point. On a map that stands on the ground, the outer edge reaches the
-     * ground nearly everywhere (pits and moats aside). */
-    int cols = 0, hanging = 0;
+     * ground nearly everywhere (pits and moats aside).
+     * Ticket 50: or, with the atlas's cut-out mask, most of that edge ends in
+     * rock points (rock_point). The bg021 sky ruins are islands whose outer
+     * walls all end at one depth, the mesh's lowest point, so they fail the
+     * first test; their walls end in rock points as the floating islands' do,
+     * where a ground map's end in earth. A map that passes only this way and
+     * has nothing hanging on nothing (floating below stays 0: a tower whose
+     * walls all reach its foot) is built as today. */
+    int cols = 0, hanging = 0, rocky = 0;
     for (int axis = 0; axis <= 2; axis += 2) {
         const strip *st = &c->side[axis ? 1 : 0][0];
         for (int k = 0; k < st->n; k++) {
@@ -1250,11 +1278,19 @@ static int build_bottoms(ctx *c)
             if (outer < edge - 0.5f - EPS_PLANE)
                 continue;
             hanging += foot > c->ground + STEP + MIN_DROP;
+            int rock = 0;
+            for (int i = st->start[k]; c->alpha && !rock && i < st->start[k + 1]; i++) {
+                int t = st->idx[i];
+                if (fabsf(P(c, t, 0)[axis] - outer) <= EPS_PLANE &&
+                    fminf(P(c, t, 0)[1], fminf(P(c, t, 1)[1], P(c, t, 2)[1])) <= foot + 1e-3f)
+                    rock = rock_point(c, t);
+            }
+            rocky += rock;
         }
     }
     c->t34_hang = cols ? (float)hanging / (float)cols : 0;
     int floating = 0;
-    if (2 * hanging <= cols && !(T34_MODE & 8))
+    if (2 * hanging <= cols && 2 * rocky <= cols && !(T34_MODE & 8))
         goto settle;
     for (int t = 0; t < c->tris; t++) {
         const float *nr = N(c, t);
