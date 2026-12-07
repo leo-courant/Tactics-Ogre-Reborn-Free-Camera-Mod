@@ -6,7 +6,7 @@ Found by the agent on ticket 46 (2026-12-07): only `bg021_05`'s mesh is treated 
 
 **Blocked by:** none
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), awaiting the user's answer: keep the flat base, and bring back the crumbling rocks along its bottom?
 
 ## Notes
 
@@ -104,3 +104,7 @@ Private artifact: https://claude.ai/artifact/FSVTgcSEQ1dhVQ7Sc8QR6k (source `ana
 - Look at the preview's pictures: the sky ruins at 90°, 180° and 270° now close in a flat base like the other floating maps. Bridges and overhangs are filled down to the base on turned views, as round 8 does everywhere. If a map reads too blocky, the editor's Base tool (ticket 48) now works on these maps.
 - `bg021_99` changes too, but it is the unused debug map, never in a Battle.
 - Only `bg021_01` was run in the game; `_02`, `_03`, `_04` and `_06` were checked offline.
+
+## Comments
+
+- 2026-12-07, the user, on the preview (`bg021_06` at 90°, before and after): "i never had an issue with the crumbling rocks, especially at the bottom it looks great. and if theyre in the middle of a wall I can always just change the texture anyways, so I don't get the point of this ticket. It feels like it was wasted effort. The fix for the jagged edges, though, is great." Dispatcher: the flat, closed bottom stays wanted; the crumbling rock fringe that hung along the bottom before is missed (round 8 of ticket 34 drops rock points on the bottom row, here and on the other floating maps). Asked the user whether to bring the fringe back along the bottom of the flat base.
