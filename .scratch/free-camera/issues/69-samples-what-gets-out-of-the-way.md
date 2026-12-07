@@ -53,3 +53,5 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 - [ ] Nothing in `mod/src/` or `mod/edits/`; no game run.
 
 ## Comments
+
+- 2026-12-07, agent: aspect 1 (what fades) page built, offline: `analysis/ticket69/page/index.html` (60 pictures: 6 scenes × today, the pieces found, A–H). Tools in `analysis/ticket69/src/` (`fade.c` from ticket 49's `vis.c`; `run.py`, `page.py`). The scenes: Almorica 180° and 135°, `bg000_50_c0_t00` 200° (a town on a slope, its worst angle), `bg019_04_c4_t00` 180°, `bg111_10_c0_t00` 90°, Golyat 160° (the free angle). Option H is the agent's own (whatever hides the cursor or a soldier: the whole piece, or the hiding terrain columns); it is the only one that shows the cursor and every soldier in all six scenes, fading 10–35% of the map's tops. Waiting on the user's pick.
