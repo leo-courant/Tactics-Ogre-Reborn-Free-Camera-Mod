@@ -10,6 +10,9 @@
  *   -0 NEW0.bin    write the new vertices the Default View draws (no front faces, no lids)
  *   -H HIDE.txt    write the mesh's triangles a turned view leaves out, one number a line
  *   -T TURNED.bin  write one byte per new triangle: 1 if only a turned view draws it
+ *   -B BASE.txt    ticket 48: write each cell of the base, one line each (with SHOWS only, as the
+ *                  editor runs it): x z top bottom low own cut, heights in steps (own: nan if none;
+ *                  see hs_base_cell in mod/src/hidden_sides.h)
  * NEW.bin holds what a turned view draws.
  *
  * MODE: on (default) as the mod draws them; t16 with ticket 16's structure backs
@@ -64,7 +67,7 @@ static void write_file(const char *path, const void *data, size_t size)
 
 int main(int argc, char **argv)
 {
-    const char *cutout_path = NULL, *new0_path = NULL, *hide_path = NULL, *turned_path = NULL;
+    const char *cutout_path = NULL, *new0_path = NULL, *hide_path = NULL, *turned_path = NULL, *base_path = NULL;
     while (argc > 2 && argv[1][0] == '-' && argv[1][1] && !argv[1][2]) {
         char o = argv[1][1];
         if (o == 'c')
@@ -75,12 +78,14 @@ int main(int argc, char **argv)
             hide_path = argv[2];
         else if (o == 'T')
             turned_path = argv[2];
+        else if (o == 'B')
+            base_path = argv[2];
         else
             break;
         argv += 2, argc -= 2;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: hstest [-c CUTOUT.bin] [-0 NEW0.bin] [-H HIDE.txt] [-T TURNED.bin] VERTS.bin "
+        fprintf(stderr, "usage: hstest [-c CUTOUT.bin] [-0 NEW0.bin] [-H HIDE.txt] [-T TURNED.bin] [-B BASE.txt] VERTS.bin "
                         "[NEW.bin [MODE [EDITS.txt|- [SHOWS.txt]]]]\n");
         return 2;
     }
@@ -139,7 +144,7 @@ int main(int argc, char **argv)
            out.stats.earth, out.stats.seethrough, ms, count, hs_mesh_sum(v, count), out.floating, out.cutout_used,
            (out.count - out.count0) / 3, out.hidden_count);
     if (argc > 4 && strcmp(argv[4], "-"))
-        printf("  edits %d applied %d missed %d", nedits, out.edited, out.missed);
+        printf("  edits %d applied %d missed %d cuts %d", nedits, out.edited, out.missed, out.cuts);
     printf("\n");
     if (argc > 2)
         write_file(argv[2], out.v, 36 * (size_t)out.count);
@@ -173,6 +178,18 @@ int main(int argc, char **argv)
         for (int i = 0; i < out.count / 3; i++) {
             hs_format_edit(&out.shows[i], line, sizeof line);
             fprintf(o, "%s\n", line);
+        }
+        fclose(o);
+    }
+    if (base_path) {
+        FILE *o = fopen(base_path, "w");
+        if (!o) {
+            perror(base_path);
+            return 1;
+        }
+        for (int i = 0; i < out.base_cells; i++) {
+            const hs_base_cell *b = &out.base[i];
+            fprintf(o, "%d %d %.3f %.3f %.3f %.3f %.3f\n", b->x, b->z, b->top, b->bot, b->low, b->own, b->cut);
         }
         fclose(o);
     }

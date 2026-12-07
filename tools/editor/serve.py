@@ -224,14 +224,14 @@ class Maps:
         """The generator's new faces with these edits on top, through tools/hstest."""
         self.prepare(name)
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-            new_p, shows_p, edits_p, turned_p, hide_p = (os.path.join(tmp, f) for f in (
-                'new.bin', 'shows.txt', 'edits.txt', 'turned.bin', 'hide.txt'))
+            new_p, shows_p, edits_p, turned_p, hide_p, base_p = (os.path.join(tmp, f) for f in (
+                'new.bin', 'shows.txt', 'edits.txt', 'turned.bin', 'hide.txt', 'base.txt'))
             with open(edits_p, 'w') as f:
                 f.write(edits if mode == 'on' else '')
             # the mod reads a mesh's cut-out mask where it changes what the generator builds
             # (meshes.py export); elsewhere the mask changes nothing, so giving it always draws the same
             r = subprocess.run([HSTEST, '-c', self.path(name, '.cutout.bin'), '-T', turned_p, '-H', hide_p,
-                                self.path(name, '.bin'), new_p, mode, edits_p, shows_p],
+                                '-B', base_p, self.path(name, '.bin'), new_p, mode, edits_p, shows_p],
                                capture_output=True, text=True)
             if r.returncode:
                 raise ValueError('hstest: ' + (r.stderr or r.stdout).strip())
@@ -239,7 +239,11 @@ class Maps:
                     'new': base64.b64encode(open(new_p, 'rb').read()).decode(),
                     'shows': open(shows_p).read(),
                     'turned': base64.b64encode(open(turned_p, 'rb').read()).decode(),
-                    'hide': [int(x) for x in open(hide_p).read().split()]}
+                    'hide': [int(x) for x in open(hide_p).read().split()],
+                    # ticket 48: a floating map's base, per cell: x z top bot low own cut (steps)
+                    'base': [[None if v != v else v for v in map(float, ln.split())]
+                             for ln in open(base_p).read().splitlines() if ln.strip()]
+                    if os.path.exists(base_p) else []}
 
 
 

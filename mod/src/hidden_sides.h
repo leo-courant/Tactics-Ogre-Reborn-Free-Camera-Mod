@@ -56,8 +56,15 @@ typedef struct {
 #define HS_SRC_SIDE 1 /* a side tile of the map: facing src_sign * src_axis, at src_plane, cell src_s, step src_k */
 #define HS_SRC_TOP 2  /* the top over the cell x = src_s, z = src_k */
 #define HS_SRC_RECT 3 /* the atlas rectangle rect = u0, v0, u1, v1 (v0 the top row) */
+/* Ticket 48: not a tile but a cut of a floating map's base, made in the editor:
+ * the block under the cell x = s, z = k (whole world units, the cell's corner)
+ * ends at height step src_k instead of further down (axis is 1). The base is
+ * raised, never lowered, and never thinner than the least thickness the
+ * generator keeps (one cell); whatever the cut opens gets its faces. */
+#define HS_BASE 4
 typedef struct {
-    int axis;     /* 0 = x, 2 = z: the new face points -axis */
+    int axis;     /* 0 = x, 2 = z: the new face points -axis (+axis with front); 1 for HS_BASE */
+    int front;    /* ticket 48: a front face of a floating map's base, pointing +axis */
     float plane;  /* its a-value */
     int s, k;     /* the tile: cell along the other axis, height step */
     int kind;     /* HS_SRC_* */
@@ -96,7 +103,21 @@ typedef struct {
     int cutout_used;      /* ticket 34: the atlas's cut-out mask was given and used */
     hs_stats stats;
     int edited, missed;   /* ticket 19: edits applied, and edits whose tile has no new face */
+    int cuts;             /* ticket 48: of the edits applied, cuts of the base (HS_BASE) */
+    /* Ticket 48, with HS_RECORD_TILES on a floating map: each cell of the base, for the editor. */
+    struct hs_base_cell *base;
+    int base_cells;
 } hs_faces;
+
+/* Ticket 48: one cell of a floating map's base, as the editor shows it. Heights in steps. */
+typedef struct hs_base_cell {
+    int x, z;     /* the cell's corner, whole world units (as a base line names it) */
+    float top;    /* its top */
+    float bot;    /* where the generator ends its block (round 8: the island's flat base) */
+    float low;    /* the highest a cut can raise it to: the least thickness under its lowest top */
+    float own;    /* the lowest foot of the game's own sides that hang on nothing round it, or NaN */
+    float cut;    /* where it ends with the cuts applied (bot if none) */
+} hs_base_cell;
 
 /* Ticket 34: which texels of the map's colour atlas the game cuts out (alpha 0;
  * the atlases hold only 0 or 251..255). One bit a texel, row by row from the

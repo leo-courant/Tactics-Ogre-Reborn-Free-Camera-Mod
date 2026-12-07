@@ -148,6 +148,14 @@ typedef struct {
     int span_foot;       /* ticket 46: the piece being emitted is its span's lowest (see piece_holes) */
     int *slant[2], nslant[2]; /* ticket 46: per axis (x, z), the game's off-axis sides facing +a (rounded corners) */
     int *partner[2]; /* tile_partner's answers per axis (x, z) and triangle, -2 until asked; NULL: not kept */
+    /* ticket 48: the user's cuts of a floating map's base (HS_BASE edits) */
+    const hs_edit *edits;
+    int nedits;
+    char *cut_used;      /* per edit: a cut that found its cell on the base */
+    unsigned char *cut_cell; /* per grid cell: 1 where a cut raised the block (NULL: no cut did) */
+    float *cut_top;      /* ... and per grid cell its top, as the base reads it (with cut_cell) */
+    hs_base_cell *base;  /* with HS_RECORD_TILES: each cell of the base, for the editor */
+    int base_cells;
 } ctx;
 
 static const float *P(const ctx *c, int t, int i) { return c->v[3 * t + i].pos; }
@@ -721,6 +729,85 @@ static void r8_flat_base(ctx *c, const float *top)
     free(comp), free(stack);
 }
 
+/* ---- ticket 48: the user's cuts of the base ----
+ * A cut (an HS_BASE edit, made in the editor) raises one cell's block so that it
+ * ends at the step the cut names: the blocks under it are deleted. It only takes
+ * away (a step below the generated underside changes nothing), and never makes a
+ * block thinner than the least thickness every block keeps (mt under its top, to
+ * a whole step: round 6's rule, the user's "each side at least one deep"). It runs
+ * after the flat base, before anything reads c->bot, so every face the cut opens
+ * is built by the same code as any other block's sides (build_axis' walls under a
+ * higher underside, r5_fronts' front faces, round 7's backings), with its tiles:
+ * the base stays closed. For one cell a later line wins. */
+static void r48_cuts(ctx *c, const float *own, const float *top, float mt)
+{
+    const grid *g = &c->tops;
+    size_t n = (size_t)g->w * (size_t)g->d;
+    float *want = NULL;
+    for (int i = 0; i < c->nedits; i++) {
+        const hs_edit *e = &c->edits[i];
+        if (e->kind != HS_BASE)
+            continue;
+        int cx = e->s - (int)g->x0, cz = e->k - (int)g->z0;
+        if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
+            continue;
+        size_t j = (size_t)cz * (size_t)g->w + (size_t)cx;
+        if (top[j] != top[j] || c->bot[j] != c->bot[j])
+            continue; /* no block there: counted as missed */
+        if (!want) {
+            if (!(want = malloc(sizeof(float) * (n + 1)))) {
+                c->oom = 1;
+                return;
+            }
+            for (size_t k = 0; k < n; k++)
+                want[k] = NAN;
+        }
+        want[j] = (float)e->src_k * STEP;
+        c->cut_used[i] = 1;
+    }
+    hs_base_cell *rec = NULL;
+    if (c->flags & HS_RECORD_TILES) {
+        int m = 0;
+        for (size_t j = 0; j < n; j++)
+            m += top[j] == top[j] && c->bot[j] == c->bot[j];
+        if (m && !(rec = c->base = malloc(sizeof *rec * (size_t)m))) {
+            free(want);
+            c->oom = 1;
+            return;
+        }
+    }
+    for (size_t j = 0; j < n; j++) {
+        if (top[j] != top[j] || c->bot[j] != c->bot[j])
+            continue;
+        /* the least thickness under the cell's lowest top: a cell can hold a lower top
+           in part (a step, a slope), which a cut must stay under (bg021_05) */
+        float lowest = top[j], y;
+        for (int q = 0; q < 25; q++)
+            if (top_at(c, g->x0 + (float)(j % (size_t)g->w) + 0.02f + 0.24f * (float)(q % 5),
+                       g->z0 + (float)(j / (size_t)g->w) + 0.02f + 0.24f * (float)(q / 5), &y))
+                lowest = fminf(lowest, y);
+        float low = fmaxf(c->bot[j], whole_below(lowest - mt)), gen = c->bot[j];
+        if (want && want[j] == want[j] && want[j] > c->bot[j] + 1e-4f && low > c->bot[j] + 1e-4f) {
+            c->bot[j] = fminf(want[j], low);
+            if (!c->cut_cell && (!(c->cut_cell = calloc(n + 1, 1)) || !(c->cut_top = malloc(sizeof(float) * (n + 1))))) {
+                free(want);
+                c->oom = 1;
+                return;
+            }
+            if (!c->cut_cell[n]) /* the tops, once */
+                memcpy(c->cut_top, top, sizeof(float) * n), c->cut_cell[n] = 1;
+            c->cut_cell[j] = 1;
+        }
+        if (rec) {
+            hs_base_cell *r = &rec[c->base_cells++];
+            r->x = (int)g->x0 + (int)(j % (size_t)g->w), r->z = (int)g->z0 + (int)(j / (size_t)g->w);
+            r->top = top[j] / STEP, r->bot = gen / STEP, r->low = low / STEP, r->cut = c->bot[j] / STEP;
+            r->own = isfinite(own[j]) ? own[j] / STEP : NAN;
+        }
+    }
+    free(want);
+}
+
 static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
 {
     grid *g = &c->tops;
@@ -831,6 +918,8 @@ static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
         }
     if (r8_mode() & 1)
         r8_flat_base(c, top);
+    if (c->nedits || (c->flags & HS_RECORD_TILES))
+        r48_cuts(c, own, top, mt);
     free(th), free(att);
 }
 
@@ -1058,6 +1147,16 @@ static void r5_fronts(ctx *c, const float *top)
                 float edge = axis ? g->z0 + (float)cz + 1 : g->x0 + (float)cx + 1;
                 float s0 = axis ? g->x0 + (float)cx : g->z0 + (float)cz;
                 float *fo = &c->ffoot[dir][NOUT * i];
+                if (has && c->cut_cell && c->cut_cell[j]) {
+                    /* Ticket 48: the block in front was cut. The game's side here may
+                     * have windows the block in front closed (stock_floor_at looks
+                     * through them, down to the side's lowest foot): the front face
+                     * fills the whole band up to that block's new underside, less
+                     * the game's own triangles kept on the plane (r8_front_exact). */
+                    for (int k = 0; k < NOUT; k++)
+                        fo[k] = upto;
+                    continue;
+                }
                 if (!R5_CONTIG) {
                     for (int k = 0; k < NOUT; k++)
                         fo[k] = stock_floor_at(c, axis, edge, out_s(s0, k), upto);
@@ -2509,6 +2608,17 @@ static int r6_offax_piece(const ctx *c, int axis, int sign, float plane, const f
     return pit;
 }
 
+static void r8_fill_rest(ctx *c, int axis, float plane, const float (*poly)[2], int n, int src, const poly_set *got);
+/* Ticket 48: is a cell on either side of plane at s one whose base the user cut? */
+static int cut_beside(const ctx *c, int axis, float plane, float s)
+{
+    for (int d = -1; d <= 1; d += 2) {
+        int cell = cell_at(c, axis == 0 ? plane + d * EPS_PLANE : s, axis == 0 ? s : plane + d * EPS_PLANE);
+        if (cell >= 0 && c->cut_cell[cell])
+            return 1;
+    }
+    return 0;
+}
 static void emit_piece_tile(ctx *c, int axis, float plane, const float (*poly)[2], int n, float floor_y)
 {
     float area = 0, cs = 0, cy = 0;
@@ -2528,7 +2638,9 @@ static void emit_piece_tile(ctx *c, int axis, float plane, const float (*poly)[2
         c->st.covered++;
         return;
     }
-    if (r6_offax_piece(c, axis, -1, plane, poly, n)) {
+    /* Ticket 48: beside a cut the off-axis faces of the pit may be the game's own below the
+       cut, which a turned view leaves out: the piece stays */
+    if (r6_offax_piece(c, axis, -1, plane, poly, n) && !(c->cut_cell && cut_beside(c, axis, plane, cs))) {
         c->r6_offax++;
         return;
     }
@@ -2663,6 +2775,10 @@ static void emit_piece_tile(ctx *c, int axis, float plane, const float (*poly)[2
     emit_from(c, axis, plane, poly, n, src_plane, off_s, off_y, laid ? centre : NULL, cat, &got);
     if (!laid)
         fill_rest(c, axis, plane, poly, n, src_plane, &got, seek, pick, cat, 0);
+    else if (c->cut_cell && cut_beside(c, axis, plane, cs))
+        /* Ticket 48: beside a cut, the tile a piece is laid over can be one triangle (a
+           rock point's tip); the rest of the piece takes a whole tile, as a front's does */
+        r8_fill_rest(c, axis, plane, poly, n, src, &got);
 }
 
 /* Ticket 46: is texel (u, v) one the game cuts out (see-through)? */
@@ -2961,11 +3077,21 @@ static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, fl
             continue;
         float d = fminf(1e-2f, (s1 - s0) * 0.25f); /* well inside the stretch: a 45-degree edge crossing at its end runs through (plane + EPS_PLANE, s1 - EPS_PLANE) */
         float in[2], out[2];
+        int only_under = 0;
         for (int j = 0; j < 2; j++) {
             float s = j ? s1 - d : s0 + d;
             float x = axis == 0 ? plane + EPS_PLANE : s, z = axis == 0 ? s : plane + EPS_PLANE;
-            if (!top_at(c, x, z, &in[j]))
-                goto next;
+            if (!top_at(c, x, z, &in[j])) {
+                /* Ticket 48: a block whose top doesn't reach this edge (a rock, a
+                   slope) still stands there under the base's top; beside a cut its
+                   side below the cut is closed (only that, see below) */
+                int oc = c->cut_cell ? cell_at(c, x, z) : -1, nc;
+                if (oc < 0 || c->bot[oc] != c->bot[oc] ||
+                    (nc = cell_at(c, axis == 0 ? plane - EPS_PLANE : s, axis == 0 ? s : plane - EPS_PLANE)) < 0 ||
+                    !c->cut_cell[nc])
+                    goto next;
+                in[j] = c->cut_top[oc], only_under = 1;
+            }
             x = axis == 0 ? plane - EPS_PLANE : s, z = axis == 0 ? s : plane - EPS_PLANE;
             if (!ground_beyond(c, plane, x, z, &out[j]) || out[j] < c->ground)
                 out[j] = c->ground;
@@ -2981,9 +3107,11 @@ static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, fl
         float sm = (s0 + s1) * 0.5f;
         float bc = bottom_at(c, axis == 0 ? plane + EPS_PLANE : sm, axis == 0 ? sm : plane + EPS_PLANE);
         c->float_foot = NAN;
-        if (bc > c->ground + MIN_DROP) {
-            float nx = axis == 0 ? plane - EPS_PLANE : sm, nz = axis == 0 ? sm : plane - EPS_PLANE, ny;
-            int ncell = cell_at(c, nx, nz);
+        float nx = axis == 0 ? plane - EPS_PLANE : sm, nz = axis == 0 ? sm : plane - EPS_PLANE, ny;
+        int ncell = cell_at(c, nx, nz);
+        /* Ticket 48: a solid standing at the map's lowest point gets its wall under a
+           neighbour whose base the user cut (elsewhere such a wall never arises) */
+        if (bc > c->ground + MIN_DROP || (c->cut_cell && ncell >= 0 && c->cut_cell[ncell])) {
             if (ground_beyond(c, plane, nx, nz, &ny) && ncell >= 0 && c->bot[ncell] == c->bot[ncell] &&
                 c->bot[ncell] > bc + MIN_DROP && !(T34_MODE & 2)) {
                 float bn = c->bot[ncell], V0 = fminf(bn, U0), V1 = fminf(bn, U1);
@@ -2993,6 +3121,8 @@ static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, fl
                     emit_span(c, axis, plane, s0, s1, bc, bc, fmaxf(V0, bc), fmaxf(V1, bc));
                 }
             }
+            if (only_under)
+                continue;
             if (L0 < bc - MIN_DROP || L1 < bc - MIN_DROP) {
                 L0 = fmaxf(L0, bc), L1 = fmaxf(L1, bc);
                 c->float_foot = bc;
@@ -3128,23 +3258,42 @@ static void r8_fill_rest(ctx *c, int axis, float plane, const float (*poly)[2], 
         /* lay the whole tile over the piece's own cell and step */
         float off_s, off_y;
         lay_over(c, axis, t, fs, fy + 1e-4f, &off_s, &off_y);
+        if ((c->flags & HS_RECORD_TILES) && c->cur_show.kind) /* the tile it shows here (ticket 48) */
+            c->cur_show.src_plane = P(c, t, 0)[axis], c->cur_show.src_s = (int)floorf(fs + off_s),
+            c->cur_show.src_k = (int)floorf((fy + 1e-4f + off_y) / STEP);
         poly_set more;
         emit_from(c, axis, plane, f, rest.m[j], P(c, t, 0)[axis], off_s, off_y, NULL, 0, &more);
         r8_rest_n++;
     }
 }
 
+/* Ticket 48: a front face's tile, for the editor (HS_RECORD_TILES): named like a
+ * -a face's, with front set; it shows side tile src of the game's +a sides, laid
+ * so that the piece at (cs, cy) shifted by (off_s, off_y) lies on it. A backing
+ * (off the cell line, behind the game's see-through tiles) gets no name: it is
+ * never seen whole, so it isn't painted. */
+static void front_show(ctx *c, int axis, float plane, float cs, float cy, int src, float off_s, float off_y)
+{
+    hs_edit *e = &c->cur_show;
+    memset(e, 0, sizeof *e);
+    if (src < 0 || fabsf(plane - roundf(plane)) > 1e-3f)
+        return;
+    e->axis = axis, e->front = 1, e->plane = plane, e->s = (int)floorf(cs), e->k = (int)floorf(cy / STEP);
+    e->kind = HS_SRC_SIDE, e->src_axis = axis, e->src_sign = 1, e->src_plane = P(c, src, 0)[axis];
+    e->src_s = (int)floorf(cs + off_s), e->src_k = (int)floorf((cy + off_y) / STEP);
+}
+
 static void emit_front_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, float lo, float hi)
 {
-    if (c->flags & HS_RECORD_TILES) /* no tile name the edits format can give (ticket 48): the editor won't paint it */
+    if (c->flags & HS_RECORD_TILES) /* named below, once its tile is known (ticket 48) */
         memset(&c->cur_show, 0, sizeof c->cur_show);
-    if (r6_offax_piece(c, axis, +1, plane, poly, n)) {
-        c->r6_offax++;
-        return;
-    }
     float cs = 0, cy = 0, piece_lo = 1e30f, w[3];
     for (int i = 0; i < n; i++)
         cs += poly[i][0] / (float)n, cy += poly[i][1] / (float)n, piece_lo = fminf(piece_lo, poly[i][1]);
+    if (r6_offax_piece(c, axis, +1, plane, poly, n) && !(c->cut_cell && cut_beside(c, axis, plane, cs))) { /* ticket 48: see emit_piece_tile */
+        c->r6_offax++;
+        return;
+    }
     int src = -1;
     for (float y = hi + STEP / 2; y < hi + 16 * STEP && src < 0; y += STEP / 2)
         src = side_at(c, axis, +1, cs, y, 0, plane, w);
@@ -3168,6 +3317,8 @@ static void emit_front_piece(ctx *c, int axis, float plane, const float (*poly)[
     float off_s, off_y;
     lay_over(c, axis, src, cs, cy, &off_s, &off_y);
     float centre[2] = {floorf(cs + off_s) + 0.5f, (floorf((cy + off_y) / STEP) + 0.5f) * STEP};
+    if (c->flags & HS_RECORD_TILES)
+        front_show(c, axis, plane, cs, cy, src, off_s, off_y);
     poly_set got;
     c->face_sign = 1;
     emit_from(c, axis, plane, poly, n, P(c, src, 0)[axis], off_s, off_y, centre, 0, &got);
@@ -4467,6 +4618,8 @@ static int cmp_edit(const void *x, const void *y)
     const hs_edit *a = &edit_base[*(const int *)x], *b = &edit_base[*(const int *)y];
     if (a->axis != b->axis)
         return a->axis - b->axis;
+    if (a->front != b->front)
+        return a->front - b->front;
     if (a->s != b->s)
         return a->s < b->s ? -1 : 1;
     if (a->k != b->k)
@@ -4474,14 +4627,14 @@ static int cmp_edit(const void *x, const void *y)
     return *(const int *)x - *(const int *)y; /* a later line wins over an earlier one */
 }
 
-/* The edit for tile (axis, plane, s, k), or -1. ord holds the edits sorted. */
-static int find_edit(const hs_edit *edits, const int *ord, int n, int axis, float plane, int s, int k)
+/* The edit for tile (axis, front, plane, s, k), or -1. ord holds the edits sorted. */
+static int find_edit(const hs_edit *edits, const int *ord, int n, int axis, int front, float plane, int s, int k)
 {
     int lo = 0, hi = n;
     while (lo < hi) {
         int mid = (lo + hi) / 2;
         const hs_edit *e = &edits[ord[mid]];
-        int less = e->axis != axis ? e->axis < axis : e->s != s ? e->s < s : e->k < k;
+        int less = e->axis != axis ? e->axis < axis : e->front != front ? e->front < front : e->s != s ? e->s < s : e->k < k;
         if (less)
             lo = mid + 1;
         else
@@ -4490,7 +4643,7 @@ static int find_edit(const hs_edit *edits, const int *ord, int n, int axis, floa
     int found = -1;
     for (; lo < n; lo++) {
         const hs_edit *e = &edits[ord[lo]];
-        if (e->axis != axis || e->s != s || e->k != k)
+        if (e->axis != axis || e->front != front || e->s != s || e->k != k)
             break;
         if (fabsf(e->plane - plane) <= 2e-3f)
             found = ord[lo];
@@ -4502,6 +4655,7 @@ static int find_edit(const hs_edit *edits, const int *ord, int n, int axis, floa
 static int recut(ctx *c, const hs_vertex *tri, const hs_edit *e, const int *srcs, int nsrc)
 {
     int axis = e->axis, sa = axis == 0 ? 2 : 0;
+    c->face_sign = e->front ? 1.0f : -1.0f; /* ticket 48: a front face points +a, and is wound so */
     float plane = tri[0].pos[axis];
     affine m = edit_affine(e, 1), mi = aff_inverse(&m);
     float tq[3][2];
@@ -4539,7 +4693,7 @@ static int recut(ctx *c, const hs_vertex *tri, const hs_edit *e, const int *srcs
             bary(sl[0], sl[1], sl[2], a[i], w);
             hs_vertex *o = &fan[i];
             memset(o, 0, sizeof *o);
-            o->pos[axis] = plane, o->pos[sa] = s, o->pos[1] = y, o->nrm[axis] = -1.0f;
+            o->pos[axis] = plane, o->pos[sa] = s, o->pos[1] = y, o->nrm[axis] = c->face_sign;
             float sum = 0;
             for (int j = 0; j < 3; j++) {
                 o->uv[0] += w[j] * c->v[3 * t + j].uv[0];
@@ -4550,12 +4704,17 @@ static int recut(ctx *c, const hs_vertex *tri, const hs_edit *e, const int *srcs
             }
             for (int j = 0; j < 3; j++)
                 fcs[i].w[j] = sum > 0 ? fcs[i].w[j] / sum : (j == 0);
-            near_light(c, axis, plane, s, y, &fcs[i]);
+            if (e->front) /* as make_vertex lights a front face: its solid is on the -a side */
+                near_light_at(c, axis, axis == 0 ? plane - EPS_PLANE : s, axis == 0 ? s : plane - EPS_PLANE,
+                              axis == 0 ? plane + EPS_PLANE : s, axis == 0 ? s : plane + EPS_PLANE, y, &fcs[i]);
+            else
+                near_light(c, axis, plane, s, y, &fcs[i]);
             o->colour = c->v[3 * t].colour;
         }
         c->cur_show = *e;
         emit_poly(c, axis, (const float (*)[2])pts, fan, fcs, n, (uint32_t)(3 * t));
     }
+    c->face_sign = -1;
     return 0;
 }
 
@@ -4573,12 +4732,13 @@ static int apply_edits(ctx *c, const hs_edit *edits, int n, hs_faces *out)
     for (int i = 0; i < nt; i++) {
         hs_vertex tri[3];
         memcpy(tri, &c->ov[3 * i], sizeof tri);
-        if (unpaintable(&tri[0]) || tri[0].nrm[0] > 0 || tri[0].nrm[2] > 0)
-            continue; /* round 4: front faces have no tile name in the edits format yet */ /* a board's other side: no tile the editor can name (ticket 33) */
-        int axis = tri[0].nrm[0] != 0 ? 0 : 2, sa = axis == 0 ? 2 : 0;
+        if (unpaintable(&tri[0]) || (tri[0].nrm[0] == 0 && tri[0].nrm[2] == 0))
+            continue; /* a board's other side: no tile the editor can name (ticket 33); a lid */
+        int axis = tri[0].nrm[0] != 0 ? 0 : 2, sa = axis == 0 ? 2 : 0, front = tri[0].nrm[axis] > 0;
         float cs = (tri[0].pos[sa] + tri[1].pos[sa] + tri[2].pos[sa]) / 3;
         float cy = (tri[0].pos[1] + tri[1].pos[1] + tri[2].pos[1]) / 3;
-        int ei = find_edit(edits, ord, n, axis, tri[0].pos[axis], (int)floorf(cs), (int)floorf(cy / STEP));
+        /* ticket 48: a floating map's front faces (+a) are named like the -a ones, with front set */
+        int ei = find_edit(edits, ord, n, axis, front, tri[0].pos[axis], (int)floorf(cs), (int)floorf(cy / STEP));
         if (ei < 0)
             continue;
         const hs_edit *e = &edits[ei];
@@ -4617,8 +4777,11 @@ static int apply_edits(ctx *c, const hs_edit *edits, int n, hs_faces *out)
         w++;
     }
     c->on = 3 * w;
-    for (int i = 0; i < n; i++)
+    for (int i = 0; i < n; i++) {
+        if (edits[i].kind == HS_BASE) /* ticket 48: a cut, applied with the base (r48_cuts) */
+            used[i] = c->cut_used && c->cut_used[i], out->cuts += used[i];
         out->edited += used[i], out->missed += !used[i];
+    }
     rc = 0;
 done:
     free(ord), free(used), free(drop);
@@ -4770,7 +4933,10 @@ int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *ed
                         c.holey[t] = 1, c.r5_holey++;
                 }
         }
-    if (build_bottoms(&c) < 0)
+    c.edits = edits, c.nedits = nedits; /* ticket 48: the base's cuts apply in build_bottoms */
+    if (nedits > 0 && !(c.cut_used = calloc((size_t)nedits, 1)))
+        goto done;
+    if (build_bottoms(&c) < 0 || c.oom)
         goto done;
     mark_cut(&c);
     c.float_foot = NAN;
@@ -4786,6 +4952,7 @@ int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *ed
     out->v = c.ov, out->cs = c.ocs, out->src_first = c.osrc, out->shows = c.oshow, out->count = c.on;
     c.ov = NULL, c.ocs = NULL, c.osrc = NULL, c.oshow = NULL;
     rc = split_views(&c, out);
+    out->base = c.base, out->base_cells = c.base_cells, c.base = NULL; /* ticket 48: for the editor */
     if (rc < 0)
         hs_free(out);
 done:
@@ -4795,6 +4962,7 @@ done:
     free(c.tile);
     free(c.hid), free(c.holey), free(c.partner[0]), free(c.partner[1]), free(c.opaque);
     free(c.slant[0]), free(c.slant[1]);
+    free(c.cut_used), free(c.cut_cell), free(c.cut_top), free(c.base);
     free(c.ufoot[0]), free(c.ufoot[1]), free(c.ulo[0]), free(c.ulo[1]);
     free(c.bot), free(c.ffoot[0]), free(c.ffoot[1]), free(c.fback[0]), free(c.fback[1]), free(c.alpha), free(c.offax);
     for (int a = 0; a < 2; a++)
@@ -4949,6 +5117,7 @@ void hs_free(hs_faces *f)
     if (f->v0 != f->v)
         free(f->v0), free(f->src_first0);
     free(f->v), free(f->cs), free(f->src_first), free(f->shows), free(f->of0), free(f->turned), free(f->hidden);
+    free(f->base);
     memset(f, 0, sizeof *f);
 }
 
@@ -5007,9 +5176,14 @@ static int parse_edit(char **tok, int nt, hs_edit *e)
 {
     int sign;
     memset(e, 0, sizeof *e);
-    if (nt < 5 || !read_face(tok[0], &e->axis, &sign) || sign != -1 || !read_num(tok[1], &e->plane) ||
+    if (!strcmp(tok[0], "base")) { /* ticket 48: base X Z STEP, a cut of a floating map's base */
+        e->kind = HS_BASE, e->axis = 1;
+        return nt == 4 && read_int(tok[1], &e->s) && read_int(tok[2], &e->k) && read_int(tok[3], &e->src_k);
+    }
+    if (nt < 5 || !read_face(tok[0], &e->axis, &sign) || !read_num(tok[1], &e->plane) ||
         !read_int(tok[2], &e->s) || !read_int(tok[3], &e->k))
         return 0;
+    e->front = sign > 0; /* ticket 48: +x, +z: a front face of a floating map's base */
     int i = 5;
     if (!strcmp(tok[4], "side")) {
         e->kind = HS_SRC_SIDE;
@@ -5146,17 +5320,20 @@ int hs_format_edit(const hs_edit *e, char *buf, int size)
     int n;
     if (e->kind == 0) /* a face with no tile of its own (a board's other side, ticket 33): a comment line */
         return snprintf(buf, (size_t)size, "#");
+    if (e->kind == HS_BASE) /* ticket 48 */
+        return snprintf(buf, (size_t)size, "base %d %d %d", e->s, e->k, e->src_k);
+    char f = e->front ? '+' : '-';
     if (e->kind == HS_SRC_SIDE) {
         put_num(b, sizeof b, e->src_plane);
-        n = snprintf(buf, (size_t)size, "-%c %s %d %d side %c%c %s %d %d", e->axis ? 'z' : 'x', a, e->s, e->k,
+        n = snprintf(buf, (size_t)size, "%c%c %s %d %d side %c%c %s %d %d", f, e->axis ? 'z' : 'x', a, e->s, e->k,
                      e->src_sign > 0 ? '+' : '-', e->src_axis ? 'z' : 'x', b, e->src_s, e->src_k);
     } else if (e->kind == HS_SRC_TOP) {
-        n = snprintf(buf, (size_t)size, "-%c %s %d %d top %d %d", e->axis ? 'z' : 'x', a, e->s, e->k, e->src_s,
+        n = snprintf(buf, (size_t)size, "%c%c %s %d %d top %d %d", f, e->axis ? 'z' : 'x', a, e->s, e->k, e->src_s,
                      e->src_k);
     } else {
         for (int i = 0; i < 4; i++)
             put_num(r[i], sizeof r[i], e->rect[i]);
-        n = snprintf(buf, (size_t)size, "-%c %s %d %d rect %s %s %s %s", e->axis ? 'z' : 'x', a, e->s, e->k, r[0],
+        n = snprintf(buf, (size_t)size, "%c%c %s %d %d rect %s %s %s %s", f, e->axis ? 'z' : 'x', a, e->s, e->k, r[0],
                      r[1], r[2], r[3]);
     }
     if (n > 0 && n < size && e->mirror)

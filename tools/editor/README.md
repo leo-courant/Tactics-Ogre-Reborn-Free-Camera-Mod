@@ -43,6 +43,14 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
     - The preview shows the texture without the generator's light; the light comes once it is placed.
     - Moving off the wall keeps the preview on it, so a copy can hang over its edge.
     - The copy stays when you open a variant with the same mesh, and is dropped when you open another map: it names tiles of this map.
+  - **Base (U):** cuts blocks of a floating map's base (ticket 48). A block is the base under one cell. Turn the view (Q / E, or a Yaw button other than 0°) to see the base.
+    - Click a **top**: that cell's block becomes as thin as it may be (the least thickness the generator keeps under the cell's lowest top: one cell, or the map's usual thickness where that is less).
+    - Click a **side** (the map's own or a new face) or an **underside**: the block ends just above the step you clicked. Each click on an underside takes one step more.
+    - **Drag** to go on over more cells at the same level; a drag that starts on a top makes each cell as thin as it may be.
+    - **Shift+click** (or Shift+drag) gives blocks back to the generator's base.
+    - The yellow box under the pointer shows what a click takes away; the readout gives the cell, its top and where its block ends now. Cut blocks are outlined in pink at their new underside (with G).
+    - A cut only ever takes the bottom of a block away: the tops and the game's own sides stay, and the generator closes whatever a cut opens, with faces textured like the rest of the base (and paintable). The Default View (0°) still draws the game's picture.
+    - Only floating maps have a base; on other maps the tool says so. Cuts go into the same undo, redo and save as tiles.
   - With a painting tool, the left button is the tool, right-drag turns, and Shift+right-drag pans.
 - **Map tiles** (right pane): every whole tile of the map (one cell by one height step), sides and tops, one per distinct texture, most used first. Click one to paint with it.
 - **Atlas** (right pane, A): drag a rectangle anywhere on the map's texture sheet.
@@ -53,7 +61,7 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
 - **Mirror (M)** and **Turn 90° (R)** change the texture you are painting with. Turned 180°, a full block's halves swap. The swatch shows it as it will look on the wall: a tile keeps the look it had where you picked it.
 - **Undo (Ctrl+Z), Redo (Ctrl+Y), Save (Ctrl+S).** Nothing is written until you save. Leaving a map or the page with unsaved tiles asks first.
 - Only new faces can be painted, never the map's own.
-- **Floating maps (ticket 34)** show what the mod draws: at the Default View (Yaw 0, the **0°** button or the 0 key) the game's map whole and the new faces it always had; turned any other way, the island's base with its front faces and lids, and without the game's triangles the base stands in front of. The stats line says how many of each. The base's faces can't be painted yet (ticket 48): the pointer readout says so, and the eyedropper, brush and paste skip them.
+- **Floating maps (ticket 34)** show what the mod draws: at the Default View (Yaw 0, the **0°** button or the 0 key) the game's map whole and the new faces it always had; turned any other way, the island's base with its front faces and lids, and without the game's triangles the base stands in front of. The stats line says how many of each. The base's walls and front faces are tiles like any other (ticket 48): front faces are `+x` and `+z` tiles. Its lids and the backings behind see-through tiles have no tile of their own: the pointer readout says so, and the eyedropper, brush and paste skip them.
 - A tile taken from a partial face (less than a whole cell by one step) leaves gaps where it has no texture. The eyedropper warns when that happens.
 
 ## The edits file
@@ -66,7 +74,7 @@ There is one file per mesh in `mod/edits/`. It holds coordinates only: which of 
   - **Your files are never rewritten for the list.** `meshes.py export DIR` writes the copies the game reads, one per map, with one `mesh` line per mesh of the map. `make install` and `tools/package.sh` use it, so a change to the list reaches every map at the next install, with nothing to re-save.
   - **A map with several files** (painted apart before the list joined them) is merged by the export: the main file wins a tile painted in both, the done mark is kept if any file has it, and holes notes are joined. The main file is that of the first mesh the list names that has one. The editor shows the map merged and saves it into the main file. It never changes or removes the others, so a tile erased in the editor that another file paints comes back; the status line says so.
 - **Found by its `mesh` lines**, not its name, by the editor and the mod alike. A new file is named after the first map file of its map (`bg003_01_c0_t00.txt` serves `bg003_01_c0_t20` too; `bg000_05_c0_t00.txt` serves `bg000_52_c1_t00` too).
-- A file with no painted tiles and no done or holes mark is removed.
+- A file with no painted tiles, no cuts and no done or holes mark is removed.
 
 ```
 # comments start with #
@@ -74,13 +82,15 @@ mesh 9810 cc27940e                  the mesh it was painted on: vertex count, hs
 -x 1 5 18 side +x 2 5 18            a tile, then what it shows
 -x 1 5 17 top 5 5 r2
 -z 3 2 4 rect 0.5 0.25 0.52 0.29 m
++z 9 10 16 side +z 9 10 17           a front face of a floating map's base (ticket 48)
+base 10 7 16                        a cut of a floating map's base (ticket 48)
 done                                the user marked this mesh finished (the mod ignores it)
 holes roof back open at the -x edge  the user marked holes or missing pieces, with an optional note (the mod ignores it)
 ```
 
 `story room` is one more line, written only by the export into `story-rooms.txt` (see Story rooms): the meshes the file names get no Hidden Sides.
 
-- **The tile:** the new face's direction (`-x` or `-z`), its plane (the x or z where it stands), its cell along the other axis, and its height step (whole steps of 1/√6 from 0).
+- **The tile:** the new face's direction (`-x` or `-z`; `+x` or `+z` for a floating map's front faces), its plane (the x or z where it stands), its cell along the other axis, and its height step (whole steps of 1/√6 from 0).
 - **What it shows:**
   - `side F PLANE CELL STEP`: the side tile of the map facing F (`+x`, `-x`, `+z`, `-z`) at that plane, cell and step.
   - `top X Z`: the top over cell (X, Z), its uppermost layer.
@@ -90,10 +100,12 @@ holes roof back open at the -x edge  the user marked holes or missing pieces, wi
   - `r1`, `r2` or `r3` then turns the source that many times, (u, v) becoming (v, 1 − u) each time.
   - The editor writes these so that a tile looks as it did where it was picked.
 - A later line for the same tile wins.
+- **`base X Z K`** (ticket 48): the block of a floating map's base under the cell whose corner is (X, Z) ends at height step K instead of further down. It only raises the underside, never above the least thickness under the cell's top (a higher K is taken as that), and is skipped on a cell with no base (counted as missed). The editor writes these after the tiles, one per cut cell; a later line for the same cell wins. Why in this file and not a file of its own: a cut belongs to its map's mesh like the tiles, so the `mesh` lines, the export, merging and the mod's lookup all serve it as they are, and a file without `base` lines reads and builds exactly as before.
 - **How it is applied:** the generator builds its faces, then cuts each edited tile's triangles again along the triangles of the chosen source tile, and textures each part through the one it lies on.
   - They keep the near light (ticket 16) and take their draw group from the source.
   - A rectangle only changes the UVs.
   - An edit whose tile has no new face is counted as missed and skipped.
+  - Cuts come first: the generator raises those blocks' undersides before it builds anything, so every wall, front face, lid and hidden game triangle follows from them, and a tile edit can name a face a cut opened.
   - Without edits the generator's output is unchanged byte for byte.
 
 ## Which maps are battles

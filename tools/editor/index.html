@@ -117,6 +117,7 @@
     <button data-tool="erase" title="give tiles back to the generator (X)">Eraser</button>
     <button data-tool="select" title="drag a rectangle of tiles on any wall to copy it (S)">Select</button>
     <button data-tool="paste" title="place the copied tiles on new faces, previewed under the pointer (Ctrl+V); Shift+click: only unpainted tiles; M mirrors; Esc stops">Paste</button>
+    <button data-tool="base" title="a floating map's base: click a top to make its block as thin as it may be, a side or the underside to end the block above that step; drag for more cells; Shift+click gives blocks back (U)">Base</button>
   </div>
   <div class="row" id="brushRow">
     <canvas id="swatch" width="64" height="64"></canvas>
@@ -127,7 +128,7 @@
         <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
         <button id="save" title="Ctrl+S">Saved</button>
       </div>
-      <label><input type="checkbox" id="painted" checked> Outline painted tiles (G)</label>
+      <label><input type="checkbox" id="painted" checked> Outline painted tiles and cut blocks (G)</label>
     </div>
   </div>
   <div class="row" id="clipRow" hidden>

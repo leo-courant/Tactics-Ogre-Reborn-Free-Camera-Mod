@@ -137,8 +137,10 @@ function readFace(t) {
 const isNum = (t) => /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t);
 const isInt = (t) => /^[+-]?\d+$/.test(t);
 
+// A tile's facing: -1 (the -x and -z walls), or +1 for a floating map's front faces (ticket 48).
+const signOf = (e) => (e.sign > 0 ? 1 : -1);
 function formatEdit(e) {
-  let t = `${faceName(e.axis, -1)} ${num(e.plane)} ${e.s} ${e.k} `;
+  let t = `${faceName(e.axis, signOf(e))} ${num(e.plane)} ${e.s} ${e.k} `;
   if (e.kind === 'side') t += `side ${faceName(e.src_axis, e.src_sign)} ${num(e.src_plane)} ${e.src_s} ${e.src_k}`;
   else if (e.kind === 'top') t += `top ${e.src_s} ${e.src_k}`;
   else t += `rect ${e.rect.map(num).join(' ')}`;
@@ -151,8 +153,8 @@ function formatEdit(e) {
 function parseEdit(line) {
   const tok = line.split('#')[0].trim().split(/\s+/);
   const f = readFace(tok[0]);
-  if (!f || f.sign !== -1 || tok.length < 5 || !isNum(tok[1]) || !isInt(tok[2]) || !isInt(tok[3])) return null;
-  const e = { axis: f.axis, plane: +tok[1], s: +tok[2], k: +tok[3], kind: tok[4], mirror: 0, turns: 0 };
+  if (!f || tok.length < 5 || !isNum(tok[1]) || !isInt(tok[2]) || !isInt(tok[3])) return null;
+  const e = { axis: f.axis, sign: f.sign, plane: +tok[1], s: +tok[2], k: +tok[3], kind: tok[4], mirror: 0, turns: 0 };
   let i;
   if (e.kind === 'side') {
     const g = readFace(tok[5]);
@@ -176,8 +178,18 @@ function parseEdit(line) {
   return e;
 }
 
-const tileKey = (e) => `${e.axis} ${num(e.plane)} ${e.s} ${e.k}`;
+const tileKey = (e) => `${signOf(e)} ${e.axis} ${num(e.plane)} ${e.s} ${e.k}`;
 let edits = new Map(); // tile key -> edit
+
+// Ticket 48: cuts of a floating map's base, a line `base X Z K` each: the block under the cell at
+// corner (X, Z) ends at step K. Kept apart from the tiles; saved after them.
+let cuts = new Map(); // "X Z" -> K
+let base = new Map(); // "X Z" -> {x, z, top, bot, low, own, cut} (steps), from the generator: the cells of the base
+const formatCut = (key, k) => `base ${key} ${k}`;
+function parseCut(line) {
+  const m = /^base (-?\d+) (-?\d+) (-?\d+)$/.exec(line.split('#')[0].trim().replace(/\s+/g, ' '));
+  return m && { key: `${+m[1]} ${+m[2]}`, k: +m[3] };
+}
 let editsBroken = ''; // a saved file this page can't read or mustn't write: painting stays off, so it isn't overwritten
 let done = false; // the user's mark that this mesh is finished (a "done" line)
 let holes = null; // the user's mark that this mesh has holes or missing pieces: null, or their note ('' for none)
@@ -185,17 +197,19 @@ let editsFile = null; // the server's word on this map's edits file: its name, t
 
 // One mesh line per mesh of the map: the same map can come as several (ticket 24, same-maps.txt).
 function editsText() {
-  const list = [...edits.values()].sort((a, b) => a.axis - b.axis || a.plane - b.plane || a.s - b.s || a.k - b.k);
+  const list = [...edits.values()].sort((a, b) => signOf(a) - signOf(b) || a.axis - b.axis || a.plane - b.plane || a.s - b.s || a.k - b.k);
+  const cutLines = [...cuts].map(([key, k]) => formatCut(key, k)).sort();
   const several = editsFile.meshes.length > 1;
   return `# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with ${several ? 'these meshes' : 'this mesh'}:\n` +
     editsFile.meshes.map((m) => `#   ${m.variants.join(' ')}\n`).join('') +
     (several ? `# They are one map (tools/editor/same-maps.txt); a tile a mesh doesn't have is skipped there.\n` : '') +
     `# Coordinates only: which of the game's own textures each new tile shows.\n` +
-    editsFile.meshes.map((m) => `mesh ${m.vertices} ${m.sum}\n`).join('') + (done ? 'done\n' : '') + (holes === null ? '' : `holes${holes ? ' ' + holes : ''}\n`) + list.map(formatEdit).join('\n') + (list.length ? '\n' : '');
+    editsFile.meshes.map((m) => `mesh ${m.vertices} ${m.sum}\n`).join('') + (done ? 'done\n' : '') + (holes === null ? '' : `holes${holes ? ' ' + holes : ''}\n`) + list.map(formatEdit).join('\n') + (list.length ? '\n' : '') +
+    cutLines.map((l) => l + '\n').join('');
 }
 
 function readEdits(text) {
-  const out = new Map();
+  const out = new Map(), cutsRead = new Map();
   let mesh = null, bad = 0, isDone = false, holesNote = null;
   text.split('\n').forEach((line, i) => {
     const t = line.split('#')[0].trim();
@@ -203,11 +217,13 @@ function readEdits(text) {
     if (t.startsWith('mesh ')) { mesh = t.split(/\s+/); return; }
     if (t === 'done') { isDone = true; return; }
     if (t === 'holes' || t.startsWith('holes ')) { holesNote = t.slice(6).trim(); return; }
+    const c = parseCut(t);
+    if (c) { cutsRead.set(c.key, c.k); return; } // a later line for a cell wins, as in hs_parse_edits
     const e = parseEdit(t);
     if (!e) bad = bad || i + 1;
     else out.set(tileKey(e), e);
   });
-  return { edits: out, mesh, bad, done: isDone, holes: holesNote };
+  return { edits: out, cuts: cutsRead, mesh, bad, done: isDone, holes: holesNote };
 }
 
 // The other map files that share this one's edits, as short names (_t20, or the whole name):
@@ -236,7 +252,7 @@ let brush = null; // {kind, src_*, rect, ms, turns, label}
 let tool = 'view';
 
 function brushFromEdit(e) { // what a painted or generated new tile shows
-  const b = { kind: e.kind, ms: (e.mirror ? 1 : 0) ^ (rightSign(e.axis, -1) < 0 ? 1 : 0), turns: e.turns & 3 };
+  const b = { kind: e.kind, ms: (e.mirror ? 1 : 0) ^ (rightSign(e.axis, signOf(e)) < 0 ? 1 : 0), turns: e.turns & 3 };
   for (const k of ['src_axis', 'src_sign', 'src_plane', 'src_s', 'src_k']) b[k] = e[k];
   if (e.rect) b.rect = [...e.rect];
   return b;
@@ -244,8 +260,8 @@ function brushFromEdit(e) { // what a painted or generated new tile shows
 
 // The edit that paints a brush onto a new tile: the current brush (with Full block), or a pasted tile's.
 function stamp(tile, b = brush, block = blockOn()) {
-  const e = { axis: tile.axis, plane: tile.plane, s: tile.s, k: tile.k, kind: b.kind,
-    mirror: b.ms ^ (rightSign(tile.axis, -1) < 0 ? 1 : 0), turns: b.turns & 3 };
+  const e = { axis: tile.axis, sign: signOf(tile), plane: tile.plane, s: tile.s, k: tile.k, kind: b.kind,
+    mirror: b.ms ^ (rightSign(tile.axis, signOf(tile)) < 0 ? 1 : 0), turns: b.turns & 3 };
   for (const k of ['src_axis', 'src_sign', 'src_plane', 'src_s', 'src_k']) if (b[k] !== undefined) e[k] = b[k];
   if (b.rect) e.rect = [...b.rect];
   if (block) e.src_k = b.blockLo + (halfAt(tile) === 'top' ? 1 : 0);
@@ -417,6 +433,8 @@ function setBrush(b) {
 
 let loadSeq = 0, dirty = false;
 const status = (t) => { ui.status.textContent = t; };
+// The cuts of the base for the status line (ticket 48): " and 3 cut blocks" or ''.
+const cutsNote = () => (cuts.size ? ` and ${cuts.size} cut block${cuts.size > 1 ? 's' : ''} of the base` : '');
 // The marks for the status line: ", marked done and with holes," or ''.
 function marksNote() {
   const m = [done && 'done', holes !== null && 'with holes'].filter(Boolean);
@@ -488,6 +506,7 @@ async function load(name, keepView) {
     editsFile = saved;
     const r = readEdits(saved.text);
     edits = r.edits;
+    cuts = r.cuts;
     done = r.done;
     ui.done.checked = done;
     holes = r.holes;
@@ -500,7 +519,7 @@ async function load(name, keepView) {
     const merged = saved.others.length ? `, merged with ${saved.others.map((f) => 'mod/edits/' + f).join(', ')}, ` +
       `painted before these maps were joined. Saving writes the map to ${where}; the other ${saved.others.length > 1 ? 'files stay' : 'file stays'} as ${saved.others.length > 1 ? 'they are' : 'it is'}, ` +
       `so a tile erased here that ${saved.others.length > 1 ? 'they paint' : 'it paints'} comes back` : '';
-    status(editsBroken || (saved.exists ? `${edits.size} painted tiles${marksNote()} loaded from ${where}${merged}${sharedNote(others)}`
+    status(editsBroken || (saved.exists ? `${edits.size} painted tiles${cutsNote()}${marksNote()} loaded from ${where}${merged}${sharedNote(others)}`
       : 'No painted tiles yet.'));
     ui.mapname.textContent = `${info.mapname}  ${info.width}×${info.depth}`;
     ui.shared.textContent = [
@@ -559,6 +578,8 @@ async function preview(force) {
         scene.add(mapTurned);
       }
       shows = r.shows.split('\n').filter(Boolean).map(parseEdit);
+      base = new Map((r.base || []).map(([x, z, top, bot, low, own, cut]) => [`${x} ${z}`, { x, z, top, bot, low, own, cut }]));
+      drawCuts();
       showsAt = new Map();
       for (const e of shows) if (e && !showsAt.has(tileKey(e))) showsAt.set(tileKey(e), e);
       newTiles = new Set(showsAt.keys());
@@ -580,14 +601,14 @@ async function save() {
   if (!canSave() || !dirty) return;
   try {
     const file = await fetchOk(`/api/map/${info.name}/edits`, 'text', { method: 'PUT', body: editsText() });
-    const kept = edits.size || done || holes !== null;
+    const kept = edits.size || cuts.size || done || holes !== null;
     editsFile = { ...editsFile, file, exists: !!kept };
     const map = maps.find((m) => m.name === info.name).map;
     for (const m of maps) {
-      if (m.map === map) Object.assign(m, { edits: edits.size, done, holes, file: kept ? file : null });
+      if (m.map === map) Object.assign(m, { edits: edits.size + cuts.size, done, holes, file: kept ? file : null });
     }
     setDirty(false);
-    status(kept ? `Saved ${edits.size} painted tiles${marksNote()} to mod/edits/${file}${sharedNote(sharedWith(info.name))}`
+    status(kept ? `Saved ${edits.size} painted tiles${cutsNote()}${marksNote()} to mod/edits/${file}${sharedNote(sharedWith(info.name))}`
       : `No painted tiles or marks: mod/edits/${file} removed`);
   } catch (e) {
     status(`Not saved: ${e}`);
@@ -597,9 +618,11 @@ async function save() {
 // ---- undo ----
 
 const undoStack = [], redoStack = [];
-const snapshot = () => [...edits.values()].map(formatEdit).sort().join('\n');
+const snapshot = () => [...[...edits.values()].map(formatEdit), ...[...cuts].map(([key, k]) => formatCut(key, k))].sort().join('\n');
 function restore(text) {
-  edits = new Map(text.split('\n').filter(Boolean).map(parseEdit).map((e) => [tileKey(e), e]));
+  const lines = text.split('\n').filter(Boolean);
+  edits = new Map(lines.filter((l) => !parseCut(l)).map(parseEdit).map((e) => [tileKey(e), e]));
+  cuts = new Map(lines.map(parseCut).filter(Boolean).map((c) => [c.key, c.k]));
   preview();
   drawPainted();
   setDirty(true);
@@ -641,7 +664,7 @@ function facing(n) {
 function pickBrush(hit) {
   if (hit.object.userData.isNew) {
     const e = shows[hit.faceIndex];
-    return e ? brushFromEdit(e) : 'no tile recorded for this face (a floating map\'s base is edited in ticket 48)';
+    return e ? brushFromEdit(e) : 'this new face is a backing or a lid, which has no tile of its own';
   }
   const v = meshF32, o = hit.faceIndex * 3 * STRIDE, n = new THREE.Vector3(v[o + 3], v[o + 4], v[o + 5]), p = hit.point;
   if (n.y > 0.3) return { kind: 'top', src_s: Math.floor(p.x + 1e-4), src_k: Math.floor(p.z + 1e-4), ms: 0, turns: 0 };
@@ -658,7 +681,7 @@ function tileAt(ev) {
   const hit = hitAt(ev);
   if (!hit || !hit.object.userData.isNew) return null;
   const e = shows[hit.faceIndex];
-  return e && { axis: e.axis, plane: e.plane, s: e.s, k: e.k };
+  return e && { axis: e.axis, sign: signOf(e), plane: e.plane, s: e.s, k: e.k };
 }
 
 function setEdit(tile, e) { // e null erases; returns whether anything changed
@@ -672,11 +695,11 @@ function setEdit(tile, e) { // e null erases; returns whether anything changed
 // Every new tile of the same wall (axis and plane) joined to this one by an edge.
 function wallOf(tile) {
   const on = new Map();
-  for (const e of shows) if (e && e.axis === tile.axis && Math.abs(e.plane - tile.plane) < 2e-3) on.set(`${e.s} ${e.k}`, e);
+  for (const e of shows) if (e && e.axis === tile.axis && signOf(e) === signOf(tile) && Math.abs(e.plane - tile.plane) < 2e-3) on.set(`${e.s} ${e.k}`, e);
   const seen = new Set([`${tile.s} ${tile.k}`]), todo = [tile], out = [];
   while (todo.length) {
     const t = todo.pop();
-    out.push({ axis: tile.axis, plane: tile.plane, s: t.s, k: t.k });
+    out.push({ axis: tile.axis, sign: signOf(tile), plane: tile.plane, s: t.s, k: t.k });
     for (const [ds, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const key = `${t.s + ds} ${t.k + dk}`;
       if (on.has(key) && !seen.has(key)) { seen.add(key); todo.push(on.get(key)); }
@@ -729,7 +752,7 @@ function tileCorners(t, lift) {
   const sa = t.axis === 0 ? 2 : 0, out = [];
   for (const [s, k] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
     const p = [0, 0, 0];
-    p[t.axis] = t.plane - lift, p[sa] = t.s + s, p[1] = (t.k + k) * STEP;
+    p[t.axis] = t.plane + signOf(t) * lift, p[sa] = t.s + s, p[1] = (t.k + k) * STEP;
     out.push(new THREE.Vector3(...p));
   }
   return out;
@@ -768,7 +791,7 @@ scene.add(selLines, pasteLines, pasteGhost);
 function wallAt(hit) {
   if (hit.object.userData.isNew) {
     const e = shows[hit.faceIndex];
-    return e && { axis: e.axis, sign: -1, plane: e.plane };
+    return e && { axis: e.axis, sign: signOf(e), plane: e.plane };
   }
   const v = meshF32, o = hit.faceIndex * 3 * STRIDE;
   const d = facing(new THREE.Vector3(v[o + 3], v[o + 4], v[o + 5]));
@@ -821,9 +844,9 @@ function copySelection() {
   for (let r = 0; r < rows; r++) {
     const row = [];
     for (let c = 0; c < cols; c++) {
-      const t = { axis: w.axis, plane: w.plane, s: right > 0 ? sMin + c : sMax - c, k: kMin + r };
+      const t = { axis: w.axis, sign: w.sign, plane: w.plane, s: right > 0 ? sMin + c : sMax - c, k: kMin + r };
       let b = null;
-      const shown = w.sign < 0 && (edits.get(tileKey(t)) || showsAt.get(tileKey(t)));
+      const shown = edits.get(tileKey(t)) || showsAt.get(tileKey(t));
       if (shown) b = brushFromEdit(shown);
       else {
         const side = { kind: 'side', src_axis: w.axis, src_sign: w.sign, src_plane: w.plane, src_s: t.s, src_k: t.k, ms: right < 0 ? 1 : 0, turns: 0 };
@@ -889,7 +912,7 @@ function mirrorClip() {
 
 // The new tile a copied tile lands on, with the copy's bottom-left tile at a.
 function pasteTile(a, r, c) {
-  return { axis: a.axis, plane: a.plane, s: rightSign(a.axis, -1) > 0 ? a.s + c : a.s - c, k: a.k + r };
+  return { axis: a.axis, sign: signOf(a), plane: a.plane, s: rightSign(a.axis, signOf(a)) > 0 ? a.s + c : a.s - c, k: a.k + r };
 }
 
 // The new tile under the pointer, or the tile of the last new wall it was over.
@@ -897,11 +920,11 @@ function pasteTargetAt(ev) {
   const hit = hitAt(ev);
   if (hit && hit.object.userData.isNew && shows[hit.faceIndex]) {
     const e = shows[hit.faceIndex];
-    pastePlane = { axis: e.axis, sign: -1, plane: e.plane };
-    return { axis: e.axis, plane: e.plane, s: e.s, k: e.k };
+    pastePlane = { axis: e.axis, sign: signOf(e), plane: e.plane };
+    return { axis: e.axis, sign: signOf(e), plane: e.plane, s: e.s, k: e.k };
   }
   const c = pastePlane && cellOn(pastePlane, ev);
-  return c && { axis: pastePlane.axis, plane: pastePlane.plane, ...c };
+  return c && { axis: pastePlane.axis, sign: pastePlane.sign, plane: pastePlane.plane, ...c };
 }
 
 // A source triangle cut to its tile (the unit square of its own u, v): points [u, v, atlas u, atlas v].
@@ -934,7 +957,7 @@ function drawPaste(announce) {
   if (tool !== 'paste' || !clip || !pasteAt) { render(); return; }
   const pos = [], uv = [], lines = [], cols = [];
   let fit = 0, miss = 0, over = 0;
-  const sa = pasteAt.axis === 0 ? 2 : 0, right = rightSign(pasteAt.axis, -1);
+  const sa = pasteAt.axis === 0 ? 2 : 0, right = rightSign(pasteAt.axis, signOf(pasteAt));
   clip.cells.forEach((row, r) => row.forEach((cell, c) => {
     if (!cell) return;
     const t = pasteTile(pasteAt, r, c), ok = newTiles.has(tileKey(t));
@@ -948,7 +971,7 @@ function drawPaste(announce) {
       for (let i = 1; i + 1 < poly.length; i++) {
         for (const p of [poly[0], poly[i], poly[i + 1]]) {
           const [u, v] = brushUnmap(cell.b, p[0], p[1]), w = [0, 0, 0];
-          w[pasteAt.axis] = t.plane - 0.004, w[sa] = right > 0 ? t.s + u : t.s + 1 - u, w[1] = (t.k + v) * STEP;
+          w[pasteAt.axis] = t.plane + signOf(t) * 0.004, w[sa] = right > 0 ? t.s + u : t.s + 1 - u, w[1] = (t.k + v) * STEP;
           pos.push(...w);
           uv.push(p[2], p[3]);
         }
@@ -1001,6 +1024,112 @@ function startPaste() {
   setTool('paste');
 }
 
+// ---- ticket 48: the base tool (U): cut blocks of a floating map's base ----
+// A block is the base under one cell. A cut raises its underside to a whole step, never higher than
+// the least thickness the generator keeps under the cell's top (base.low); the generator closes
+// whatever a cut opens. Click a top: the block as thin as it may be. Click a side or the underside:
+// the block ends above that step. Dragging goes on over more cells at the same level (from a top:
+// each as thin as it may be). Shift: the blocks go back to the generator's base.
+const cutLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff50d0 }));
+const cutAim = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffff00, depthTest: false }));
+cutAim.renderOrder = 3;
+cutAim.visible = false;
+scene.add(cutLines, cutAim);
+let baseStroke = null; // while dragging: {thin, k, restore}
+
+// The edges of a cell's box from height step lo to hi, as line pairs (a square when lo == hi).
+function boxEdges(x, z, lo, hi, inset) {
+  const a = [[x + inset, z + inset], [x + 1 - inset, z + inset], [x + 1 - inset, z + 1 - inset], [x + inset, z + 1 - inset]];
+  const out = [];
+  for (const y of lo === hi ? [lo] : [lo, hi])
+    for (let i = 0; i < 4; i++) out.push(new THREE.Vector3(a[i][0], y * STEP, a[i][1]), new THREE.Vector3(a[(i + 1) % 4][0], y * STEP, a[(i + 1) % 4][1]));
+  if (lo !== hi) for (const [px, pz] of a) out.push(new THREE.Vector3(px, lo * STEP, pz), new THREE.Vector3(px, hi * STEP, pz));
+  return out;
+}
+
+// The cut blocks outlined (with G): a square at each one's new underside.
+function drawCuts() {
+  const pts = [];
+  for (const key of cuts.keys()) {
+    const c = base.get(key);
+    if (c && c.cut > c.bot + 1e-3) pts.push(...boxEdges(c.x, c.z, c.cut - 0.02, c.cut - 0.02, 0.03));
+  }
+  cutLines.geometry.dispose();
+  cutLines.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+  cutLines.visible = ui.painted.checked && ui.hs.checked;
+  render();
+}
+
+// What the base tool would do under the pointer: the cell, and the step its block would end at
+// (null: give it back). stroke: the drag going on, if any.
+function baseTarget(ev, stroke) {
+  const hit = hitAt(ev);
+  if (!hit) return null;
+  const n = new THREE.Vector3().fromBufferAttribute(hit.object.geometry.attributes.normal, 3 * hit.faceIndex);
+  const q = hit.point.clone().addScaledVector(n, -0.01); // into the block the face belongs to
+  const c = base.get(`${Math.floor(q.x)} ${Math.floor(q.z)}`);
+  if (!c) return null;
+  const thinnest = Math.floor(c.low + 1e-3);
+  let k;
+  if (stroke) k = stroke.restore ? null : stroke.thin ? thinnest : Math.min(stroke.k, thinnest);
+  else if (ev.shiftKey) k = null;
+  else k = n.y > 0.5 ? thinnest : Math.min(Math.floor(hit.point.y / STEP + 1e-4) + 1, thinnest);
+  if (k !== null && k <= c.bot + 1e-3) k = null;
+  return { c, key: `${c.x} ${c.z}`, k, thin: n.y > 0.5 };
+}
+
+function baseNote(t) {
+  const c = t.c, now = cuts.get(t.key);
+  const where = `cell ${c.x},${c.z}: top at step ${num(c.top)}, block from step ${num(now ?? c.bot)}` +
+    (now !== undefined ? ` (cut; the generator's base: ${num(c.bot)})` : '');
+  if (t.k === null) return `${where}\n${now !== undefined ? 'click gives the block back to the generator\'s base' : 'nothing to cut here'}`;
+  return `${where}\nclick: the block ends at step ${t.k}` + (t.k >= Math.floor(c.low + 1e-3) ? ' (as thin as it may be)' : '') +
+    `; Shift+click gives it back`;
+}
+
+function baseHover(ev) {
+  const t = baseTarget(ev, baseStroke);
+  cutAim.visible = false;
+  if (t) {
+    const from = cuts.get(t.key) ?? t.c.bot, to = t.k ?? t.c.bot;
+    if (to !== from) {
+      cutAim.geometry.dispose();
+      cutAim.geometry = new THREE.BufferGeometry().setFromPoints(boxEdges(t.c.x, t.c.z, Math.min(from, to), Math.max(from, to), 0.01));
+      cutAim.visible = true;
+    }
+    ui.pick.textContent = baseNote(t);
+  }
+  render();
+}
+
+// One cell under the pointer cut (or given back); returns whether anything changed.
+function baseAt(ev) {
+  const t = baseTarget(ev, baseStroke);
+  if (!t) return false;
+  const now = cuts.get(t.key);
+  if (t.k === null) {
+    if (now === undefined) return false;
+    cuts.delete(t.key);
+  } else {
+    if (now === t.k) return false;
+    cuts.set(t.key, t.k);
+  }
+  preview();
+  drawCuts();
+  return true;
+}
+
+function baseDown(ev) {
+  if (!base.size) { status('This map doesn\'t float: it has no base to cut (only floating maps do, ticket 34).'); return; }
+  const t = baseTarget(ev, null);
+  if (!t) { status('Click a block of the base: a top, a side or an underside of a cell the base is under.'); return; }
+  baseStroke = { thin: t.thin, k: t.k, restore: ev.shiftKey || t.k === null };
+  beginStroke();
+  painting = true;
+  renderer.domElement.setPointerCapture(ev.pointerId);
+  baseAt(ev);
+}
+
 function setTool(t) {
   if (t === 'paste' && !clip) {
     status('Nothing copied yet: drag a rectangle with Select (S) first.');
@@ -1011,6 +1140,10 @@ function setTool(t) {
     t = 'view';
   }
   if (t === 'select' && tool !== 'select') status('Select: drag a rectangle of tiles on any wall, the map\'s own or new faces, to copy it.');
+  if (t === 'base' && tool !== 'base') status(base.size ? 'Base: click a top to make its block as thin as it may be, or a side or the underside to end ' +
+    'the block above that step; drag to go on over more cells; Shift+click gives blocks back. Turn the view (Q / E) to see the base.'
+    : 'Base: this map doesn\'t float, so it has no base to cut.');
+  if (t !== 'base') { cutAim.visible = false; baseStroke = null; }
   tool = t;
   drawSelection();
   drawPaste();
@@ -1242,6 +1375,7 @@ function applyToggles() {
   material.side = newMaterial.side = ui.cull.checked ? side : THREE.DoubleSide;
   material.needsUpdate = newMaterial.needsUpdate = true;
   paintedLines.visible = ui.painted.checked && ui.hs.checked;
+  cutLines.visible = ui.painted.checked && ui.hs.checked;
   newMaterial.uniforms.tint.value = ui.tint.checked ? 0.55 : 0;
   render();
 }
@@ -1330,11 +1464,11 @@ function hover(ev) {
     const e = shows[t];
     const painted = e && edits.get(tileKey(e));
     if (!e) {
-      ui.pick.textContent = `new face, facing ${facing(n)}: a floating map's base (ticket 34), not painted tile by tile (ticket 48)`;
+      ui.pick.textContent = `new face, facing ${facing(n)}: a floating map's backing or lid (ticket 34), which has no tile of its own`;
       if (outline.visible) { outline.visible = false; render(); }
       return;
     }
-    text = `new face, tile -${e.axis ? 'z' : 'x'} plane ${num(e.plane)}, cell ${e.s}, step ${e.k}\n` +
+    text = `new face, tile ${faceName(e.axis, signOf(e))} plane ${num(e.plane)}, cell ${e.s}, step ${e.k}\n` +
       `${painted ? 'painted' : 'generator'}: ${formatEdit(e).split(' ').slice(4).join(' ')}`;
     pts = tileCorners(e, 0.006);
   } else {
@@ -1361,6 +1495,7 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
   if (tool === 'pick' || ev.altKey) { eyedrop(ev); return; }
   if (tool === 'fill') { fillAt(ev, ev.shiftKey); return; }
   if (tool === 'paste') { pasteNow(ev); return; }
+  if (tool === 'base') { baseDown(ev); return; }
   if (tool === 'select') {
     const hit = hitAt(ev), w = hit && wallAt(hit), c = w && cellOn(w, ev);
     if (!c) { status('Start the rectangle on a wall (a side facing x or z), not a top.'); return; }
@@ -1376,7 +1511,8 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
   paintAt(ev);
 });
 renderer.domElement.addEventListener('pointermove', (ev) => {
-  if (painting) paintAt(ev);
+  if (painting && tool === 'base') baseAt(ev);
+  else if (painting) paintAt(ev);
   if (selecting) {
     const c = cellOn(selection, ev);
     if (c && (c.s !== selection.s1 || c.k !== selection.k1)) {
@@ -1388,11 +1524,13 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   }
   if (tool === 'paste') pasteHover(ev);
   hover(ev);
+  if (tool === 'base') baseHover(ev);
 });
 window.addEventListener('pointerup', () => {
   if (selecting) { selecting = false; copySelection(); }
   if (!painting) return;
   painting = false;
+  baseStroke = null;
   endStroke();
 });
 
@@ -1478,7 +1616,7 @@ async function init() {
       p: () => toggle(ui.persp), g: () => toggle(ui.painted), q: () => quarterTurn(-1), e: () => quarterTurn(1),
       0: () => gameView(0), '[': () => step(-1), ']': () => step(1),
       v: () => setTool('view'), b: () => setTool('brush'), f: () => setTool('fill'), i: () => setTool('pick'),
-      x: () => setTool('erase'), s: () => setTool('select'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
+      x: () => setTool('erase'), s: () => setTool('select'), u: () => setTool('base'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
       d: () => { if (!ui.done.disabled) toggle(ui.done); },
       o: () => { e.preventDefault(); if (!ui.holes.disabled) toggle(ui.holes); }, // the o isn't typed into the note it focuses
     };
@@ -1503,6 +1641,7 @@ window.editor = {
   get maps() { return maps; }, get editsFile() { return editsFile; }, get done() { return done; }, get holes() { return holes; },
   get clip() { return clip; }, get selection() { return selection; }, get pasteAt() { return pasteAt; },
   get newTiles() { return newTiles; }, get shows() { return shows; },
+  get cuts() { return cuts; }, get base() { return base; }, // ticket 48
   get view() { // ticket 34: which copies a frame draws
     const v = (m) => (m ? m.visible : null);
     return { turned: turnedView(), map: v(mapMesh), mapTurned: v(mapTurned), newAll: v(newMesh), new0: v(newMesh0) };
