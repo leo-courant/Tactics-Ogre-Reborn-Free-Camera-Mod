@@ -6,7 +6,7 @@ Found by the agent on ticket 34's round 3 (2026-12-06). Written as its own ticke
 
 **Blocked by:** 34 (dispatcher, 2026-12-06: both change which faces and tiles the generator builds)
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** in progress (2026-12-07), review round 2: offline previews first, beside ticket 48
 
 ## What is known
 
@@ -99,3 +99,6 @@ Why not on floating maps: with the rule there too, ticket 34's checker counted 4
 ## Comments
 
 - 2026-12-07, agent: census done, fix built for ground maps (floating maps left as accepted in 34), the mask now exported for every mesh it changes, the editor cuts out see-through texels. Tested in the game on `bg021_01` swapped in for Almorica. Waiting for the user's review; the `bg021` curtains are a question for a new ticket.
+- 2026-12-07, the user, on the review: "For 46, If the issue is really the crumbling sky tiles, then don't care about it, because I can simply paint them to be something else. That being said, in the ticket for BG000_50_C0_T00, the before and after still have clear holes in the middle of the map. I mean, you can check it easily. You can see that the bright yellow that appears outside the map is still found within the map. That should be a good enough indicator whether or not you accomplished your task."
+  - Dispatcher, checking `analysis/ticket46/page/img/bg000_50_c0_t00-270-{before,after}.jpg`: the after still has three yellow holes in the backs of the houses in the middle of the map (around the two roofs left of centre and the one below them). Round 1 measured only sky through see-through texels of new walls, so it called this map fixed.
+  - Round 2's task, in the user's terms: **no yellow (sky) inside the map's outline** at 90°, 180°, 270°, on every battle map. That is the measure, whatever the cause. The see-through fringe tiles are not a concern any more (the user repaints them); round 1's change stays as it is.
