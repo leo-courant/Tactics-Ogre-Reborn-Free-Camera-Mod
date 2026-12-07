@@ -6,7 +6,7 @@ Found by ticket 64 (2026-12-07), checking ticket 47 at the diagonals now that th
 
 **Blocked by:** none. Game lane: changes `mod/src/keep_view.c` and runs the game.
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted by the user
 
 ## What was found
 
@@ -84,3 +84,5 @@ How far the middle of the screen's line of sight ends from Almorica's terrain (t
 ## Comments
 
 - 2026-12-07, the user said yes to the dispatcher's recommendation (Q18): a pan's limit follows the map's real outline on screen, not its rectangle, so a pan never leaves only backdrop, at every turned angle (90°, 180°, 270° included). Game lane: after 66.
+
+- 2026-12-07, the user: "68 accepted". Accepted as built: the pan stays strictly on the map's outline. The question about maps in separate pieces (the dispatcher's Q35, recommended: keep it strict) was not answered; reopen if a floating map shows the problem.
