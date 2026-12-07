@@ -8,9 +8,9 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 - `bg111_10_c0_t00`: "sides have holes in them, at the base"
 - `bg022_01_c0_t00`: "sides of pillars"
 
-**Blocked by:** none Previews first, the user decides.
+**Blocked by:** none (previews done: round 8 accepted)
 
-**Status:** done (2026-12-07), awaiting the user's review of the proposal
+**Status:** in progress (2026-12-07): round 8 accepted by the user; building it into the mod
 
 ## What was found
 
@@ -591,3 +591,4 @@ Gaps split by place (round 6 → round 8): inside a block, more than a step unde
   - The pictures: `1-bg111_02-editor-yellow-triangle.png` (the yellow outline at the foot of a spike: one face is a single triangle, its other half missing); `2-bg111_02-top-down-edge-marked.png` (top-down view, red line along the map's edge blocks); `3-bg111_02-jagged-bottom-marked.png` (red lines where a front face stops short of its side face); `4-bg111_02-front.png`, `5-bg111_02-turned.png` (the whole map).
   - The user also asked for this to be the only work: every other ticket and agent paused until it is settled, and a fresh agent to take it.
 - 2026-12-07, agent: round 8 built as previews only (one proposal: a flat base per island, front faces filled to it with whole tiles, no rock points on the bottom row, closed behind the game's rock points). Round 6's gaps on the seven pictures and the `bg111_08` hole are closed. Page: https://claude.ai/artifact/95mgfD8sqk5G4ucX2kqENP. Waiting for the user's review; what remains is listed in "Round 8".
+- 2026-12-07, the user, on round 8: "ok let's go with that and yes do as you recommend for the space. we will go with that depth for now, maybe later we can look at editing it ourselves in the make editor, to remove blocks etc". Round 8 is accepted, depth included. Next: build it into the mod and the editor, and test it in the game. Hand-editing the base in the editor is ticket 48. Space: the dispatcher deleted rounds 5–7's check renders, build scratch and generator outputs (`r5/chk,tmp,gen`, `r6/chk,tmp`, `r7/chk,clean,tmp,gen`). Sources, pages, `r6/gen` and the user's pictures stay.
