@@ -10,7 +10,7 @@ Asked by the user, 2026-12-07, after ticket 53's in-game page of `bg111_10`, wit
 
 **Blocked by:** none. Previews first, the user decides.
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-07): offline previews first
 
 ## What this reverses, and what it keeps
 
