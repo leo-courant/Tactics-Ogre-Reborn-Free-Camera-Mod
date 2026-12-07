@@ -2,5 +2,8 @@
 /analysis/
 # Build output
 /build/
+# mod/edits/ (the painted maps) is tracked, every file of it: never ignore it (ticket 52).
+# Only a half-written save the editor left behind (it writes NAME.txt.tmp, then renames it) is not.
+/mod/edits/*.tmp
 # Python bytecode from the analysis tools
 __pycache__/

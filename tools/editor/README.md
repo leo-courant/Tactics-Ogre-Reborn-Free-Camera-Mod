@@ -2,6 +2,34 @@
 
 Ticket 19. A local web page for finishing each battle map's Hidden Sides by hand. It shows a map with the faces the generator builds, and you paint the map's own tiles onto those new faces.
 
+## For artists: clone, paint, commit, push
+
+Ticket 52. Everything you paint is saved in the repo, in `mod/edits/`, and tracked by git. Nothing else is needed from anyone's machine but the game itself.
+
+**You need:**
+- Linux (macOS may work but is untested), `git`, `python3` with its `venv` module, a web browser and internet;
+- **your own copy of Tactics Ogre: Reborn (Steam).** The editor reads the battle maps from the game's `Data/bg` folder. They are the game's copyrighted data, so they are not in the repo and can't be: each artist uses their own install. Nothing needs extracting; the editor reads the files as Steam installed them;
+- **Zig 0.17.1**, which builds the mod's own generator for the editor: the three commands in [docs/mod.md](../../docs/mod.md#build) (one folder in `~/.local/opt`, nothing system-wide), or set `ZIG=/path/to/zig`.
+
+**Steps:**
+
+1. Clone the repo and go into it: `git clone URL tactics-ogre-reborn-free-camera && cd tactics-ogre-reborn-free-camera`.
+2. Start the editor: `make editor`. It opens http://127.0.0.1:8765/ in the browser.
+   - It finds the game in your Steam libraries by itself. If it doesn't, it stops and says so; point it at the game folder with `make editor GAME="/path/to/Tactics Ogre Reborn"` (or `tools/editor/run.sh --open --bg "/path/to/Tactics Ogre Reborn/Data/bg"`).
+   - The first start takes a few minutes: it makes a Python venv with Pillow, builds the generator, and reads every map once. Later starts are quick.
+   - `--port N` (through `run.sh`) runs it on another port.
+3. Paint (Using it, below) and **save with Ctrl+S**. Each save writes one text file in `mod/edits/`, named after the map (`bg003_01_c0_t00.txt`). Nothing is kept in the browser: a map not saved is lost when you leave it (the page asks first).
+4. Commit and push your maps:
+   ```sh
+   git status mod/edits/          # the maps you saved
+   git add mod/edits/
+   git commit -m "Paint bg003_01 (castle walls)"
+   git pull --rebase && git push
+   ```
+   Pull before you start painting, and say which maps you take, so two people don't paint the same map at once: one map is one file, and two versions of it conflict.
+
+Everything else the editor writes is in `analysis/` and is not committed: the venv, the generator it builds and the maps it decodes from the game (game data). Deleting `analysis/` costs nothing but the next start's time.
+
 ## Running it
 
 ```sh
@@ -12,7 +40,8 @@ tools/editor/run.sh          # the same without opening the browser
 To see your painted tiles in the game, `make install` copies the mod and your painted tiles into the game folder (`meshes.py export`, below); `make uninstall` makes the game stock again.
 
 - The first run makes a Python venv with Pillow in `analysis/editor/venv`. Pillow decodes the BC7 atlas.
-- The server reads the maps from the game folder (`--bg DIR` to point elsewhere) and listens on this machine only.
+- The server reads the maps from the game folder and listens on this machine only. It looks for the game in Steam's folder (native or Flatpak) and the other libraries Steam lists; `--bg DIR` (the game's `Data/bg`) or `make editor GAME=DIR` points it elsewhere. Without the maps it stops with a message saying how to point it at them.
+- It needs Zig to build the generator (below): `$ZIG`, else `~/.local/opt/zig-x86_64-linux-0.17.1/zig` ([docs/mod.md](../../docs/mod.md#build)), else a `zig` on the PATH. Without it, it stops and says so.
 - Everything it decodes from the game is cached in `analysis/editor/cache/`, which is gitignored.
 - It builds `tools/hstest` and `tools/hstest/render.c` into `analysis/editor/` whenever their sources change. The new faces are always built by the mod's own generator, `mod/src/hidden_sides.c`.
 - The page loads three.js from jsDelivr, so it needs internet. Game data never leaves the machine.

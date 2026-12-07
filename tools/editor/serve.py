@@ -45,6 +45,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,7 +66,9 @@ CACHE = os.path.join(ROOT, 'analysis', 'editor', 'cache')
 EDITS = os.path.join(ROOT, 'mod', 'edits')
 HSTEST = os.path.join(ROOT, 'analysis', 'editor', 'hstest')
 RENDER = os.path.join(ROOT, 'analysis', 'editor', 'render')
-DEFAULT_BG = os.path.expanduser('~/.local/share/Steam/steamapps/common/Tactics Ogre Reborn/Data/bg')
+STEAM_DIRS = ('~/.local/share/Steam', '~/.steam/steam',  # where Steam lives on Linux, native or Flatpak
+              '~/.var/app/com.valvesoftware.Steam/.local/share/Steam')
+GAME_IN_LIBRARY = os.path.join('steamapps', 'common', 'Tactics Ogre Reborn')
 MODES = ('on', 't16', 't13', 'farlight')  # tools/hstest's modes
 NAME_RE = re.compile(r'^[A-Za-z0-9_]+$')
 STATIC = {'/': ('index.html', 'text/html; charset=utf-8'),
@@ -247,8 +250,53 @@ class Maps:
 
 
 
+def default_bg():
+    """The game's Data/bg (ticket 52): the first Steam library on this machine that has the game,
+    Steam's own folder first, then the others its libraryfolders.vdf names. The maps are the game's
+    data and never in the repo: each artist reads them from their own copy (tools/editor/README.md)."""
+    libs = []
+    for s in map(os.path.expanduser, STEAM_DIRS):
+        libs.append(s)
+        try:
+            vdf = open(os.path.join(s, 'steamapps', 'libraryfolders.vdf'), encoding='utf-8', errors='replace').read()
+        except OSError:
+            continue
+        libs += [p.replace('\\\\', '\\') for p in re.findall(r'"path"\s+"([^"]+)"', vdf)]
+    for lib in libs:
+        bg = os.path.join(lib, GAME_IN_LIBRARY, 'Data', 'bg')
+        if os.path.isdir(bg):
+            return bg
+    return os.path.join(os.path.expanduser(STEAM_DIRS[0]), GAME_IN_LIBRARY, 'Data', 'bg')
+
+
+def check_bg(bg):
+    """Stop with a plain message when the game's maps aren't there (a fresh clone has none)."""
+    if os.path.isdir(bg) and any(meshes.MAP_RE.match(f) for f in os.listdir(bg)):
+        return
+    sys.exit(f'No map files of the game in {bg}\n'
+             'The editor reads the battle maps (Data/bg/bg*.dat) from your own copy of Tactics Ogre: Reborn.\n'
+             'They are the game\'s data, so they are not in the repo. Install the game (Steam), then point\n'
+             'the editor at it if it is not found by itself:\n'
+             '  make editor GAME="/path/to/Tactics Ogre Reborn"\n'
+             '  tools/editor/run.sh --bg "/path/to/Tactics Ogre Reborn/Data/bg"\n'
+             'See tools/editor/README.md, "For artists".')
+
+
 def zig_path():
-    return os.environ.get('ZIG', os.path.expanduser('~/.local/opt/zig-x86_64-linux-0.17.1/zig'))
+    """$ZIG, else the Zig docs/mod.md installs, else a zig on the PATH."""
+    if os.environ.get('ZIG'):
+        return os.environ['ZIG']
+    pinned = os.path.expanduser('~/.local/opt/zig-x86_64-linux-0.17.1/zig')
+    return pinned if os.access(pinned, os.X_OK) else shutil.which('zig') or pinned
+
+
+def run_zig(cmd):
+    try:
+        subprocess.run(cmd, check=True)
+    except FileNotFoundError:
+        sys.exit(f'Zig not found at {cmd[0]}\n'
+                 'The editor builds the mod\'s own generator (tools/hstest) with Zig 0.17.1. Install it as\n'
+                 'docs/mod.md says (one folder in ~/.local/opt), or set ZIG=/path/to/zig.')
 
 
 def build_tools():
@@ -259,7 +307,8 @@ def build_tools():
     src = os.path.join(ROOT, 'tools', 'hstest', 'render.c')
     if not os.path.exists(RENDER) or os.path.getmtime(RENDER) < max(os.path.getmtime(src), os.path.getmtime(h)):
         print('building', RENDER, flush=True)
-        subprocess.run([zig, 'cc', '-O2', '-std=gnu11', '-o', RENDER, src, '-lm'], check=True)
+        os.makedirs(os.path.dirname(RENDER), exist_ok=True)
+        run_zig([zig, 'cc', '-O2', '-std=gnu11', '-o', RENDER, src, '-lm'])
     build_hstest(zig)
 
 
@@ -273,7 +322,7 @@ def build_hstest(zig):
     cmd = [zig, 'cc', '-O2', '-mcpu=baseline', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-o', HSTEST] + srcs[:2] + ['-lm']
     os.makedirs(os.path.dirname(HSTEST), exist_ok=True)
     print('building', HSTEST, flush=True)
-    subprocess.run(cmd, check=True)
+    run_zig(cmd)
 
 
 def handler(maps):
@@ -361,13 +410,17 @@ def handler(maps):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', type=int, default=8765)
-    ap.add_argument('--bg', default=DEFAULT_BG, help='the game\'s Data/bg folder')
+    ap.add_argument('--bg', help='the game\'s Data/bg folder (default: found in the Steam libraries)')
     ap.add_argument('--open', action='store_true', help='open the page in the browser')
     ap.add_argument('--edits', help='the folder of edits files (default mod/edits; another one for tests)')
     a = ap.parse_args()
     if a.edits:
         global EDITS
         EDITS = os.path.abspath(a.edits)
+    a.bg = os.path.abspath(a.bg or default_bg())
+    check_bg(a.bg)
+    print('game maps:', a.bg, flush=True)
+    print('edits:', EDITS, flush=True)
     os.makedirs(CACHE, exist_ok=True)
     build_tools()
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), handler(Maps(a.bg)))

@@ -10,8 +10,8 @@ help:
 	@echo "make uninstall  remove the mod and its files from the game folder (the game is stock again)"
 	@echo "make package    build the release zip (tools/package.sh)"
 
-editor:
-	tools/editor/run.sh --open
+editor:  # GAME=... on the command line points it at the game; without it, it looks in the Steam libraries (ticket 52)
+	tools/editor/run.sh --open $(if $(filter command line environment,$(origin GAME)),--bg "$(GAME)/Data/bg")
 
 dll:
 	mod/build.sh
