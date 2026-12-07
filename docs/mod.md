@@ -55,6 +55,8 @@ Each map the game draws adds a line once, e.g. `hidden sides: mesh ... (9810 ver
 
 With `TOR_ENV="TORFC_TRACE_PAN=1"` on `tor.sh start` (analysis, ticket 47), each frame of a left-stick pan adds a `pan:` line: the clamped shift, the target, the stock forward, the pivot and the box on screen the clamp used; the first one adds the map's box. `analysis/ticket47/measure.py` reads them. On a turned view the first pan on a map adds `keep view: the map's shape for the pan's box on a turned view: N points ...` (ticket 47).
 
+Ticket 66's see-through probe (`mod/src/blend_probe.c`, analysis, off): `flatpak-spawn --host python3 tools/memscan/blend_probe.py on=1` draws the map's faces in a window between the camera's target (or `point=x,y,z use_point=1`) and the eye half-transparent, with the game's own render commands; its docstring lists the fields. Each change of its settings adds a `blend probe (ticket 66): ...` line. Off, the mod draws as without it.
+
 ## Painted tiles (ticket 19)
 
 - The user's edits from `tools/editor` live in the repo as `mod/edits/*.txt`, one file per mesh. Variants of a map with the same mesh (`_t00`, `_t20`, ...) share one file, named after the first of them. The mod reads them from a folder `tor-free-camera-edits` next to the DLL. `make install` copies them there, and the release zip carries the same folder (`tools/package.sh`, with Windows line endings). Both run `tools/editor/meshes.py check` first.
