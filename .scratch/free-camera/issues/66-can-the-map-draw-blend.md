@@ -6,7 +6,7 @@ Decided by the user, 2026-12-07, in ticket 57's interview (Q10, Q16): probe firs
 
 **Blocked by:** none. Game lane: it runs the game and needs probe code in the hook.
 
-**Status:** ready-for-agent (2026-12-07)
+**Status:** in progress (2026-12-07)
 
 ## What is known (offline)
 
