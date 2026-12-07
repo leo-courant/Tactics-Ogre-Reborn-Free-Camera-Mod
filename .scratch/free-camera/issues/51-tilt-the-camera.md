@@ -28,3 +28,7 @@ Ticket 49 measured all 266 battle maps: the Default View hides 11% of the tops u
 - [ ] The game's own Preset View steps (Camera: Rotate Left/Right) still work, and what a Preset View step does with a held tilt is decided and written down (the agent decides; simplest that doesn't fight the player)
 - [ ] The controls above work on the controller and on keyboard and mouse; `docs/mod.md`, `GLOSSARY.md` and an ADR record them (ADR 0005's "Consequences" updated)
 - [ ] An in-game preview page: Almorica at 180° at 30° and at 70°, and the checks above
+
+## Comments
+
+- 2026-12-07, the user (relayed to the agent): "you can take it as a given that it will always be good in the default 0-degree angle that's isometric. Therefore, there is never any point to check that, only for the 3 other angles that are isometric." Checks and pictures cover 90°, 180°, 270° only; 0° is not checked or shown.
