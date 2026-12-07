@@ -4,7 +4,7 @@
 
 Decided by the user, 2026-12-07, in ticket 57's interview (Q3, Q10, Q11, Q12, Q13, Q16). The user's words: "you have this understanding that the wall blocking is still there, but it's see-through for you to see what happens through it."
 
-**Blocked by:** 64, 66.
+**Blocked by:** 64, 66, 69 (the user picks each aspect from samples first).
 
 **Status:** ready-for-agent (2026-12-07)
 
@@ -39,3 +39,6 @@ Decided by the user, 2026-12-07, in ticket 57's interview (Q3, Q10, Q11, Q12, Q1
 - [ ] `docs/mod.md`, `GLOSSARY.md` (a term for the window) and an ADR if the approach needs one.
 
 ## Comments
+
+- 2026-12-07, the user, on ticket 66's probe (a small window faded around one cell): "that little window is not enough, and it's a bit confusing … primarily because it's a small selection and it's not really clear what we're seeing. I'm wondering if we can make that entire castle wall, for example, just disappear … So we just see the map through it entirely … Let's say you want to see that soldier across the wall and you wanted to target or attack a soldier that's on the other side of the map, but at that angle. You wouldn't be able to do this."
+  The dispatcher proposed rules (whole walls 6+ steps above what they hide, a faint ghost, the cursor window kept for terraces, tops kept solid, the same rule at every angle). The user: "Question 21 might be too simplified to address the real problem … what happens when you go back to freeform camera? When does the wall rematerialize? What happens if there are no walls, but this time we're on a slope where there's many houses? Do all the houses count as walls? … how do you define something that is hidden? … If it's not faded enough, then we won't see anything … anything that isn't completely faded will just add confusion … the best way to deal with this is to provide samples via HTML and for me to pick a method … rather than proposing entire combinations, we provide small aspects one after another." So the "Decided" section above is replaced by the user's picks in ticket 69; build 67 from those.

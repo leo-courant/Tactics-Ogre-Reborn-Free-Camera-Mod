@@ -6,7 +6,7 @@ Decided by the user, 2026-12-07, in ticket 57's interview (Q10, Q16): probe firs
 
 **Blocked by:** none. Game lane: it runs the game and needs probe code in the hook.
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted by the user
 
 ## What is known (offline)
 
@@ -61,3 +61,5 @@ The faces must be left out of the map's own draw and drawn after the rest of it.
 
 **Code (committed switched off):** `mod/src/blend_probe.c` (the commands, the window test; defaults are the answer above, `on` 0), the split in `mod/src/hidden_sides_hook.c` (`probe_draw`: the group and its new faces without the window's, then the window's), and `tools/memscan/blend_probe.py` to drive it in the running game (`on=1` fades, `on=2` leaves the faces out, `on=3` draws them after the rest unchanged). With `on` 0 the hook takes the same path as 32c2aac. No Direct3D 11 call; `mod/edits/` untouched. The game folder was put back as found (no `dinput8.dll`, no edits folder, the ini and log restored); the save files hash the same as before.
 
+
+- 2026-12-07, the user, on the preview (https://claude.ai/artifact/VSgJFGTb7NcKRPCWFiz8D2): "We're getting there for the map disappearing." Accepted as the answer: the fade works. What fades and how much goes to ticket 69's samples, then 67.

@@ -1,0 +1,55 @@
+# 69: Samples, one aspect at a time: what gets out of the way, and how
+
+**What to build:** Sample pages from which the user picks, one aspect at a time, how the map gets out of the way of the view: what fades, how much, and when. Each page shows a single aspect, with every other aspect held fixed. The user picks one option, and the next page is built on that pick. The picks become ticket 67's spec. Nothing goes into `mod/src/`.
+
+Asked by the user, 2026-12-07 (ticket 67's Comments have their full words): "provide samples via HTML and for me to pick a method … rather than proposing entire combinations, we provide small aspects one after another, and we can definitely determine what we definitely want." The goal behind it: "you want to see that soldier across the wall and … target or attack a soldier that's on the other side of the map".
+
+**Blocked by:** none. Offline lane: map files and offline renders only, no game, no `mod/src/`.
+
+**Status:** in progress (2026-12-07): previews first, the user decides at each step
+
+## Known from tickets 49 and 66
+
+- **The fade is real.** The game can draw any set of the map's faces at any alpha, and a unit behind them shows through (ticket 66). So every option below is buildable. Only the look and the rule are open.
+- **Hidden.** A cell is hidden when a face the camera draws lies between the cell's top (where a unit stands) and the eye. This is ticket 49's measure (`analysis/ticket49/src/vis.c`), and its pipeline already renders maps with some faces cut or faded (`*-c-*` cutaway and `*-l-*` lattice pictures). `tools/mapview/` (ticket 62, by the other session) shows any map cell by cell.
+- **Ticket 49's numbers.** Taking away every occluder (K = 2) means fading about 30% of the map's tops at each turned angle, terraces included. Walls only (K = 6) leaves a quarter of the play area hidden.
+
+## Scenes (the same on every page)
+
+1. Almorica (`bg003_01_c0_t00`) at 180° and at 135°: the castle wall.
+2. A town of houses on a slope, where nothing is a castle wall: Golyat (`bg000_01_c1_t00`) or `bg000_50`, at its worst turned angle.
+3. `bg019_04` (walled yard) at 180°.
+4. One floating map, e.g. `bg111_10` at 90°.
+5. Any one of them at an odd free angle (e.g. 20°).
+
+Each scene shows units as clear markers on a few cells behind the occluders, plus a cursor cell. The user's test question: can I see that soldier and pick it as a target? 0° is shown only on the page where it is the aspect being asked.
+
+## The aspects, in this order (one page each)
+
+1. **What fades.** Shown at one fixed, clearly visible fade (about 20%), so only the rule differs:
+   - A. a large window around the cursor (a radius of a few cells);
+   - B. every whole piece (wall, house, rock) that stands between the eye and the cursor's cell;
+   - C. every whole piece that hides any unit;
+   - D. every wall standing 6+ steps above the cells it hides (ticket 49's "walls only"), with no cursor needed;
+   - E. everything that hides any cell (ticket 49's K = 2);
+   - F. a cut by height: everything nearer the camera than the cursor and higher than the cursor's floor fades (a "slice", as some tactics games do);
+   - G. only the map's outer rim walls (the "cube with three faces" of ticket 49's question).
+   Define "a piece" from the map's shape (connected faces standing above the cells around them), with no per-map work. Say how each option treats the houses on the slope. The agent may add an option it finds better, marked as its own.
+2. **How far it fades:** fully gone; an outline of the piece's edges only, if the renderer can draw one cheaply; 10%; 25%; 50%.
+3. **The tops of faded pieces:** fade with the piece, or stay solid so units standing up there have a floor.
+4. **While turning freely:** a frame strip from 90° to 180° through 135°, sampled every 15°, showing when pieces fade out and come back. Options: recomputed continuously with a short fade; kept from the last resting angle until the turn stops; switching only at fixed angles.
+5. **At 0°:** the same rule, or no fading at exactly 0°, which is the game's own view. Show the 0° picture of each scene only here.
+
+## How to run it
+
+- Build the page for aspect 1, then stop and return the question with the page's path. The dispatcher relays the user's pick by message. Then build aspect 2 with that pick fixed, and so on. If a pick makes a later aspect moot, skip it and say so.
+- Plain pages, black on white. Each says at the top what is tested, and that these are offline renders, not the game. Options are lettered and set side by side per scene.
+- Write each pick in this ticket as it comes. At the end, write ticket 67's spec from the picks under "## Picks".
+
+## Acceptance
+
+- [ ] One page per aspect, built in order, each on the user's earlier picks.
+- [ ] The picks recorded under "## Picks", worded as ticket 67's spec.
+- [ ] Nothing in `mod/src/` or `mod/edits/`; no game run.
+
+## Comments
