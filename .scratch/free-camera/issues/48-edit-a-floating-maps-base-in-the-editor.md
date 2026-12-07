@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07, accepting ticket 34's round 8 (a flat base per is
 
 **Blocked by:** none (34 accepted 2026-12-07)
 
-**Status:** ready-for-agent (2026-12-07, the user)
+**Status:** in progress (2026-12-07)
 
 ## Notes
 
