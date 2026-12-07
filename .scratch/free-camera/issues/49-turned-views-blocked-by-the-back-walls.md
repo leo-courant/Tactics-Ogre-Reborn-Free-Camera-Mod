@@ -6,7 +6,7 @@ Asked by the user, 2026-12-07: "Some of the maps, or a large majority, are desig
 
 **Blocked by:** none. Previews first, the user decides.
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-07)
 
 ## The problem as the dispatcher reads it
 
