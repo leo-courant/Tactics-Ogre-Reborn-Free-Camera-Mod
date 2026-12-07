@@ -54,6 +54,8 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 3. **What fills a faded piece (D; user's pick 2026-12-07: "D").** Where a piece's fade starts (the lowest top beside it), a flat cap closes it, drawn opaque in a dark tone like a cross-section, under the piece's own footprint; the piece's tops fade with it. The cap is drawn only while the piece fades.
 
+4. **While turning freely (A; user's pick 2026-12-07: "yes A").** What fades is worked out again at every angle as the camera turns; each piece that starts or stops fading does so over about 0.2 s.
+
 ## Acceptance
 
 - [ ] One page per aspect, built in order, each on the user's earlier picks.
@@ -75,3 +77,6 @@ Each scene shows units as clear markers on a few cells behind the occluders, plu
 
 - 2026-12-07, user (via the dispatcher), aspect 3: "D" (a dark cap where the fade starts; tops fade with the piece). Recorded under Picks.
 - 2026-12-07, agent: aspect 4 (while turning freely) page built on H″, 50%, cap D, figures at 35%, offline: `analysis/ticket69/page-4/index.html`. Strips every 15°: Almorica and the walled yard 90° to 180°, the hillside town 150° to 240°; A recomputed at every angle (0.2 s fade, a half-faded frame at each change), B kept until the turn stops, C switched every 45°. Flicker counts (Almorica / yard / town): A 4/0/7, B 2/0/3, C 4/0/6. The yard's wall is one piece faded through the whole turn. Pops: A, a 3-cell piece (165°→180°) and a 1-cell post (210°→225°) on the town fade and come back within 15°; C, five pieces switch at once at 165° on the town. B leaves Almorica's castle wall solid mid-turn (0 of 4 soldiers fully seen at 165°). Recommended: A. The offline renderer now drops the atlas's see-through texels (the town's roofs showed white jagged eaves on pages 1 to 3: a renderer flaw, not the fade). Waiting on the user's pick.
+
+- 2026-12-07, user (via the dispatcher), aspect 4: "yes A" (recomputed at every angle, with a short fade of about 0.2 s). Recorded under Picks.
+- 2026-12-07, agent: aspect 5 (at 0°) page built on all the picks, offline: `analysis/ticket69/page-5/index.html`. Each scene at 0° (today, B/C, A) with soldiers on the cells hidden at 0° today, and strips 0° to 30° every 5° on Almorica and the hillside town. At 0° few cells hide a soldier (Almorica 1, town 12, yard 5, `bg111_10` 1, Golyat 0), and the earlier pages' soldiers are nearly all seen there (4/4, 3/4, 3/4, 4/4, 4/4); under A one whole piece fades per scene for them (5 on the town; on the yard the whole wall, back walls included). Recommended: B (nothing fades at exactly 0°; the figures still show). Waiting on the user's pick; after it, ticket 67's spec goes under Picks and the ticket finishes.
