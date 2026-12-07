@@ -43,6 +43,8 @@ typedef struct {
     int earth;       /* pieces below the solid's own walls, given plain earth (the map's edge) */
     int feature;     /* ticket 14: castle-back pieces whose front tile is a one-off (gate, torch,
                         banner), given the front's plain masonry (counted in resourced if found) */
+    int seethrough;  /* ticket 46: pieces whose tile would have shown the sky through its cut-out texels
+                        where the game shows none, given a tile with none (needs the cut-out mask) */
 } hs_stats;
 
 /* Ticket 19: one tile of new face painted by hand in the editor (tools/editor),
@@ -122,7 +124,8 @@ int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out);
 int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *edits, int nedits, hs_faces *out);
 
 /* The same, with the atlas's cut-out mask (HS_CUTOUT_BYTES, or NULL if there is
- * none: a floating map then gets a rougher base, see out->cutout_used). */
+ * none: a floating map then gets a rougher base, see out->cutout_used, and a
+ * wall elsewhere may take a see-through tile, ticket 46, see stats.seethrough). */
 int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *edits, int nedits,
                   const uint8_t *cutout, hs_faces *out);
 

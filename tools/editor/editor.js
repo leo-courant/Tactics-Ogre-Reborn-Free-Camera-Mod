@@ -53,7 +53,9 @@ const material = new THREE.ShaderMaterial({
     varying vec2 vUv;
     varying vec3 vCol;
     void main() {
-      vec3 c = min(texture2D(atlas, vUv).rgb * vCol * (255.0 / 128.0), 1.0);
+      vec4 t = texture2D(atlas, vUv);
+      if (t.a < 0.5) discard; // the game cuts these texels out: the sky shows through (ticket 46)
+      vec3 c = min(t.rgb * vCol * (255.0 / 128.0), 1.0);
       gl_FragColor = vec4(mix(c, vec3(0.9, 0.15, 0.8), tint), 1.0);
     }`,
 });

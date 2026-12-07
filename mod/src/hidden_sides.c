@@ -144,6 +144,9 @@ typedef struct {
     hs_stats st;
     int oom;
     signed char *opaque; /* tri_opaque's answers per triangle, 2 until asked; NULL: not kept */
+    int solid_only;      /* ticket 46: the tile pickers take only tiles with no cut-out texel (see emit_piece) */
+    int span_foot;       /* ticket 46: the piece being emitted is its span's lowest (see piece_holes) */
+    int *slant[2], nslant[2]; /* ticket 46: per axis (x, z), the game's off-axis sides facing +a (rounded corners) */
     int *partner[2]; /* tile_partner's answers per axis (x, z) and triangle, -2 until asked; NULL: not kept */
 } ctx;
 
@@ -1753,6 +1756,8 @@ static int side_at(const ctx *c, int axis, int sign, float s, float y, float bey
     return best;
 }
 
+static int tile_opaque(const ctx *c, int axis, int t);
+
 /* The nearest existing side face pointing (axis, +1) to (plane, s, y): the
  * texture of last resort, for pieces whose solid has no face on the far side. */
 static int nearest_side(const ctx *c, int axis, float plane, float s, float y)
@@ -1768,6 +1773,8 @@ static int nearest_side(const ctx *c, int axis, float plane, float s, float y)
                 continue;
             for (int i = st->start[k]; i < st->start[k + 1]; i++) {
                 int t = st->idx[i];
+                if (c->solid_only && !tile_opaque(c, axis, t))
+                    continue;
                 float cs = 0, cy = 0;
                 for (int j = 0; j < 3; j++)
                     cs += P(c, t, j)[sa] / 3, cy += P(c, t, j)[1] / 3;
@@ -1826,6 +1833,8 @@ static int matching_side(const ctx *c, int axis, float plane, float s, float y, 
                     ((pick & PICK_CASTLE) &&
                      (!castle_tile(e) || !e->generic || fabsf(P(c, t, 0)[axis] - like_plane) > EPS_PLANE)))
                     continue;
+                if (c->solid_only && !tile_opaque(c, axis, t))
+                    continue;
                 float cs = 0, cy = 0;
                 for (int j = 0; j < 3; j++)
                     cs += P(c, t, j)[sa] / 3, cy += P(c, t, j)[1] / 3;
@@ -1871,6 +1880,8 @@ static int wrap_plain(const ctx *c, int axis, int t, int k, int generic_only)
             int u = st->idx[i];
             if (!c->tile[u].full || c->tile[u].head != NO_EDGE || c->tile[u].foot != NO_EDGE ||
                 (generic_only && !c->tile[u].generic) || fabsf(P(c, u, 0)[axis] - plane) > EPS_PLANE)
+                continue;
+            if (c->solid_only && !tile_opaque(c, axis, u))
                 continue;
             float ub[4];
             tile_box(c, axis, u, ub);
@@ -2498,7 +2509,7 @@ static int r6_offax_piece(const ctx *c, int axis, int sign, float plane, const f
     return pit;
 }
 
-static void emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, float floor_y)
+static void emit_piece_tile(ctx *c, int axis, float plane, const float (*poly)[2], int n, float floor_y)
 {
     float area = 0, cs = 0, cy = 0;
     for (int i = 0; i < n; i++) {
@@ -2652,6 +2663,106 @@ static void emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], in
     emit_from(c, axis, plane, poly, n, src_plane, off_s, off_y, laid ? centre : NULL, cat, &got);
     if (!laid)
         fill_rest(c, axis, plane, poly, n, src_plane, &got, seek, pick, cat, 0);
+}
+
+/* Ticket 46: is texel (u, v) one the game cuts out (see-through)? */
+static int cut_texel(const ctx *c, float u, float v)
+{
+    int x = (int)floorf(u * HS_ATLAS_W), y = (int)floorf(v * HS_ATLAS_H);
+    x = x < 0 ? 0 : x >= HS_ATLAS_W ? HS_ATLAS_W - 1 : x, y = y < 0 ? 0 : y >= HS_ATLAS_H ? HS_ATLAS_H - 1 : y;
+    return c->alpha[(size_t)y * HS_ATLAS_W + (size_t)x] == 0;
+}
+
+/* Ticket 46: the game's face pointing +axis beyond plane at (s, y), as side_at
+ * gives it, or else an off-axis one (a tower's rounded corner) there; -1 if none. */
+static int face_behind(const ctx *c, int axis, float plane, float s, float y, float w[3])
+{
+    int f = side_at(c, axis, +1, s, y, plane, NAN, w);
+    if (f >= 0)
+        return f;
+    int sa = axis == 0 ? 2 : 0, ax = axis ? 1 : 0;
+    for (int i = 0; i < c->nslant[ax]; i++) {
+        int t = c->slant[ax][i];
+        if (fmaxf(P(c, t, 0)[axis], fmaxf(P(c, t, 1)[axis], P(c, t, 2)[axis])) <= plane + EPS_PLANE)
+            continue;
+        float a[2] = {P(c, t, 0)[sa], P(c, t, 0)[1]}, b[2] = {P(c, t, 1)[sa], P(c, t, 1)[1]},
+              d[2] = {P(c, t, 2)[sa], P(c, t, 2)[1]}, q[2] = {s, y};
+        if (bary(a, b, d, q, w) && inside(w))
+            return t;
+    }
+    return -1;
+}
+
+/* Ticket 46: how many of the sample points of the piece just emitted (new
+ * vertices from..to, a wall facing -axis at plane) show the sky through a
+ * cut-out texel where the game would not: where the game's own face behind the
+ * piece (face_behind) is not cut out at the same place, or where it has none
+ * there, except in the lowest piece of a span, a wall's foot, where a fringe
+ * may hang as under the game's own sides. A piece that mirrors its far side's
+ * tile shows only that face's own see-through (a window, an arch, a fringe). A
+ * tile borrowed from elsewhere (earth, a re-sourced misfit, a piece with no
+ * face behind it) can be a see-through one: a fringe's rock points, or a tile
+ * the atlas leaves transparent under its fringe. */
+static int piece_holes(const ctx *c, int axis, float plane, int from, int to)
+{
+    int sa = axis == 0 ? 2 : 0, holes = 0;
+    for (int i = from; i + 2 < to; i += 3) {
+        const hs_vertex *a = &c->ov[i];
+        for (int p = 0; p <= 16; p++)
+            for (int q = 0; p + q <= 16; q++) { /* points inside the triangle, off its edges */
+                float w0 = (0.5f + (float)p) / 17.5f, w1 = (0.5f + (float)q) / 17.5f, w2 = 1 - w0 - w1;
+                if (!cut_texel(c, w0 * a[0].uv[0] + w1 * a[1].uv[0] + w2 * a[2].uv[0],
+                               w0 * a[0].uv[1] + w1 * a[1].uv[1] + w2 * a[2].uv[1]))
+                    continue;
+                float s = w0 * a[0].pos[sa] + w1 * a[1].pos[sa] + w2 * a[2].pos[sa];
+                float y = w0 * a[0].pos[1] + w1 * a[1].pos[1] + w2 * a[2].pos[1], w[3];
+                int f = face_behind(c, axis, plane, s, y, w);
+                if (f < 0) {
+                    holes += !c->span_foot;
+                    continue;
+                }
+                const hs_vertex *b = &c->v[3 * f];
+                holes += !cut_texel(c, w[0] * b[0].uv[0] + w[1] * b[1].uv[0] + w[2] * b[2].uv[0],
+                                    w[0] * b[0].uv[1] + w[1] * b[1].uv[1] + w[2] * b[2].uv[1]);
+            }
+    }
+    return holes;
+}
+
+/* One piece of new face (see emit_piece_tile). Ticket 46: on a map that stands
+ * on the ground, a piece that shows the sky where the game would not
+ * (piece_holes) is built again with tiles that have no cut-out texel at all,
+ * chosen as before among those; if that finds none, or still shows holes, the
+ * first build stands. Without the atlas's cut-out mask, and on every piece that
+ * shows no hole, the output is the same as before. A floating map keeps round
+ * 8's walls as they are (ticket 34, accepted): round 3 already gives its walls
+ * solid tiles mid-wall (solid_tile); this rule there would close a few more
+ * small holes but count 47 more pixels of wall behind rounded corners on
+ * bg111_05 in ticket 34's checker. */
+static void emit_piece(ctx *c, int axis, float plane, const float (*poly)[2], int n, float floor_y)
+{
+    int before = c->on;
+    emit_piece_tile(c, axis, plane, poly, n, floor_y);
+    if (!c->alpha || c->floats || c->on == before || !piece_holes(c, axis, plane, before, c->on))
+        return;
+    int was = c->on;
+    hs_stats st = c->st;
+    c->solid_only = 1;
+    emit_piece_tile(c, axis, plane, poly, n, floor_y);
+    c->solid_only = 0;
+    c->st = st;
+    if (c->on == was || piece_holes(c, axis, plane, was, c->on)) {
+        c->on = was;
+        return;
+    }
+    int nv = c->on - was;
+    memmove(&c->ov[before], &c->ov[was], sizeof(hs_vertex) * (size_t)nv);
+    memmove(&c->ocs[before], &c->ocs[was], sizeof(hs_colour_src) * (size_t)nv);
+    memmove(&c->osrc[before / 3], &c->osrc[was / 3], sizeof(uint32_t) * (size_t)(nv / 3));
+    if (c->flags & HS_RECORD_TILES)
+        memmove(&c->oshow[before / 3], &c->oshow[was / 3], sizeof(hs_edit) * (size_t)(nv / 3));
+    c->on = before + nv;
+    c->st.seethrough++;
 }
 
 /* Emits the part of piece poly that the source faces on src_plane cover, the
@@ -2813,9 +2924,11 @@ static void emit_span(ctx *c, int axis, float plane, float s0, float s1, float L
         float a[8][2], b[8][2];
         int n = clip_y((const float (*)[2])quad, 4, (float)k * STEP, 1, a);
         n = clip_y((const float (*)[2])a, n, (float)(k + 1) * STEP, 0, b);
+        c->span_foot = k == k0;
         if (n >= 3)
             emit_piece(c, axis, plane, (const float (*)[2])b, n, floor_y);
     }
+    c->span_foot = 0;
 }
 
 static int cmp_float(const void *a, const void *b)
@@ -4636,6 +4749,13 @@ int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *ed
     if (cutout && (c.alpha = malloc((size_t)HS_ATLAS_W * HS_ATLAS_H))) /* the texels the game cuts out */
         for (size_t i = 0; i < (size_t)HS_ATLAS_W * HS_ATLAS_H; i++)
             c.alpha[i] = (cutout[i >> 3] >> (i & 7)) & 1 ? 0 : 255;
+    for (int a = 0; c.alpha && a < 2; a++) /* ticket 46: the rounded corners, for face_behind */
+        if ((c.slant[a] = malloc(sizeof(int) * (size_t)(c.tris + 1))))
+            for (int t = 0; t < c.tris; t++) {
+                const float *nr = N(&c, t);
+                if (fabsf(nr[1]) <= 0.3f && nr[a ? 2 : 0] >= 0.3f && nr[a ? 2 : 0] < SIDE_MIN)
+                    c.slant[a][c.nslant[a]++] = t;
+            }
     if (c.alpha && (T34_MODE & 65536) && (c.holey = calloc((size_t)c.tris + 1, 1)))
         for (int t = 0; t < c.tris; t++) {
             const hs_vertex *vv = &mesh[3 * t];
@@ -4674,6 +4794,7 @@ done:
     free(c.tops.start), free(c.tops.idx), free(c.tops.part), free(c.tops.outx), free(c.tops.outz);
     free(c.tile);
     free(c.hid), free(c.holey), free(c.partner[0]), free(c.partner[1]), free(c.opaque);
+    free(c.slant[0]), free(c.slant[1]);
     free(c.ufoot[0]), free(c.ufoot[1]), free(c.ulo[0]), free(c.ulo[1]);
     free(c.bot), free(c.ffoot[0]), free(c.ffoot[1]), free(c.fback[0]), free(c.fback[1]), free(c.alpha), free(c.offax);
     for (int a = 0; a < 2; a++)

@@ -5,8 +5,8 @@
 # the same file the DLL embeds), README.txt, LICENSE.txt, and the folder
 # tor-free-camera-edits/ with the user's painted tiles from tools/editor
 # (mod/edits/*.txt, coordinates only: ticket 19), the story rooms' left out,
-# story-rooms.txt (ticket 40), and the floating maps' cut-out masks,
-# cutout-*.bin (ticket 34: one bit a texel, made from the game's atlases at
+# story-rooms.txt (ticket 40), and the cut-out masks of the meshes that need
+# one, cutout-*.bin (tickets 34 and 46: one bit a texel, made from the game's atlases at
 # build time; no picture in them). Text files get Windows line
 # endings. Only the mod's own files: nothing from the game.
 # Fails if anything shipped names a path on the build machine, or if

@@ -228,8 +228,8 @@ class Maps:
                 'new.bin', 'shows.txt', 'edits.txt', 'turned.bin', 'hide.txt'))
             with open(edits_p, 'w') as f:
                 f.write(edits if mode == 'on' else '')
-            # the mod reads a cut-out mask for floating maps only (meshes.py export); the generator
-            # uses it on those only, so giving it always draws the same
+            # the mod reads a mesh's cut-out mask where it changes what the generator builds
+            # (meshes.py export); elsewhere the mask changes nothing, so giving it always draws the same
             r = subprocess.run([HSTEST, '-c', self.path(name, '.cutout.bin'), '-T', turned_p, '-H', hide_p,
                                 self.path(name, '.bin'), new_p, mode, edits_p, shows_p],
                                capture_output=True, text=True)

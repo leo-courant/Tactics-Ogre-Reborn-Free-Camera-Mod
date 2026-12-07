@@ -41,7 +41,7 @@ be widened in hs_mesh_sum, the hook and the editor together.
                      write one edits file per map into DIR (never mod/edits) as the game
                      reads it: one mesh line per mesh of the map (same-maps.txt), and the
                      map's files merged; story rooms left out, and story-rooms.txt.
-                     Also a cut-out mask per floating map's mesh (ticket 34, below).
+                     Also a cut-out mask per mesh that needs one (tickets 34 and 46, below).
   meshes.py floating list the meshes the generator finds floating (ticket 34)
   meshes.py cutout MAP OUT.bin
                      write one map file's cut-out mask
@@ -57,13 +57,15 @@ leaves them as the game draws them: `export` leaves their edits files out (mod/e
 and writes story-rooms.txt, a mesh line per story-room mesh under a `story room` mark, which
 tells the mod to build no Hidden Sides there. The editor doesn't list them at all (ticket 42).
 
-Floating maps (ticket 34): the generator closes an island's base with faces that only a turned
-view draws, and needs to know which texels of the map's atlas the game cuts out (alpha 0), which
-the mod can't read in the game. So `export` writes, for each mesh the generator finds floating,
-cutout-COUNT-SUM.bin: one bit a texel of the 2048x1024 atlas (mod/src/hidden_sides.h). Which
-meshes float is asked of the generator itself (tools/hstest) and cached in
-analysis/editor/cache/floating.json, with the generator's source hash. Decoding the atlas needs
-Pillow: run export with the editor's venv (make install does).
+Cut-out masks (tickets 34 and 46): the generator needs to know which texels of the map's atlas
+the game cuts out (alpha 0), which the mod can't read in the game. On a floating map it closes
+the island's base with faces only a turned view draws (ticket 34); elsewhere it gives a wall piece
+a solid tile where the one it would take shows the sky through (ticket 46). So `export` writes,
+for each mesh where the mask changes what the generator builds, cutout-COUNT-SUM.bin: one bit a
+texel of the 2048x1024 atlas (mod/src/hidden_sides.h). Which meshes those are is asked of the
+generator itself (tools/hstest, with the mesh's own mask: floating, or pieces given a solid tile)
+and cached in analysis/editor/cache/cutout.json, with the generator's source hash. Decoding the
+atlas needs Pillow: run export with the editor's venv (make install does).
 
 Options: --bg DIR (the game's Data/bg), --edits DIR (default mod/edits), --same FILE
 (default same-maps.txt), --not-battles FILE (default not-battles.txt).
@@ -118,27 +120,31 @@ def cutout_mask(m):
     return alpha.point(lambda a: 255 if a < 128 else 0).convert('1').tobytes().translate(_REV)
 
 
-def _floats_one(args):
-    """(name, floating) for one map file, through tools/hstest."""
+def _mask_one(args):
+    """(name, floating, pieces given a solid tile) for one map file, through tools/hstest with the
+    file's own cut-out mask."""
     name, path, hstest = args
     with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-        verts = os.path.join(tmp, 'v.bin')
+        verts, mask = os.path.join(tmp, 'v.bin'), os.path.join(tmp, 'cutout.bin')
+        m = BgMap(path)
         with open(verts, 'wb') as out:
-            out.write(BgMap(path).raw_vertices)
-        r = subprocess.run([hstest, verts], capture_output=True, text=True)
-    m = re.search(r' floating (\d)', r.stdout)
-    if r.returncode or not m:
+            out.write(m.raw_vertices)
+        with open(mask, 'wb') as out:
+            out.write(cutout_mask(m))
+        r = subprocess.run([hstest, '-c', mask, verts], capture_output=True, text=True)
+    fl, see = re.search(r' floating (\d)', r.stdout), re.search(r' seethrough (\d+)', r.stdout)
+    if r.returncode or not fl or not see:
         raise SystemExit(f'hstest on {name}: {(r.stderr or r.stdout).strip()}')
-    return name, m[1] == '1'
+    return name, fl[1] == '1', int(see[1])
 
 
-def floating_meshes(bg, keys):
-    """{mesh key: its map files} for the meshes the generator finds floating (ticket 34), asked of
-    the first map file of each mesh and cached in floating.json with the generator's source hash."""
+def _mask_survey(bg, keys):
+    """{mesh key: [floating, pieces given a solid tile]}, asked of the generator on the first map
+    file of each mesh with its own mask, and cached in cutout.json with the generator's source hash."""
     sys.path.insert(0, HERE)
     from serve import HSTEST, build_hstest, zig_path  # noqa: E402 (the editor builds hstest the same way)
     src = hashlib.sha1(b''.join(open(f, 'rb').read() for f in HSTEST_SRC)).hexdigest()[:16]
-    cache_p = os.path.join(CACHE, 'floating.json')
+    cache_p = os.path.join(CACHE, 'cutout.json')
     try:
         cache = json.load(open(cache_p))
     except (OSError, ValueError):
@@ -149,15 +155,29 @@ def floating_meshes(bg, keys):
     todo = [(names[0], os.path.join(bg, names[0] + '.dat')) for k, names in groups.items() if k not in cache['keys']]
     if todo:
         build_hstest(zig_path())
-        print(f'asking the generator which of {len(todo)} meshes float (once; cached in {cache_p})', flush=True)
+        print(f'asking the generator which of {len(todo)} meshes need a cut-out mask (once; cached in {cache_p})',
+              flush=True)
         with ProcessPoolExecutor() as ex:
-            for name, fl in ex.map(_floats_one, [(n, p, HSTEST) for n, p in todo]):
-                cache['keys'][keys[name]['key']] = fl
+            for name, fl, see in ex.map(_mask_one, [(n, p, HSTEST) for n, p in todo]):
+                cache['keys'][keys[name]['key']] = [fl, see]
         os.makedirs(CACHE, exist_ok=True)
         with open(cache_p + '.tmp', 'w') as f:
             json.dump(cache, f)
         os.replace(cache_p + '.tmp', cache_p)
-    return {k: groups[k] for k, fl in cache['keys'].items() if fl and k in groups}
+    return cache['keys']
+
+
+def floating_meshes(bg, keys):
+    """{mesh key: its map files} for the meshes the generator finds floating (ticket 34)."""
+    groups = groups_of(keys)
+    return {k: groups[k] for k, (fl, see) in _mask_survey(bg, keys).items() if fl and k in groups}
+
+
+def cutout_meshes(bg, keys):
+    """{mesh key: its map files} for the meshes whose new faces the cut-out mask changes: the
+    floating ones (ticket 34), and those where it gives a wall piece a solid tile (ticket 46)."""
+    groups = groups_of(keys)
+    return {k: groups[k] for k, (fl, see) in _mask_survey(bg, keys).items() if (fl or see) and k in groups}
 
 
 def cutout_name(key):
@@ -518,8 +538,9 @@ def story_text(keys, same):
 
 def export(keys, same, edits_dir, dst, crlf=False, bg=DEFAULT_BG):
     """Writes one edits file per map into dst as the game reads it (merged), leaving out the story
-    rooms, story-rooms.txt, and a cut-out mask per floating mesh (story rooms left out). Returns
-    (maps written, story-room meshes, edits files left out, [floating meshes' masks written])."""
+    rooms, story-rooms.txt, and a cut-out mask per mesh that needs one (cutout_meshes; story rooms
+    left out). Returns (maps written, story-room meshes, edits files left out, [masks written, by the
+    mesh's first map file])."""
     d = os.path.realpath(dst)
     if any(d == os.path.realpath(e) or d.startswith(os.path.realpath(e) + os.sep) for e in (edits_dir, EDITS)):
         raise SystemExit(f'export: {dst} is the edits folder; the painted files are never rewritten')
@@ -536,7 +557,7 @@ def export(keys, same, edits_dir, dst, crlf=False, bg=DEFAULT_BG):
         out.write(text)
     story = story_rooms(keys, fam)
     masks = []
-    for k, names in sorted(floating_meshes(bg, keys).items(), key=lambda kv: kv[1][0]):
+    for k, names in sorted(cutout_meshes(bg, keys).items(), key=lambda kv: kv[1][0]):
         if k in story:
             continue
         mask = cutout_mask(BgMap(os.path.join(bg, names[0] + '.dat')))
@@ -617,7 +638,7 @@ def main():
         n, story, left, masks = export(keys, same, a.edits, a.dir, a.crlf, a.bg)
         print(f'exported {n} maps\' edits files to {a.dir}, and {STORY_FILE} ({story} story-room meshes, '
               f'drawn as the game draws them; left out: {" ".join(left) or "nothing"}), and the cut-out masks of '
-              f'{len(masks)} floating maps ({" ".join(masks) or "none"})')
+              f'{len(masks)} meshes ({" ".join(masks) or "none"})')
         return 0
     if a.what == 'floating':
         fl = floating_meshes(a.bg, keys)

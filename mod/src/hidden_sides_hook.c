@@ -182,8 +182,10 @@ static void dump_mesh(const hs_vertex *mesh, int count, uint32_t sum)
  * no painted tiles, in every hs.py mode: the game draws them as it does
  * without the mod.
  *
- * Cut-out masks (ticket 34): cutout-COUNT-SUM.bin in the same folder, written at
- * install for each floating map's mesh (hidden_sides.h, HS_CUTOUT_BYTES). */
+ * Cut-out masks (tickets 34 and 46): cutout-COUNT-SUM.bin in the same folder,
+ * written at install for each mesh whose new faces depend on it: the floating
+ * maps', and those where a wall would otherwise take a see-through tile
+ * (hidden_sides.h, HS_CUTOUT_BYTES). */
 #define EDITS_ON 0x100
 #define EDITS_DIR L"tor-free-camera-edits"
 
@@ -400,6 +402,9 @@ static DWORD WINAPI build_worker(void *arg)
                  "and leaves out %d of the game's %d triangles, the Default View draws %d new vertices%s",
                  hf->cutout_used ? L"" : L" without a cut-out mask (none found: run make install)", hf->count,
                  hf->hidden_count, count / 3, hf->count0, grid ? "" : "; no ray grid (out of memory): glows always shown");
+    if (st->seethrough)
+        log_line("hidden sides: %d wall pieces took a solid tile in place of a see-through one (ticket 46, %ls)",
+                 st->seethrough, cut_file);
     if (nedits)
         log_line("hidden sides: %ls: %d painted tiles applied, %d found no new face", file, hf->edited, hf->missed);
     done = READY;
