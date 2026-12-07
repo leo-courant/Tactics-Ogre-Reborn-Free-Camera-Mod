@@ -10,7 +10,7 @@ Found by the user on 2026-11-29 in the editor, marked with holes:
 
 **Blocked by:** none (previews done: round 8 accepted)
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted by the user
 
 ## What was found
 
@@ -690,3 +690,4 @@ Round 8's rule is the mod's default for floating maps, with no switch; the edito
 - 2026-12-07, agent: round 8 built as previews only (one proposal: a flat base per island, front faces filled to it with whole tiles, no rock points on the bottom row, closed behind the game's rock points). Round 6's gaps on the seven pictures and the `bg111_08` hole are closed. Page: https://claude.ai/artifact/95mgfD8sqk5G4ucX2kqENP. Waiting for the user's review; what remains is listed in "Round 8".
 - 2026-12-07, the user, on round 8: "ok let's go with that and yes do as you recommend for the space. we will go with that depth for now, maybe later we can look at editing it ourselves in the make editor, to remove blocks etc". Round 8 is accepted, depth included. Next: build it into the mod and the editor, and test it in the game. Hand-editing the base in the editor is ticket 48. Space: the dispatcher deleted rounds 5–7's check renders, build scratch and generator outputs (`r5/chk,tmp,gen`, `r6/chk,tmp`, `r7/chk,clean,tmp,gen`). Sources, pages, `r6/gen` and the user's pictures stay.
 - 2026-12-07, agent: round 8 built into the mod (default for floating maps, no switch) and the editor. The mod's generator gives round 8's output byte for byte on all 16 maps; only those 16 map files change. In the game, `bg111_02` and `bg111_05` are closed and flat-bottomed at the three turned Quarter Turns, 0° is stock, and Almorica is unchanged. A crash found on `bg111_05` (the game's frame allocator) is fixed. Page: https://claude.ai/artifact/KrmDsabnSZJ2jrSPs6ZBVR. Details under "Built into the mod". Waiting for the user's review; `bg111_12` is untested in the game.
+- 2026-12-07, the user, on the build: "it's good". Accepted.

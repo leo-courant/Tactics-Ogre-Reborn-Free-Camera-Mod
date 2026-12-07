@@ -6,7 +6,7 @@ Found by the agent on ticket 34's round 3 (2026-12-06). Written as its own ticke
 
 **Blocked by:** 34 (dispatcher, 2026-12-06: both change which faces and tiles the generator builds)
 
-**Status:** ready-for-agent (triaged by the user, 2026-12-06: "do your recommendation"); waits for ticket 34
+**Status:** ready-for-agent (triaged by the user, 2026-12-06: "do your recommendation")
 
 ## What is known
 
