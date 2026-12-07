@@ -14,7 +14,7 @@ Asked by the user, 2026-12-07, relayed from their phone session to the dispatche
 
 **Blocked by:** none (48 done)
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted (the user left the decision to the dispatcher); pushed to a private GitHub repo
 
 ## Known (dispatcher, 2026-12-07)
 
@@ -112,3 +112,9 @@ There is no remote (`git remote -v` is empty), so nothing was pushed and none wa
 1. A host for the repo (GitHub, GitLab, Codeberg, or a server over SSH), made **private** or not as the user likes. Check first that nothing of the game's goes up: `/analysis/` and `/build/` are ignored; `tools/package.sh`'s path check is a model.
 2. `git remote add origin URL`, then push the branches the artist should work on (`ticket-22-left-stick-pan` holds all of this and is not merged into `main`).
 3. Give the artist write access, or have them fork and send pull requests.
+- 2026-12-07, the user: "yuo decide for 52". The dispatcher decided and did:
+  - `master` fast-forwarded to `ticket-22-left-stick-pan` (master was an ancestor; everything since ticket 22, including tickets 23 to 53 and the user's painting, is now on master). `ticket-22-pan-runaway` (1 commit not merged) was left as it is and not pushed.
+  - The user's two newest maps (`bg170_01`, `bg180_10`) committed as they were (e4da350).
+  - A **private** GitHub repo, https://github.com/leo-courant/tactics-ogre-reborn-free-camera, created with the user's logged-in `gh`; remote `origin` added; `master` pushed and set as the default branch. Checked first: no game data, secrets or settings files are tracked (`analysis/` and `build/` are ignored).
+  - To give an artist access: add them as a collaborator on GitHub (Settings, Collaborators), or make the repo public. Not done: that is the user's call.
+  - Agents keep working on `ticket-22-left-stick-pan`; it gets merged into master and pushed again when the user wants.
