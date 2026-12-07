@@ -6,7 +6,7 @@ Found by ticket 64 (2026-12-07), checking ticket 47 at the diagonals now that th
 
 **Blocked by:** none. Game lane: changes `mod/src/keep_view.c` and runs the game.
 
-**Status:** needs-triage (2026-12-07)
+**Status:** ready-for-agent (2026-12-07), triaged by the user
 
 ## What was found
 
@@ -30,3 +30,5 @@ The game's clamp keeps the middle of the screen inside the rectangle around the 
 A rule that keeps the middle near the map whatever stands at the screen's sides (for example the map's outline on screen instead of its rectangle) changes what a long pan shows at every angle, stock 0° aside. That is a design choice for the user.
 
 ## Comments
+
+- 2026-12-07, the user said yes to the dispatcher's recommendation (Q18): a pan's limit follows the map's real outline on screen, not its rectangle, so a pan never leaves only backdrop, at every turned angle (90°, 180°, 270° included). Game lane: after 66.

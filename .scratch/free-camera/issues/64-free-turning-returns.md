@@ -6,7 +6,7 @@ Decided by the user, 2026-12-07, in ticket 57's interview (Q1, Q5, Q6, Q7, Q14, 
 
 **Blocked by:** none. Game lane: this changes `mod/src/` and runs the game.
 
-**Status:** done (2026-12-07), awaiting the user's review
+**Status:** done (2026-12-07), accepted by the user
 
 ## Controls
 
@@ -95,3 +95,5 @@ Build `0.1.0-t64` from this commit's source (the same bytes rebuilt from the com
 - Ticket 68 (the up pan at 135° and 315°) needs a decision.
 
 ## Comments
+
+- 2026-12-07, the user: "64 accepted". On the flick from an in-between angle (Q19), the user said yes to the dispatcher's recommendation: a flick lands on the next Quarter Angle that way, as R and T do (as built).
