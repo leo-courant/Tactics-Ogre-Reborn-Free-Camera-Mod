@@ -6,7 +6,7 @@ Found by the agent on ticket 46 (2026-12-07): only `bg021_05`'s mesh is treated 
 
 **Blocked by:** none
 
-**Status:** ready-for-agent (triaged by the user, 2026-12-07: "50 ready for agent")
+**Status:** in progress (2026-12-07)
 
 ## Notes
 

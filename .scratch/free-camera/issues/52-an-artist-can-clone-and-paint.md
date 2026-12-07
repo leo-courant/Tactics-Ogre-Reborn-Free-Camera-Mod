@@ -12,9 +12,9 @@ Asked by the user, 2026-12-07, relayed from their phone session to the dispatche
 > 5. Test it: make a fresh clone into a temp dir, run the editor, save a map, and confirm the change appears in `git status` inside that clone.
 > Commit the changes, but ask Leo before you push. Then give Leo a short summary of what was outside the repo before, what you changed, and the result of the fresh-clone test.
 
-**Blocked by:** 48 (it is changing the editor now)
+**Blocked by:** none (48 done)
 
-**Status:** ready-for-agent
+**Status:** in progress (2026-12-07)
 
 ## Known (dispatcher, 2026-12-07)
 
