@@ -6,7 +6,7 @@ Decided by the user on 2026-12-07, in ticket 58's interview.
 
 **Blocked by:** none
 
-**Status:** ready-for-agent (2026-12-07): previews first; nothing goes into the mod before the user has judged them
+**Status:** in progress (2026-12-07): previews ready, awaiting the user's review
 
 ## The rule (variant C of ticket 58's pictures)
 
@@ -39,4 +39,41 @@ Decided by the user on 2026-12-07, in ticket 58's interview.
 - [ ] After the user accepts the previews: one look in the game (save 001, heads-up first, muted), and the frame budget on the largest map.
 - [ ] `docs/hidden-sides-build.md` step 12 updated.
 
+## Findings (2026-12-07, previews)
+
+Offline only: the game was not run, and `mod/src/` was not touched. The work is a copy of HEAD's generator in `analysis/ticket59/src/new/`; the diff against HEAD is `analysis/ticket59/src.diff`. The preview page is `analysis/ticket59/page/index.html`.
+
+**What was built.**
+- **Which maps.** The 12 maps are recognised by their mesh key (vertex count and mesh sum), the same key that edits files and cut-out masks use. The list holds those 12 keys and nothing else: ADR 0006 names these maps, and a shape test could drift onto `bg111_13`, the `bg021` ruins or `bg022_01`.
+- **Depth.** N is worked out from the mesh as the median hang of the game's sides that face open sky, with no per-map numbers. It comes out 7, 7, 6, 5, 8, 5, 7, 5, 5, 6, 5, 6 for `_01` to `_12`, the same as ticket 55's profile.
+- **Columns.** Each column hangs N steps under its top, or ends where its own game side ends. There is no flat base, no smoothing, and no backing behind the bottom row (round 8's bits 1, 8 and 16 are off on these maps).
+- **The foot.** The game's fringe triangles at a column's foot are kept, not hidden. New walls take the game's crumbling rock tile on their bottom row, foot-aligned; the rows above take a solid tile.
+
+**Numbers** (12 maps, 45° to 315° in 45° steps, all seven angles summed; today → new):
+- sky through a wall: 3,486 → 8,734 px;
+- the mod's faces with nothing behind them: 69,264 → 29,951 px (on the game's tall walls 3,741 → 5,856; the rest 65,523 → 24,095);
+- open sides: 0 → 3, all on `bg111_10` (21,5, 23,5 and 24,5); this is a checker artefact, because the game's own faces are there;
+- single-triangle spikes: the game's 6 → 22, the mod's 32 → 22.
+
+**Other checks.**
+- 0° is pixel for pixel the same on all 12.
+- The other 386 of the 398 map files are byte-identical, with and without masks.
+- The sanitizer runs clean on all 22 floating maps.
+- `bg111_10`'s edits apply 41 of 41, with its 40 cuts.
+- The largest new-face load is `bg111_12`: 4.8 MB (10.9 MB today), against the 12 MB limit.
+
+**Faults left.**
+- Red slivers of sky, under 460 px each, where a game wall's rock tips meet a shorter new wall:
+  - `bg111_03`: 6,25 and 17,30 at 270°;
+  - `bg111_02`: 8,19 at 270° and 315°;
+  - `bg111_04`: 7,25 at 90°;
+  - `bg111_01`: 23,10 at 90°;
+  - `bg111_06`: 4,4 at 90°.
+- Faces with sky behind them: `bg111_06` 12,3, `bg111_04` 18,12, `bg111_07` 8,13 and `bg111_11` 6,10.
+- Thin wedges at 270° and 315° under cells with a sloped top, e.g. `bg111_10` 3,13.
+- `bg111_01`'s textures go past 1, and the generator clamps its transparency reads there, as it does today.
+
+**What remains.** The user reviews the page. Then the rule goes into `mod/src/hidden_sides.c`, followed by one look in the game and step 12 of `docs/hidden-sides-build.md`.
+
 ## Comments
+- 2026-12-07, dispatcher: previews checked and published (unlabelled renders; labelled copies linked under each map): https://claude.ai/artifact/SG3bkbgmH4n2MNfqoe3RG2. Waiting for the user's review. The port into `mod/src/` also waits for ticket 64 to leave the game lane.
