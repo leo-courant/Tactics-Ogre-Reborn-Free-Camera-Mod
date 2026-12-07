@@ -14,7 +14,7 @@ Asked by the user, 2026-12-07, relayed from their phone session to the dispatche
 
 **Blocked by:** none (48 done)
 
-**Status:** in progress (2026-12-07)
+**Status:** done (2026-12-07), awaiting the user's review
 
 ## Known (dispatcher, 2026-12-07)
 
@@ -27,3 +27,88 @@ Asked by the user, 2026-12-07, relayed from their phone session to the dispatche
 
 - Committing the user's `mod/edits/` files is asked for here; commit them as they are, by name, without changing a byte. Never delete, overwrite or rewrite anything there.
 - Do not push. The dispatcher asks the user first.
+
+## Done (agent, 2026-12-07)
+
+### The user's painting, committed first
+
+`49c752f` "The user's painting": the 93 files `git status` listed in `mod/edits/` at the start (86 new, 7 changed), added by name and committed as they were on disk. Nothing in `mod/edits/` was changed, removed or reformatted. The user went on painting during the work: `mod/edits/bg170_01_c0_t00.txt` was saved after that commit and is left untracked for the user to commit.
+
+### Point 1: everything the editor reads and writes
+
+| What | Where | For | Tracked? |
+|---|---|---|---|
+| The painted maps (tiles, base cuts, done and holes marks) | `mod/edits/NAME.txt`, written as `NAME.txt.tmp` then renamed (`serve.py` `save_edits`) | the artist's work, read by `make install` and the release | **yes**, all of it |
+| Which meshes are one map; which maps are no Battle's | `tools/editor/same-maps.txt`, `not-battles.txt` | read only; edited by hand | yes |
+| The page | `tools/editor/index.html`, `editor.js` | | yes |
+| three.js 0.170 | jsDelivr CDN (`index.html` import map) | the 3D view; needs internet | no (public, pinned version) |
+| Python venv with Pillow | `analysis/editor/venv` (`python.sh`, made on first run from PyPI) | decodes the BC7 atlases | no: made by `run.sh` |
+| The generator and renderer, built | `analysis/editor/hstest`, `analysis/editor/render` (`serve.py` `build_tools`, Zig) | the new faces, the thumbnails | no: built from tracked sources on start |
+| Decoded maps: vertices, atlas PNG, cut-out mask, info JSON, thumbnails; `keys.json`, `cutout.json`, `similar.json`; temp dirs for previews | `analysis/editor/cache/` | speed only, all derived from the game | no, and must not be: it is the game's data |
+| The game's maps | the game's `Data/bg/*.dat` | everything | no: the game's copyrighted data |
+| Browser storage | none: `editor.js` uses no localStorage, sessionStorage, IndexedDB or cookies; everything goes through the server's `/api` | | |
+
+Every path but two already resolved from the script's own folder (`ROOT = tools/editor/../..`), so any clone location works.
+
+### What was outside the repo before
+
+- **The game's maps, at one home-dir path:** `~/.local/share/Steam/steamapps/common/Tactics Ogre Reborn/Data/bg`, fixed in `serve.py` (and `meshes.py`). An artist with the game in another Steam library got a Python traceback (`os.listdir` of a missing folder).
+- **Zig at one home-dir path:** `~/.local/opt/zig-x86_64-linux-0.17.1/zig` (or `$ZIG`). Without it, a `FileNotFoundError` traceback.
+- **The user's 93 newest maps** were on disk but not committed (now `49c752f`).
+- No top README, and the editor's README had no workflow for someone else.
+- Nothing per-map was stored outside the repo or in the browser; `.gitignore` never excluded `mod/edits/` (checked with `git check-ignore`; `.git/info/exclude` only holds `/analysis` and `/.claude/worktrees/`).
+
+### What changed (`f9e3279`)
+
+- `tools/editor/serve.py`:
+  - **Finds the game itself:** Steam's folder (native `~/.local/share/Steam`, `~/.steam/steam`, Flatpak) and every library its `steamapps/libraryfolders.vdf` lists; `--bg` still wins.
+  - **Missing game data stops with a plain message**, before anything is built: no map files in that folder, they are the game's data and not in the repo, install the game and point the editor at it (`make editor GAME=...` or `run.sh --bg ...`), see the README.
+  - **Zig:** `$ZIG`, else the docs/mod.md install, else a `zig` on the PATH; when there is none, a plain message pointing to docs/mod.md. `meshes.py` imports `zig_path` and `build_hstest` from serve.py, so `check` and `export` get the same.
+  - It prints the game folder and the edits folder it uses at start.
+- `Makefile`: `make editor GAME=DIR` passes the game's `Data/bg`; without `GAME` on the command line the editor looks for it.
+- `tools/editor/README.md`: a "For artists: clone, paint, commit, push" section (what you need, the four steps, where saves go, what's in `analysis/` and why it's not committed), and the Running section says how the game and Zig are found.
+- `README.md` (new; there was none): what the repo is, a link to the artists' section, docs/mod.md, the glossary.
+- `.gitignore`: a note that `mod/edits/` stays tracked, and `/mod/edits/*.tmp` (a half-written save) ignored.
+- Not changed: `meshes.py` keeps its own `DEFAULT_BG` for its command line (`check`, `export`; `make install` uses `GAME`). Ticket 50 may be editing that file.
+
+### Point 3: the game data
+
+The editor needs the game's map files (`Data/bg/bg*.dat`, 394 files, 687 MB). They are the game's copyrighted data and **can't be committed**, nor can anything decoded from them (`analysis/editor/cache/`). Each artist needs their own copy of the game on Steam. No extraction step is needed: the editor reads the files as Steam installed them. It finds them in any Steam library on Linux, or takes `GAME=`/`--bg`. Everything else it needs at start is tracked or made by `run.sh` from tracked files: the venv (from PyPI), the generator (built with Zig 0.17.1, which the artist installs once as docs/mod.md says), the cache.
+
+Needs: Linux (the scripts are sh; macOS untested; Windows would need WSL), `python3` with `venv`, a browser, internet (Pillow from PyPI, three.js from the CDN).
+
+### Point 5: the fresh-clone test
+
+`git clone --branch ticket-22-left-stick-pan` of this repo into `analysis/ticket52/clone/` (empty `analysis/`, 246 files in its `mod/edits/`), then `tools/editor/run.sh --port 8791` there. Log (`analysis/ticket52/editor.log`):
+
+```
+game maps: /home/lcourant/.local/share/Steam/steamapps/common/Tactics Ogre Reborn/Data/bg
+edits: .../analysis/ticket52/clone/mod/edits
+building .../clone/analysis/editor/render
+building .../clone/analysis/editor/hstest
+reading the mesh keys of 394 map files (once; cached in .../clone/analysis/editor/cache/keys.json)
+Hidden Sides editor: http://127.0.0.1:8791/  (Ctrl+C stops it)
+```
+
+The venv, the build and the survey all came from the clone alone (game maps found on their own, no `--bg`). Then headless Chromium (`analysis/ticket52/save.py`, after ticket 42's `shot.py`) opened the page, opened a map, clicked the Done box and the Save button: the editor's own `save()`, a `PUT /api/map/NAME/edits`.
+
+- A map with no file, `bg105_01_c0_t00`: `status: Saved 0 painted tiles, marked done, to mod/edits/bg105_01_c0_t00.txt`. Screenshot `analysis/ticket52/after-save.png`.
+- A painted, tracked map, `bg000_02_c2_t00` (Done unticked): `status: Saved 207 painted tiles to mod/edits/bg000_02_c2_t00.txt (shared with t20)`. The diff is the one `done` line: the editor rewrote the other 207 tiles byte for byte.
+
+`git status` in the clone (`analysis/ticket52/git-status.txt` has the first one):
+
+```
+ M mod/edits/bg000_02_c2_t00.txt
+?? mod/edits/bg105_01_c0_t00.txt
+```
+
+`git check-ignore` says the new file is not ignored. `git add mod/edits/ && git commit` in the clone committed both (2 files changed, 5 insertions, 1 deletion) and left it clean. Nothing was written to the main tree's `mod/edits/`. The clone's server was stopped, and the clone deleted. The user's own editor on port 8765 was not touched.
+
+Not tested here: the missing-data and missing-Zig messages were checked by running `serve.py --bg /nonexistent/bg` and `ZIG=/nope/zig`, not on a machine without the game.
+
+### Pushing: what the user needs
+
+There is no remote (`git remote -v` is empty), so nothing was pushed and none was added. For an artist to clone and push, the user needs:
+1. A host for the repo (GitHub, GitLab, Codeberg, or a server over SSH), made **private** or not as the user likes. Check first that nothing of the game's goes up: `/analysis/` and `/build/` are ignored; `tools/package.sh`'s path check is a model.
+2. `git remote add origin URL`, then push the branches the artist should work on (`ticket-22-left-stick-pan` holds all of this and is not merged into `main`).
+3. Give the artist write access, or have them fork and send pull requests.
