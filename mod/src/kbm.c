@@ -20,12 +20,13 @@
  *   - Reset Camera: at any time; the key is kept from the game only while
  *     Awaiting Input.
  *   - Camera Mode, held while Awaiting Input: every key, button and mouse
- *     message is kept from the game (and the pad is neutral), and each frame
- *     the pointer is put back where it was. Moving the mouse doesn't turn the
- *     camera: there is no Free Turn (ticket 38, ADR 0005). Each wheel notch
- *     is one step of the game's zoom (camera_zoom_step). R / T still turn.
- *     Letting go, losing focus, or the game no longer Awaiting Input ends it
- *     and keeps the Yaw Offset.
+ *     message is kept from the game (and the pad is neutral). Moving the
+ *     mouse left and right is a Free Turn (ticket 64, ADR 0007): each frame
+ *     the pointer's movement turns the camera and the pointer is put back.
+ *     The view stays where the mouse stops; nothing settles. Each wheel notch
+ *     is one step of the game's zoom (camera_zoom_step). R / T still make
+ *     Quarter Turns. Letting go, losing focus, or the game no longer Awaiting
+ *     Input ends it and keeps the Yaw Offset.
  * A key the mod took on the way down is also taken on the way up, and its
  * auto-repeats with it.
  *
@@ -172,10 +173,13 @@ static LONG take_all(volatile LONG *n)
     return InterlockedExchange(n, 0);
 }
 
+/* How long the mouse is still before a Free Turn's resting angle is logged. */
+#define REST_LOG_SECONDS 0.25
+
 void kbm_tick(double now, int await)
 {
-    static int wheel_left;
-    static double entered_at;
+    static int wheel_left, turning;
+    static double entered_at, moved_at;
     if (!real_peek)
         return;
     awaiting = await;
@@ -193,13 +197,15 @@ void kbm_tick(double now, int await)
         if (real_cursor)
             real_cursor(&p);
         anchor.x = p.x, anchor.y = p.y;
-        wheel_left = 0;
+        wheel_left = 0, turning = 0;
         take_all(&wheel);
         entered_at = now;
         mode = 1;
         log_line("camera mode: on (keyboard, while Awaiting Input)");
     } else if (mode && (!mode_key || !await)) {
         mode = 0;
+        if (turning)
+            camera_free_turn_end("mouse");
         log_line("camera mode: off (keyboard: %s, after %.2f s)", !mode_key ? "key let go" : "no longer Awaiting Input",
                  now - entered_at);
     }
@@ -207,8 +213,20 @@ void kbm_tick(double now, int await)
         return;
 
     POINT p;
-    if (real_cursor && real_cursor(&p) && (p.x != anchor.x || p.y != anchor.y))
-        SetCursorPos(anchor.x, anchor.y);
+    if (real_cursor && real_cursor(&p)) {
+        LONG dx = p.x - anchor.x;
+        if (dx || p.y != anchor.y)
+            SetCursorPos(anchor.x, anchor.y);
+        if (dx) {
+            float deg = (float)dx * s->mouse_turn_speed;
+            camera_free_turn(s->invert_mouse_turn ? -deg : deg);
+            turning = 1;
+            moved_at = now;
+        } else if (turning && now - moved_at > REST_LOG_SECONDS) {
+            camera_free_turn_end("mouse");
+            turning = 0;
+        }
+    }
     wheel_left += (int)take_all(&wheel);
     while (wheel_left >= WHEEL_DELTA || wheel_left <= -WHEEL_DELTA) {
         int up = wheel_left > 0;

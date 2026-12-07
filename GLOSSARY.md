@@ -31,12 +31,16 @@ How far the player has turned the camera away from the Default View's yaw. The m
 _Avoid_: Camera angle, rotation amount
 
 **Quarter Angle**:
-A Yaw Offset that is a whole number of quarter turns (0°, 90°, 180°, 270°), so the grid runs diagonally on screen just as in the Default View. The only angles the view rests at: the Yaw Offset is between them only during a Quarter Turn's animation (decided 2026-12-06, [ADR 0005](docs/adr/0005-quarter-turns-only.md)).
+A Yaw Offset that is a whole number of quarter turns (0°, 90°, 180°, 270°), so the grid runs diagonally on screen just as in the Default View. A Quarter Turn ends on one; a Free Turn can rest anywhere (decided 2026-12-07, [ADR 0007](docs/adr/0007-free-turning-as-in-triangle-strategy.md), which replaced ADR 0005's Quarter Angles only).
 _Avoid_: Corner, preset angle, snap point
 
 **Quarter Turn**:
-The player action that turns the camera from one Quarter Angle to the next, in one step. The only way the player turns the camera.
-_Avoid_: Rotate, snap, 90° step, Free Turn (the continuous turn to any Yaw Offset, removed 2026-12-06)
+The player action that turns the camera, eased, to the next Quarter Angle one way: from a Quarter Angle a full quarter, from between two the rest of the way to the next. A quick flick of the camera stick, or R / T. Quarter Turns made during one add up, so two flicks end 180° round.
+_Avoid_: Rotate, snap, 90° step
+
+**Free Turn**:
+The player action that turns the camera continuously for as long as the camera stick is held (or the mouse moves with the Camera Mode key held), and leaves it exactly where it is let go, at any Yaw Offset: nothing settles onto a Quarter Angle. Back since 2026-12-07 ([ADR 0007](docs/adr/0007-free-turning-as-in-triangle-strategy.md)), as in Triangle Strategy.
+_Avoid_: Free rotation, free camera, settle (the old pull onto a Quarter Angle, gone)
 
 **Reset Camera**:
 The player action that returns the Yaw Offset to zero, leaving everything else about the camera (including Bird's-eye View) as the game has it.

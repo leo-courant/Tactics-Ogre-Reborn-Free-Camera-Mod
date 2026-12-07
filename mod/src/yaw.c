@@ -37,10 +37,11 @@
  * view, so on the frame camera's own call the hook tells placement.c how far
  * that view is turned (ticket 15).
  *
- * The player turns the offset through Camera Mode (camera_mode.c, kbm.c),
- * with the eased yaw_animate_by/_to below, in Quarter Turns only (ADR 0005):
- * the offset rests on a Quarter Angle except during a turn. Ticket 06's debug
- * keys ([ ] \) were removed in ticket 10.
+ * The player turns the offset through Camera Mode (camera_mode.c, kbm.c):
+ * a Free Turn with yaw_turn_by, Quarter Turns and Reset Camera with the eased
+ * yaw_animate_by/_to below. The offset rests at any angle (ADR 0007, which
+ * brought the Free Turn back in ticket 64). Ticket 06's debug keys ([ ] \)
+ * were removed in ticket 10.
  */
 
 #include <math.h>
@@ -151,6 +152,13 @@ float yaw_target_degrees(void)
     return t;
 }
 
+void yaw_turn_by(float degrees)
+{
+    LOCK();
+    set_yaw(yaw.degrees + degrees);
+    UNLOCK();
+}
+
 /* 0.3 s for a quarter turn, as the game's own view step; shorter turns
  * (what is left of one) are quicker, longer ones (Reset Camera from 180,
  * chained Quarter Turns) slower. */
@@ -176,6 +184,11 @@ void yaw_animate_to(float degrees)
     LOCK();
     yaw_animate_by(shortest(yaw_target_degrees(), degrees));
     UNLOCK();
+}
+
+int yaw_animating(void)
+{
+    return anim.on;
 }
 
 static void step_animation(float dt)

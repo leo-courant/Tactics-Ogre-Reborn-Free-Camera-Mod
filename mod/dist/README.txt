@@ -2,8 +2,8 @@ Tactics Ogre Reborn Free Camera @VERSION@
 ==========================================
 
 Turn the battle camera all the way round in Tactics Ogre: Reborn (Steam, PC).
-In a Battle, you can turn the view a quarter turn at a time, see behind
-walls and cliffs, and the cursor keys follow the turned screen. Units stand
+In a Battle, you can turn the view freely or a quarter turn at a time, see
+behind walls and cliffs, and the cursor keys follow the turned screen. Units stand
 and face the right way at every angle, and each Battle starts from the game's
 own view.
 
@@ -60,9 +60,11 @@ choosing a destination, target or facing, and in the command menus. Story
 scenes play in the game's own view, and your angle comes back afterwards.
 
 Controller (Camera Mode: hold L2 / LT)
-  Hold L2, push the right stick left/right    Quarter turn (90 degrees);
-                                              let the stick come back to
-                                              the middle for the next one
+  Hold L2, hold the right stick left/right    Turn freely; the view stays
+                                              where you let go
+  Hold L2, flick the right stick left/right   Quarter turn (to the next of
+                                              0, 90, 180, 270 degrees);
+                                              flicks add up
   Hold L2, right stick up/down                Zoom
   Hold L2, press L3                           Reset Camera
   Tap L2 quickly                              L2 as usual (Chariot Tarot)
@@ -73,6 +75,7 @@ Controller (Camera Mode: hold L2 / LT)
 Keyboard and mouse
   R / T                        Quarter turn left / right
   F                            Reset Camera (works at any time)
+  Hold Tab, move the mouse     Turn freely; the view stays where you stop
   Hold Tab, mouse wheel        Zoom
 
   While Tab is held, the game gets no keys, clicks or mouse movement.
@@ -84,11 +87,12 @@ the battle menu) work as before.
 SETTINGS
 --------
 
-tor-free-camera.ini, in the game folder, holds every binding and options to
-reverse each direction. Every entry is explained inside the file. Changes
-take effect within a second, even while the game runs. If an entry is wrong, the mod keeps its default and
-tor-free-camera.log says which line and why. Delete the file to get the
-defaults back.
+tor-free-camera.ini, in the game folder, holds every binding, the turning
+speeds, a switch for the flick's quarter turn and options to reverse each
+direction. Every entry is explained inside the file. Changes take effect
+within a second, even while the game runs. If an entry is wrong, the mod
+keeps its default and tor-free-camera.log says which line and why. Delete
+the file to get the defaults back.
 
 Pick keyboard keys the game doesn't use: keys the mod doesn't take still
 reach the game.
@@ -105,6 +109,9 @@ KNOWN LIMITS
   Its story-rooms.txt names the rooms of the story scenes, which the game
   draws as a painted picture: the mod leaves those as the game draws them.
   Without the folder the mod fills every side by its own rules.
+- Units and objects are drawn for four directions only. Between quarter
+  turns each shows the nearest of its four sides, as in the game's own
+  overhead view.
 - Controllers the game reads through DirectInput instead of XInput (for
   example a PlayStation controller with Steam Input turned off) don't get
   Camera Mode. Xbox controllers and controllers going through Steam Input do.

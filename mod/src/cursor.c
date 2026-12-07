@@ -26,6 +26,13 @@
  * pick q so that beta + theta - 90q lands within 45 degrees, and a tie
  * (exactly 45 off, as in the stock Default View) goes the way the stock
  * game's does, so every Quarter Angle behaves like the stock view.
+ *
+ * Since the view rests at any angle (ticket 64, ADR 0007), the tie's side is
+ * kept for MARGIN degrees past it, as unit facings keep theirs 5 degrees past
+ * halfway (ADR 0004): a view left a degree or two off a Quarter Angle moves
+ * the cursor as that Quarter Angle does. In the Default View the ties fall on
+ * the Quarter Angles themselves (the grid runs diagonally there); at 45, 135,
+ * 225 and 315 degrees a grid direction points straight up the screen.
  */
 
 #include <math.h>
@@ -59,6 +66,7 @@ static const char FACING_CHOICE_PATTERN[] =
 #define SETTINGS_STYLE_B 0x2d
 
 #define DIR_BITS (0xfu << 2)
+#define MARGIN 5.0f
 
 typedef unsigned char (*cursor_move_fn)(void *self, char a, char b, char c, char d, char e);
 typedef int (*facing_choice_fn)(void *self);
@@ -83,7 +91,7 @@ static int quarter_turns(void)
         beta = (s && s[SETTINGS_STYLE_B]) ? -45.0f : 45.0f;
     }
     float v = beta + theta;
-    int q = beta < 0.0f ? (int)floorf((v + 45.0f) / 90.0f) : (int)ceilf((v - 45.0f) / 90.0f);
+    int q = beta < 0.0f ? (int)floorf((v + 45.0f + MARGIN) / 90.0f) : (int)ceilf((v - 45.0f - MARGIN) / 90.0f);
     return q & 3;
 }
 
