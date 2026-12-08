@@ -18,7 +18,10 @@ With no argument it prints the fields. Each NAME=VALUE sets one:
     piece_on=N piece_off=N   render flags set and cleared for the faded Pieces (0x80, 0x01)
                     Flags (ticket 73): 0x01 depth writes, 0x02 the depth test, 0x80 blending.
     fig_rgb=R,G,B   a Figure's colour (1,1,1; a tint shows which units are Figures)
-The rest are written by the mod: frames, Pieces on the map, Pieces fading, faded
+    hold=F          degrees of view turn a Piece keeps fading after it last hid (10; 0 none; ticket 76)
+    side_caps=0|1   the caps close the faded Pieces' sides too (1; ticket 76)
+The rest are written by the mod: frames, Pieces on the map, Pieces fading, those
+fading only by the hold, the fading Pieces as bits (the first 64), faded
 triangles drawn and those one_layer left out, Figures drawn, units, the cursor's
 cell, the last frame's decision in ms and the most since start, a unit's
 position minus its tile, the first eight Figures' cells. The struct follows the marker TORFC-FADE-SWCH in the
@@ -35,8 +38,9 @@ import yaw  # noqa: E402
 FIELDS = [  # name, struct format
     ("on", "i"), ("alpha", "f"), ("figure_alpha", "f"), ("seconds", "f"), ("figures", "i"), ("one_layer", "i"),
     ("at_zero", "i"), ("fig_on", "I"), ("fig_off", "I"), ("piece_on", "I"), ("piece_off", "I"),
-    ("frames", "I"), ("pieces", "I"), ("fading", "I"), ("faded_tris", "I"), ("dropped_tris", "I"),
-    ("figures_drawn", "I"), ("units", "I"), ("cursor", "2i"), ("ms", "f"), ("ms_max", "f"), ("offset", "2f"),
+    ("hold", "f"), ("side_caps", "i"),
+    ("frames", "I"), ("pieces", "I"), ("fading", "I"), ("held", "I"), ("faded_tris", "I"), ("dropped_tris", "I"),
+    ("figures_drawn", "I"), ("units", "I"), ("fading_set", "2I"), ("cursor", "2i"), ("ms", "f"), ("ms_max", "f"), ("offset", "2f"),
     ("fig_rgb", "3f"), ("fig_cells", "16i"), ("fig_why", "48f"),
 ]
 

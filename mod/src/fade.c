@@ -21,6 +21,13 @@
  * out over 0.2 s. At exactly 0 degrees (the game's own view) nothing fades;
  * heading back to 0 the Pieces fade out on the way.
  *
+ * The hold (ticket 76, checked offline on every map in ticket 74). A Piece
+ * that stops hiding keeps fading until the view has turned 10 degrees past
+ * the angle where it last hid the cursor or a unit, either way round, so a
+ * turn doesn't make it blink (fade, come back, fade within a few degrees).
+ * Only a turn holds: when the cursor or a unit moves, the holds are dropped
+ * and the rule decides afresh, as without them; at 0 nothing fades.
+ *
  * How. A faded Piece is drawn at alpha 0.5 after the rest of the map, with the
  * game's own render commands (ticket 66): flags pushed, 0x80 on (blending),
  * 0x01 off (no depth writes), Color (1, 1, 1, a), the faces, Color (1, 1, 1,
@@ -32,7 +39,14 @@
  * faded ones are drawn (a coarse depth raster along the view, rebuilt when the
  * view or the set changes), so 0.5 means what it says. While a Piece fades it
  * is closed where its fade starts by a cap: its tops laid flat at that height,
- * drawn opaque in one dark tone.
+ * drawn opaque in one dark tone. The cap also closes the Piece's sides where it
+ * meets ground that stays solid above its fade start (ticket 76's side caps):
+ * for each Piece cell and side neighbour solid higher than the cell's fade
+ * start (outside the Piece: the neighbour's top; in it: the neighbour's own
+ * fade start), a dark wall on the shared cell edge from the fade start up to
+ * that height (no higher than the cell's own top), facing into the cell. The
+ * map has no face there (the two columns touch), so without it a faded Piece
+ * opens a window into the ground and the backdrop shows.
  *
  * Figures. Every unit that something still hides after the fade (terrain, or
  * the part of a Piece below its fade) is drawn a second time right after
@@ -77,6 +91,7 @@
 #define LAYER_CELL 0.1f /* the one-layer raster's cell, world units across the view */
 #define LAYER_EPS 0.03f
 #define CAP_COLOUR 0xff585858u /* the vertex colour of a cap: its Piece's top texel, darkened (BGRA, 0x80 = 1) */
+#define FADE_STATS 2           /* the Pieces fading, as bits: the first 64 (analysis) */
 
 static volatile struct {
     char marker[16];
@@ -91,16 +106,19 @@ static volatile struct {
     uint32_t fig_off;     /* and cleared (0x02, no depth test, also makes its depth compare "always") */
     uint32_t piece_on;    /* render flags set for the faded Pieces: 0x80 blending */
     uint32_t piece_off;   /* and cleared: 0x01 depth writes (0x02 would take the depth test away, ticket 73) */
+    float hold;           /* degrees of view turn a Piece keeps fading after it last hid (ticket 76); 0 none */
+    int32_t side_caps;    /* 1 the caps close the faded Pieces' sides too (ticket 76) */
     /* written */
-    uint32_t frames, pieces, fading, faded_tris, dropped_tris, figures_drawn, units;
+    uint32_t frames, pieces, fading, held, faded_tris, dropped_tris, figures_drawn, units;
+    uint32_t fading_set[FADE_STATS]; /* the Pieces fading (k > 0), Piece p at bit p % 32 of word p / 32 */
     int32_t cursor[2];
     float ms, ms_max; /* the last frame's decision, and the most since the map loaded */
     float offset[2];  /* a unit's position minus its tile */
     float fig_rgb[3]; /* a Figure's colour (analysis: a tint shows which units are Figures) */
     int32_t fig_cells[8][2]; /* written: the first Figures' cells */
     float fig_why[8][6];     /* written: for each, its height, its cell's top, and the face in front: ref, cell x, z, y */
-} sw = {"TORFC-FADE-SWCH", 1, 0.5f, 0.35f, 0.2f, 1, 1, 0, 0x80, 0x03, 0x80, 0x01, 0, 0, 0, 0, 0, 0, 0, {-1, -1}, 0, 0, {0.5f, 0.5f},
-        {1, 1, 1}, {{0}}, {{0}}};
+} sw = {"TORFC-FADE-SWCH", 1, 0.5f, 0.35f, 0.2f, 1, 1, 0, 0x80, 0x03, 0x80, 0x01, 10.0f, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        {0, 0}, {-1, -1}, 0, 0, {0.5f, 0.5f}, {1, 1, 1}, {{0}}, {{0}}};
 
 /* The getter 0x345180: lea rcx, [global]; jmp; then the next function. */
 static const char BATTLE_PATTERN[] =
@@ -151,6 +169,8 @@ typedef struct {
     hs_vertex *nf;        /* the new faces in that order (colours refreshed when drawn) */
     hs_vertex *caps;      /* per Piece in turn, its cap triangles */
     int *cstart;          /* npieces + 1, in triangles */
+    hs_vertex *sides;     /* per Piece in turn, its side caps' triangles (ticket 76) */
+    int *sstart;          /* npieces + 1, in triangles */
     /* the ray grid, one cell a world unit: every triangle by the cells its footprint overlaps */
     float rx0, rz0, ytop;
     int rw, rd;
@@ -160,6 +180,9 @@ typedef struct {
     float *k;      /* per Piece: 0 solid .. 1 faded */
     uint8_t *want; /* per Piece: it should fade */
     uint8_t *was;  /* per Piece: k > 0 when the layer list was made */
+    float *hid_at; /* per Piece: the view's angle (degrees) where it last hid the cursor or a unit */
+    uint8_t *hid;  /* per Piece: hid_at holds (dropped when the cursor or a unit moves) */
+    uint32_t who;  /* the cursor and the units the holds were made for */
     LONGLONG last;
     /* the draws' vertices: the renderer reads them when it plays the frame's commands, after the hook
        returns, so each draw has its own, sized once (never freed while the map is drawn) */
@@ -299,6 +322,66 @@ out:
     free(ero), free(open), free(stack), free(next);
 }
 
+/* Side caps (ticket 76): where a Piece cell meets a cell that stays solid above the cell's fade start
+ * (outside the Piece: its top; a cell of the same Piece: its own fade start), a dark wall on the shared
+ * edge from the fade start up to that height, no higher than the cell's own top, facing into the cell.
+ * Its texel and colour are its Piece's cap's. Run twice: with out NULL it counts each Piece's triangles
+ * into sstart[p + 1]; then, sstart summed, it fills out. Returns the triangles, or -1 out of memory. */
+static int side_caps(fade_map *F, hs_vertex *out, const float (*texel)[2])
+{
+    static const int ddx[4] = {1, -1, 0, 0}, ddz[4] = {0, 0, 1, -1};
+    int W = F->gw, D = F->gd, n = 0;
+    int *fill = out ? calloc((size_t)F->npieces + 1, sizeof(int)) : NULL;
+    if (out && !fill)
+        return -1;
+    for (int c = 0; c < W * D; c++) {
+        int p = F->pid[c];
+        if (p < 0)
+            continue;
+        int x = c % W, z = c / W;
+        float h0 = F->lev[c];
+        for (int k = 0; k < 4; k++) {
+            int X = x + ddx[k], Z = z + ddz[k];
+            if (X < 0 || Z < 0 || X >= W || Z >= D)
+                continue;
+            int nb = Z * W + X;
+            if (F->top[nb] == -INFINITY)
+                continue;
+            float h1 = fminf(F->pid[nb] == p ? F->lev[nb] : F->top[nb], F->top[c]);
+            if (h1 <= h0 + 1e-3f)
+                continue;
+            n += 2;
+            if (!out) {
+                F->sstart[p + 1] += 2;
+                continue;
+            }
+            float wx = (float)(x + F->gx0), wz = (float)(z + F->gz0), ex0, ez0, ex1, ez1;
+            if (ddx[k])
+                ex0 = ex1 = wx + (ddx[k] > 0 ? 1.0f : 0.0f), ez0 = wz, ez1 = wz + 1;
+            else
+                ez0 = ez1 = wz + (ddz[k] > 0 ? 1.0f : 0.0f), ex0 = wx, ex1 = wx + 1;
+            hs_vertex q[4];
+            const float P[4][3] = {{ex0, h0, ez0}, {ex1, h0, ez1}, {ex1, h1, ez1}, {ex0, h1, ez0}};
+            for (int i = 0; i < 4; i++) {
+                memcpy(q[i].pos, P[i], sizeof P[i]);
+                q[i].nrm[0] = (float)-ddx[k], q[i].nrm[1] = 0, q[i].nrm[2] = (float)-ddz[k];
+                q[i].colour = CAP_COLOUR;
+                q[i].uv[0] = texel[p][0], q[i].uv[1] = texel[p][1];
+            }
+            for (int t = 0; t < 2; t++) {
+                hs_vertex *o = &out[3 * (F->sstart[p] + fill[p]++)];
+                o[0] = q[0], o[1] = q[1 + t], o[2] = q[2 + t];
+                float nr[3];
+                normal_of(o, F->ws, nr);
+                if (nr[0] * (float)-ddx[k] + nr[2] * (float)-ddz[k] < 0) /* turned toward the Piece cell */
+                    o[1] = q[2 + t], o[2] = q[1 + t];
+            }
+        }
+    }
+    free(fill);
+    return n;
+}
+
 static int grid_build(fade_map *F)
 {
     int tot = F->ntg + F->ntn;
@@ -363,8 +446,8 @@ void fade_free(void *fade)
     if (!F)
         return;
     free(F->top), free(F->pid), free(F->lev), free(F->gcol), free(F->ncol), free(F->gpiece), free(F->npiece);
-    free(F->norder), free(F->nstart), free(F->nf), free(F->caps), free(F->cstart);
-    free(F->rstart), free(F->ridx), free(F->rtop), free(F->k), free(F->want), free(F->was);
+    free(F->norder), free(F->nstart), free(F->nf), free(F->caps), free(F->cstart), free(F->sides), free(F->sstart);
+    free(F->rstart), free(F->ridx), free(F->rtop), free(F->k), free(F->want), free(F->was), free(F->hid_at), free(F->hid);
     free(F->opaque), free(F->faded), free(F->keep), free(F->zb);
     free(F);
 }
@@ -426,10 +509,11 @@ void *fade_prepare(const hs_vertex *mesh, int count, const hs_faces *faces)
     }
     int np = F->npieces;
     F->k = calloc((size_t)np + 1, sizeof(float)), F->want = calloc((size_t)np + 1, 1), F->was = calloc((size_t)np + 1, 1);
+    F->hid_at = calloc((size_t)np + 1, sizeof(float)), F->hid = calloc((size_t)np + 1, 1);
     F->nstart = calloc((size_t)np + 2, sizeof(int)), F->cstart = calloc((size_t)np + 2, sizeof(int));
     F->norder = malloc(sizeof(int) * (size_t)(F->ntn + 1));
     F->nf = malloc(sizeof(hs_vertex) * (size_t)(3 * F->ntn + 3));
-    if (!F->k || !F->want || !F->was || !F->nstart || !F->cstart || !F->norder || !F->nf)
+    if (!F->k || !F->want || !F->was || !F->hid_at || !F->hid || !F->nstart || !F->cstart || !F->norder || !F->nf)
         goto fail;
     /* the new faces by group: no Piece first, then each Piece */
     for (int t = 0; t < F->ntn; t++)
@@ -488,6 +572,34 @@ void *fade_prepare(const hs_vertex *mesh, int count, const hs_faces *faces)
         }
         free(fill);
     }
+    /* side caps, by Piece, each with its cap's texel (a Piece with no cap: its first triangle's middle) */
+    int nsides = 0;
+    {
+        float(*texel)[2] = calloc((size_t)np + 1, sizeof *texel);
+        F->sstart = calloc((size_t)np + 2, sizeof(int));
+        if (!texel || !F->sstart) {
+            free(texel);
+            goto fail;
+        }
+        for (int t = F->ntg - 1; t >= 0; t--) {
+            int p = F->gpiece[t];
+            if (p >= 0)
+                for (int j = 0; j < 2; j++)
+                    texel[p][j] = (mesh[3 * t].uv[j] + mesh[3 * t + 1].uv[j] + mesh[3 * t + 2].uv[j]) / 3;
+        }
+        for (int p = 0; p < np; p++)
+            if (F->cstart[p + 1] > F->cstart[p])
+                texel[p][0] = F->caps[3 * F->cstart[p]].uv[0], texel[p][1] = F->caps[3 * F->cstart[p]].uv[1];
+        nsides = side_caps(F, NULL, texel);
+        for (int p = 0; p < np; p++)
+            F->sstart[p + 1] += F->sstart[p];
+        F->sides = malloc(sizeof(hs_vertex) * (size_t)(3 * nsides + 3));
+        if (!F->sides || side_caps(F, F->sides, texel) < 0) {
+            free(texel);
+            goto fail;
+        }
+        free(texel);
+    }
     if (!grid_build(F))
         goto fail;
     int ptris = 0;
@@ -495,7 +607,7 @@ void *fade_prepare(const hs_vertex *mesh, int count, const hs_faces *faces)
         ptris += F->gpiece[t] >= 0;
     for (int t = 0; t < F->ntn; t++)
         ptris += F->npiece[t] >= 0;
-    F->opaque = malloc(sizeof(hs_vertex) * (size_t)(count + 3 * ncaps + 3));
+    F->opaque = malloc(sizeof(hs_vertex) * (size_t)(count + 3 * ncaps + 3 * nsides + 3));
     F->faded = malloc(sizeof(hs_vertex) * (size_t)(3 * ptris + 3));
     if (!F->opaque || !F->faded)
         goto fail;
@@ -503,9 +615,9 @@ void *fade_prepare(const hs_vertex *mesh, int count, const hs_faces *faces)
     int pc = 0;
     for (int c = 0; c < nc; c++)
         pc += F->pid[c] >= 0;
-    log_line("fade: %d Pieces on %d of the map's %d x %d cells (%d triangles fade with them, %d caps); "
+    log_line("fade: %d Pieces on %d of the map's %d x %d cells (%d triangles fade with them, %d caps, %d side caps); "
              "%.1f ms on the worker thread",
-             np, pc, F->gw, F->gd, ptris, ncaps, 1000.0 * (double)(t1.QuadPart - t0.QuadPart) / (double)f.QuadPart);
+             np, pc, F->gw, F->gd, ptris, ncaps, nsides, 1000.0 * (double)(t1.QuadPart - t0.QuadPart) / (double)f.QuadPart);
     return F;
 fail:
     log_line("fade: out of memory, or a map of an odd shape: nothing fades on it");
@@ -731,17 +843,21 @@ static void frame(fade_map *F, int turned)
     sw.units = (uint32_t)nu, sw.cursor[0] = cursor[0], sw.cursor[1] = cursor[1];
     int have_eye = yaw_frame_to_eye(d);
     int rule = sw.on && have_eye && (sw.at_zero || (turned && !(yaw_animating() && yaw_target_degrees() == 0.0f)));
-    /* the same view, cursor and units as last frame: the same decision */
-    uint32_t key = 2166136261u;
-    float in[6] = {d[0], d[1], d[2], (float)cursor[0], (float)cursor[1], (float)(rule | turned << 1 | sw.figures << 2)};
-    for (int i = 0; i < 6 * 4; i++)
-        key = (key ^ ((const uint8_t *)in)[i]) * 16777619u;
+    /* the same view, cursor and units as last frame: the same decision. who: the cursor and the units */
+    uint32_t who = 2166136261u;
+    int32_t cur[2] = {cursor[0], cursor[1]};
+    for (int i = 0; i < (int)sizeof cur; i++)
+        who = (who ^ ((const uint8_t *)cur)[i]) * 16777619u;
     for (int u = 0; u < nu; u++) {
         uint8_t b[sizeof(void *) + sizeof units[u].pos];
         memcpy(b, &units[u].obj, sizeof(void *)), memcpy(b + sizeof(void *), units[u].pos, sizeof units[u].pos);
         for (int i = 0; i < (int)sizeof b; i++)
-            key = (key ^ b[i]) * 16777619u;
+            who = (who ^ b[i]) * 16777619u;
     }
+    uint32_t key = who;
+    float in[5] = {d[0], d[1], d[2], (float)(rule | turned << 1 | sw.figures << 2), sw.hold};
+    for (int i = 0; i < (int)sizeof in; i++)
+        key = (key ^ ((const uint8_t *)in)[i]) * 16777619u;
     int same = have_eye && F->decided && key == F->key;
     F->key = key, F->decided = have_eye;
     if (same) {
@@ -755,6 +871,25 @@ static void frame(fade_map *F, int turned)
             mark_hiders(F, (float)cursor[0] + sw.offset[0], (float)cursor[1] + sw.offset[1], 0.0f, 0, d);
         for (int u = 0; u < nu; u++)
             mark_hiders(F, units[u].pos[0], units[u].pos[2], units[u].pos[1], 1, d);
+    }
+    /* the hold: a Piece that hid at an angle keeps fading within sw.hold degrees of it, while only the view
+       moves. A moved cursor or unit, or no rule (0 degrees, the way back to it), drops every hold. */
+    if (!same) {
+        if (!rule || who != F->who || sw.hold <= 0.0f)
+            memset(F->hid, 0, (size_t)F->npieces + 1);
+        F->who = who;
+        int held = 0;
+        float deg = yaw_view_degrees();
+        for (int p = 0; rule && p < F->npieces; p++)
+            if (F->want[p]) {
+                F->hid[p] = 1, F->hid_at[p] = deg;
+            } else if (F->hid[p]) {
+                if (fabsf(remainderf(deg - F->hid_at[p], 360.0f)) <= sw.hold + 1e-3f)
+                    F->want[p] = 1, held++;
+                else
+                    F->hid[p] = 0;
+            }
+        sw.held = (uint32_t)held;
     }
     if (!same && sw.on && have_eye && sw.figures)
         for (int u = 0; u < nu; u++)
@@ -771,12 +906,16 @@ static void frame(fade_map *F, int turned)
     figures_at = GetTickCount64();
     float step = sw.seconds > 0.0f ? dt / sw.seconds : 1.0f;
     int fading = 0;
+    uint32_t set[FADE_STATS] = {0};
     for (int p = 0; p < F->npieces; p++) {
         F->k[p] = F->want[p] ? fminf(1.0f, F->k[p] + step) : fmaxf(0.0f, F->k[p] - step);
         if ((!turned && !sw.at_zero) || !sw.on)
             F->k[p] = 0.0f; /* at exactly 0 nothing fades */
         fading += F->k[p] > 0.0f;
+        if (F->k[p] > 0.0f && p < 32 * FADE_STATS)
+            set[p / 32] |= 1u << (p % 32);
     }
+    memcpy((void *)sw.fading_set, set, sizeof set);
     if (fading != (int)sw.fading && F->logged < 40) {
         F->logged++;
         log_line("fade: %d Pieces fading at %.1f degrees (cursor (%d, %d), %d units, %d Figures)", fading,
@@ -977,7 +1116,7 @@ int fade_group(void *fade, void *cmd, const hs_vertex *mesh, int total, int firs
     if (!any || first != 0 || count != total || total != 3 * F->ntg || !turned)
         return 0; /* every map is one group (camera-grill facts, section 1) */
 
-    /* the opaque part: the game's triangles the view keeps and that don't fade, then the caps */
+    /* the opaque part: the game's triangles the view keeps and that don't fade, then the caps and side caps */
     hs_vertex *out = F->opaque;
     int n = 0;
     for (int t = 0; t < F->ntg; t++) {
@@ -989,6 +1128,10 @@ int fade_group(void *fade, void *cmd, const hs_vertex *mesh, int total, int firs
         if (F->k[p] > 0.0f) {
             int a = F->cstart[p], b = F->cstart[p + 1];
             memcpy(out + n, F->caps + 3 * a, 3 * (size_t)(b - a) * sizeof *out), n += 3 * (b - a);
+            if (sw.side_caps) {
+                a = F->sstart[p], b = F->sstart[p + 1];
+                memcpy(out + n, F->sides + 3 * a, 3 * (size_t)(b - a) * sizeof *out), n += 3 * (b - a);
+            }
         }
     if (n > 0)
         draw(cmd, out, n);

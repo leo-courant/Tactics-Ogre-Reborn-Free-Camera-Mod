@@ -61,7 +61,7 @@ A thing standing on a battle map that isn't part of its terrain or structures: a
 _Avoid_: Prop, sprite prop, asset, map prop
 
 **Piece**:
-A part of a battle map that stands clear above its surroundings, such as a wall, a tower or a house, worked out from the map's shape alone: the cells 2 or more steps above the ground around them, side-touching cells making one Piece. In a turned view, a Piece that hides the cursor's cell or a unit fades to half-transparent, from the height of the lowest ground beside it up, and comes back once nothing it hides matters (decided 2026-12-08, ticket 67, [ADR 0008](docs/adr/0008-walls-and-houses-fade-by-pieces.md)). Plain terrain (hills, cliffs, steps) is never a Piece and never fades.
+A part of a battle map that stands clear above its surroundings, such as a wall, a tower or a house, worked out from the map's shape alone: the cells 2 or more steps above the ground around them, side-touching cells making one Piece. In a turned view, a Piece that hides the cursor's cell or a unit fades to half-transparent, from the height of the lowest ground beside it up, closed by dark caps where it is cut, and comes back once nothing it hides matters and the view has turned 10 degrees past where it last hid (decided 2026-12-08, tickets 67 and 76, [ADR 0008](docs/adr/0008-walls-and-houses-fade-by-pieces.md)). Plain terrain (hills, cliffs, steps) is never a Piece and never fades.
 _Avoid_: Wall (a Piece is also a house or a tower), building, occluder, see-through window; "piece" in the Hidden Sides build log means something else (a run of new faces)
 
 **Figure**:
