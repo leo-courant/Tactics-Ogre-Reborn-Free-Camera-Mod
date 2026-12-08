@@ -33,7 +33,7 @@
 #include <string.h>
 #include <windows.h>
 
-#include "blend_probe.h"
+#include "fade.h"
 #include "hidden_sides.h"
 #include "hidden_sides_hook.h"
 #include "hook.h"
@@ -140,8 +140,7 @@ typedef struct {
     int over_budget; /* ticket 34: the turned view's new faces exceed FRAME_BUDGET: it draws v0, as at 0 */
     int cost_frames[2], cost_relit[2], cost_logged[2];
     LONGLONG cost_ticks[2];
-    hs_vertex *probe_buf; /* ticket 66's probe: the faces it keeps, then the window's */
-    size_t probe_cap;
+    void *fade; /* ticket 67: its Pieces and ray grid (fade.c), or NULL */
 } mesh_entry;
 #define COST_FRAMES 600
 #define BUILDING 1
@@ -415,6 +414,8 @@ static DWORD WINAPI build_worker(void *arg)
     if (nedits)
         log_line("hidden sides: %ls: %d painted tiles and %d cuts of the base applied (ticket 48), %d found no new face",
                  file, hf->edited - hf->cuts, hf->cuts, hf->missed);
+    if (!slot->over_budget)
+        slot->fade = fade_prepare(slot->copy, count, &slot->faces);
     done = READY;
 out:
     free(edits);
@@ -427,7 +428,8 @@ static void slot_free(mesh_entry *m)
 {
     if (m->state == READY)
         hs_free(&m->faces);
-    free(m->copy), free(m->kept), free(m->colours), free(m->probe_buf);
+    fade_free(m->fade);
+    free(m->copy), free(m->kept), free(m->colours);
     grid_free(&m->grid);
     memset(m, 0, sizeof *m);
 }
@@ -524,47 +526,18 @@ static void draw_vertices(void *cmd, const hs_vertex *v, int n)
     }
 }
 
-/* Ticket 66's probe (blend_probe.c): the group and its new faces without the
- * window's faces, then those under the probe's state. Returns 0 if it could
- * not (out of memory): the group is then drawn as usual. */
-static int probe_draw(void *cmd, mesh_entry *m, const hs_vertex *mesh, int first, int count, int turned)
+/* Ticket 67: draw_vertices with the merge always stopped before, so the
+ * fade's several draws of one group never merge into growing copies. */
+static void fade_draw(void *cmd, const hs_vertex *v, int n)
 {
-    int view = turned && !m->over_budget;
-    const hs_vertex *nv;
-    int nn;
-    hs_view_range(&m->faces, view, first, count, &nv, &nn);
-    size_t need = (size_t)count + (size_t)(nn > 0 ? nn : 0);
-    if (m->probe_cap < need) {
-        free(m->probe_buf);
-        m->probe_buf = malloc(2 * need * sizeof(hs_vertex));
-        m->probe_cap = m->probe_buf ? need : 0;
-        if (!m->probe_buf)
-            return 0;
+    int most = n;
+    if (ring && ring[0] >= 64 * sizeof(hs_vertex))
+        most = (int)(ring[0] / 8 / (3 * sizeof(hs_vertex))) * 3;
+    for (int done = 0; done < n; done += most) {
+        set_vptr(cmd, v + done);
+        draw(cmd, BREAK_TOPOLOGY, 0);
+        draw(cmd, 3, n - done < most ? n - done : most);
     }
-    hs_vertex *keep = m->probe_buf, *see = m->probe_buf + m->probe_cap;
-    int nk = 0, ns = 0;
-    for (int t = first / 3; t < (first + count) / 3; t++) {
-        if (view && m->faces.hidden && m->faces.hidden[t])
-            continue;
-        const hs_vertex *tri = mesh + 3 * t;
-        if (blend_probe_selects(tri))
-            memcpy(see + ns, tri, 3 * sizeof *see), ns += 3;
-        else
-            memcpy(keep + nk, tri, 3 * sizeof *keep), nk += 3;
-    }
-    for (int i = 0; i + 2 < nn; i += 3) {
-        if (blend_probe_selects(nv + i))
-            memcpy(see + ns, nv + i, 3 * sizeof *see), ns += 3;
-        else
-            memcpy(keep + nk, nv + i, 3 * sizeof *keep), nk += 3;
-    }
-    if (nk > 0)
-        draw_vertices(cmd, keep, nk);
-    blend_probe_begin(cmd, ns);
-    if (ns > 0 && blend_probe_pass() != 1)
-        draw_vertices(cmd, see, ns);
-    blend_probe_end(cmd);
-    return 1;
 }
 
 void hs_draw_hook(void *cmd, int topology, int count)
@@ -596,8 +569,9 @@ void hs_draw_hook(void *cmd, int topology, int count)
     mesh_entry *m = current;
     int ready = m && m->state == READY && m->mesh == mesh;
 
-    if (ready && topology == 3 && first >= 0 && count > 0 && first + count <= m->count && blend_probe_on() &&
-        probe_draw(cmd, m, mesh, first, count, turned))
+    /* Ticket 67: walls and houses fade out of the way (fade.c draws the group when a Piece fades). */
+    if (ready && m->fade && topology == 3 && first >= 0 && count > 0 &&
+        fade_group(m->fade, cmd, mesh, m->count, first, count, &m->faces, turned && !m->over_budget, fade_draw))
         return;
 
     /* The game's group: on a turned view, without the triangles the base replaces. */

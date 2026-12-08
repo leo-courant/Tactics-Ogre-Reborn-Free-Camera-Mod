@@ -60,6 +60,14 @@ _Avoid_: Back face, backside, blind side
 A thing standing on a battle map that isn't part of its terrain or structures: a bush, rock, crate, barrel, sign or brazier. Each is one picture drawn for the Default View, always facing the camera, like a unit. At 90° and 270° every Map Object shows its picture mirrored, as units show their other side (decided 2026-12-06, ticket 18).
 _Avoid_: Prop, sprite prop, asset, map prop
 
+**Piece**:
+A part of a battle map that stands clear above its surroundings, such as a wall, a tower or a house, worked out from the map's shape alone: the cells 2 or more steps above the ground around them, side-touching cells making one Piece. In a turned view, a Piece that hides the cursor's cell or a unit fades to half-transparent, from the height of the lowest ground beside it up, and comes back once nothing it hides matters (decided 2026-12-08, ticket 67, [ADR 0008](docs/adr/0008-walls-and-houses-fade-by-pieces.md)). Plain terrain (hills, cliffs, steps) is never a Piece and never fades.
+_Avoid_: Wall (a Piece is also a house or a tower), building, occluder, see-through window; "piece" in the Hidden Sides build log means something else (a run of new faces)
+
+**Figure**:
+A unit drawn a second time, faint (35%) and over everything in front of it, because something the fade leaves in place (terrain, or the part of a Piece below its fade) still hides it. At every angle, the Default View included (decided 2026-12-08, ticket 67).
+_Avoid_: Silhouette, ghost, outline
+
 ### Input
 
 **Camera Mode**:

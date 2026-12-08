@@ -4,7 +4,7 @@ The camera turns to any angle and rests there, as it did before ticket 38. This 
 
 - **Free turning.** Holding the camera stick turns smoothly, and the view stays where the player lets go, with no settle. A quick flick of the stick still makes a Quarter Turn, and a setting turns the flick off. Triangle Strategy added the same flick after its demo.
 - **A slight tilt** between 30° (the Default View's) and 45°, held by the player at any angle (ticket 65).
-- **A see-through window** that follows the cursor (ticket 67).
+- **A see-through window** that follows the cursor (ticket 67): built as whole walls and houses fading ([ADR 0008](0008-walls-and-houses-fade-by-pieces.md)).
 
 Decided by the user on 2026-12-07, in ticket 57's interview: "you could summarize this entire ticket as just do exactly what triangle strategy does".
 
@@ -27,4 +27,4 @@ Decided by the user on 2026-12-07, in ticket 57's interview: "you could summariz
   - **Reset Camera:** L3 or F puts the turn back to 0° and the tilt back to 30°.
 - **Facings.** Units and map objects show their nearest facing, switching 5° past halfway ([ADR 0004](0004-unit-facing-by-rotating-the-sprite-direction-tables.md)). Camera-relative Input picks the grid direction nearest the screen's, with the same 5° margin. A Bird's-eye View turns by the Quarter Angle nearest the turn, as before.
 - **Checks.** Checks and pictures now cover the diagonals (45°, 135°, 225°, 315°) as well as 90°, 180° and 270°. 0° still needs no check.
-- **The window** ([ticket 67](../../.scratch/free-camera/issues/67-see-through-window-follows-the-cursor.md)) works on whatever the map draws, at every angle. It never hooks Direct3D 11 (ADR 0003): if the game's own render state can't blend the map, the window is a screen-door.
+- **The window** ([ticket 67](../../.scratch/free-camera/issues/67-see-through-window-follows-the-cursor.md)) works on whatever the map draws, at every angle. It never hooks Direct3D 11 (ADR 0003). The game's own render state blends the map, so it is drawn half-transparent, not as a screen-door: whole Pieces fade ([ADR 0008](0008-walls-and-houses-fade-by-pieces.md)).

@@ -29,6 +29,7 @@
 
 #include "camera_mode.h"
 #include "cursor.h"
+#include "fade.h"
 #include "facing.h"
 #include "glow.h"
 #include "hook.h"
@@ -111,6 +112,7 @@ static void on_game_code_running(void *caller)
     uint8_t *pad_poll = find_pad_poll("after decryption");
     settings_load();
     hidden_sides_install(exe_base, exe_text);
+    fade_install(exe_base, exe_text);
     facing_install(exe_base, exe_text);
     map_objects_install(exe_base, exe_text);
     placement_install(exe_base, exe_text);
