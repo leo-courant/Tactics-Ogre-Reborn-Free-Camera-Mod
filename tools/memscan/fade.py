@@ -13,8 +13,10 @@ With no argument it prints the fields. Each NAME=VALUE sets one:
     figures=0|1     Figures drawn
     one_layer=0|1   only the nearest faded faces drawn
     at_zero=0|1     Pieces fade at 0 degrees too (not the rule: analysis)
-    fig_on=N fig_off=N   render flags set and cleared for a Figure (0x80, 0x03; 0x01 in fig_off
+    fig_on=N fig_off=N   render flags set and cleared for a Figure (0x80, 0x03; 0x02 in fig_off
                     also sets the unit's own depth compare to "always", fade.c)
+    piece_on=N piece_off=N   render flags set and cleared for the faded Pieces (0x80, 0x01)
+                    Flags (ticket 73): 0x01 depth writes, 0x02 the depth test, 0x80 blending.
     fig_rgb=R,G,B   a Figure's colour (1,1,1; a tint shows which units are Figures)
 The rest are written by the mod: frames, Pieces on the map, Pieces fading, faded
 triangles drawn and those one_layer left out, Figures drawn, units, the cursor's
@@ -32,7 +34,7 @@ import yaw  # noqa: E402
 
 FIELDS = [  # name, struct format
     ("on", "i"), ("alpha", "f"), ("figure_alpha", "f"), ("seconds", "f"), ("figures", "i"), ("one_layer", "i"),
-    ("at_zero", "i"), ("fig_on", "I"), ("fig_off", "I"),
+    ("at_zero", "i"), ("fig_on", "I"), ("fig_off", "I"), ("piece_on", "I"), ("piece_off", "I"),
     ("frames", "I"), ("pieces", "I"), ("fading", "I"), ("faded_tris", "I"), ("dropped_tris", "I"),
     ("figures_drawn", "I"), ("units", "I"), ("cursor", "2i"), ("ms", "f"), ("ms_max", "f"), ("offset", "2f"),
     ("fig_rgb", "3f"), ("fig_cells", "16i"), ("fig_why", "48f"),
@@ -62,7 +64,7 @@ def main():
         for name, (off, fmt) in lay.items():
             mem.seek(base + off)
             v = struct.unpack("<" + fmt, mem.read(struct.calcsize("<" + fmt)))
-            print(f"{name} = {', '.join(f'{x:.3f}' if isinstance(x, float) else hex(x) if name.startswith('fig_o') else str(x) for x in v)}")
+            print(f"{name} = {', '.join(f'{x:.3f}' if isinstance(x, float) else hex(x) if name.endswith(('_on', '_off')) else str(x) for x in v)}")
 
 
 if __name__ == "__main__":

@@ -63,3 +63,5 @@ The faces must be left out of the map's own draw and drawn after the rest of it.
 
 
 - 2026-12-07, the user, on the preview (https://claude.ai/artifact/VSgJFGTb7NcKRPCWFiz8D2): "We're getting there for the map disappearing." Accepted as the answer: the fade works. What fades and how much goes to ticket 69's samples, then 67.
+
+- 2026-12-08, ticket 73 (settled in the game): the depth bits are the other way round. **0x02 is the depth test, 0x01 depth writes.** Clearing 0x02 for the faded faces drew them over the solid map in front of them (the hillside town at 200°); clearing only 0x01 keeps them hidden behind it, and units behind a faded wall still draw whole. Both bits let the units behind show, as this ticket saw, because no depth test also means no depth writes. Step 1 above should read "command `0x2d` flag `0x01` off (no depth write)". Details: `docs/camera-code.md`, "Render flags".

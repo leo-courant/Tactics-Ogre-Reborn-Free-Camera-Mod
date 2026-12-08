@@ -23,9 +23,12 @@
  *
  * How. A faded Piece is drawn at alpha 0.5 after the rest of the map, with the
  * game's own render commands (ticket 66): flags pushed, 0x80 on (blending),
- * 0x02 off (no depth writes), Color (1, 1, 1, a), the faces, Color (1, 1, 1,
- * 1), flags popped. Units draw after the map, so with no depth written they
- * show whole over it. One layer: only the faces nearest the eye among the
+ * 0x01 off (no depth writes), Color (1, 1, 1, a), the faces, Color (1, 1, 1,
+ * 1), flags popped. Flag 0x02, the depth test, stays as the map set it (on), so
+ * solid map in front of a faded Piece hides it (ticket 73). Units draw after
+ * the map, so with no depth written they show whole over it. Render flags
+ * (command 0x2d, settled in the game in ticket 73): 0x01 depth writes, 0x02
+ * the depth test, 0x80 blending; docs/camera-code.md. One layer: only the faces nearest the eye among the
  * faded ones are drawn (a coarse depth raster along the view, rebuilt when the
  * view or the set changes), so 0.5 means what it says. While a Piece fades it
  * is closed where its fade starts by a cap: its tops laid flat at that height,
@@ -38,10 +41,10 @@
  * (rcx = the command context, rdx = its entry: the object, then the offset
  * vector); the mod hooks it and calls it again for those units between the
  * same kind of state commands. The unit's draw sets its own depth state
- * (record 0x1f, the depth compare: 2, less; 0x2d 0x02 on, depth writes), so
+ * (record 0x1f, the depth compare: 2, less; 0x2d 0x02 on, the depth test), so
  * flags set before it can't turn the test off: the mod edits the records the
- * second draw has just written (compare 8, always; no depth writes) and puts
- * the compare back after.
+ * second draw has just written (0x02 left off, compare 8, always; no depth
+ * writes) and puts the compare back after.
  *
  * Where the game keeps the cursor and the units: the battle object, a pointer
  * at +0x1b0 of the global the getter at 0x345180 loads (0xd6ab80); the
@@ -85,7 +88,9 @@ static volatile struct {
     int32_t one_layer;    /* 1 only the nearest faded faces drawn */
     int32_t at_zero;      /* analysis: 1 Pieces fade at 0 degrees too */
     uint32_t fig_on;      /* render flags set for a Figure */
-    uint32_t fig_off;     /* and cleared (0x01 also makes its depth compare "always") */
+    uint32_t fig_off;     /* and cleared (0x02, no depth test, also makes its depth compare "always") */
+    uint32_t piece_on;    /* render flags set for the faded Pieces: 0x80 blending */
+    uint32_t piece_off;   /* and cleared: 0x01 depth writes (0x02 would take the depth test away, ticket 73) */
     /* written */
     uint32_t frames, pieces, fading, faded_tris, dropped_tris, figures_drawn, units;
     int32_t cursor[2];
@@ -94,7 +99,7 @@ static volatile struct {
     float fig_rgb[3]; /* a Figure's colour (analysis: a tint shows which units are Figures) */
     int32_t fig_cells[8][2]; /* written: the first Figures' cells */
     float fig_why[8][6];     /* written: for each, its height, its cell's top, and the face in front: ref, cell x, z, y */
-} sw = {"TORFC-FADE-SWCH", 1, 0.5f, 0.35f, 0.2f, 1, 1, 0, 0x80, 0x03, 0, 0, 0, 0, 0, 0, 0, {-1, -1}, 0, 0, {0.5f, 0.5f},
+} sw = {"TORFC-FADE-SWCH", 1, 0.5f, 0.35f, 0.2f, 1, 1, 0, 0x80, 0x03, 0x80, 0x01, 0, 0, 0, 0, 0, 0, 0, {-1, -1}, 0, 0, {0.5f, 0.5f},
         {1, 1, 1}, {{0}}, {{0}}};
 
 /* The getter 0x345180: lea rcx, [global]; jmp; then the next function. */
@@ -938,7 +943,8 @@ static void set_rgba(void *cmd, const volatile float *rgb, float alpha)
     p[0] = rgb[0], p[1] = rgb[1], p[2] = rgb[2], p[3] = alpha;
 }
 
-/* Between begin and end: blended at alpha. depth_off: no depth test either. */
+/* Between begin and end: the flags `on` set and `off` cleared (0x80 blending,
+ * 0x01 depth writes, 0x02 the depth test), drawn at alpha. */
 static void blend_begin(void *cmd, uint32_t on, uint32_t off, float alpha)
 {
     *(uint32_t *)record(cmd, 0x2b, 4) = on | off;
@@ -1026,7 +1032,7 @@ int fade_group(void *fade, void *cmd, const hs_vertex *mesh, int total, int firs
             memcpy(fv + m, F->keep[i] >= 0 ? &mesh[3 * F->keep[i]] : &faces->v[3 * (-1 - F->keep[i])], 3 * sizeof *fv),
                 m += 3;
         float a = 1.0f - (1.0f - sw.alpha) * F->k[p];
-        blend_begin(cmd, 0x80, 0x02, a);
+        blend_begin(cmd, sw.piece_on, sw.piece_off, a);
         draw(cmd, fv, m);
         blend_end(cmd);
         fv += m; /* each Piece's draw keeps its own vertices */
@@ -1037,10 +1043,11 @@ int fade_group(void *fade, void *cmd, const hs_vertex *mesh, int total, int firs
 /* ---- Figures ---- */
 
 /* A Figure's draw: the unit's own draw records, from the one after `from` to
- * `to`. The unit sets its own render state there: flags (0x2d: depth write 0x02
- * on, blending 0x80 on) and the depth compare (0x1f: 2, less), so the flags
- * set before it can't take the depth test away. Any flag it sets that fig_off
- * clears is left clear, and with fig_off's 0x01 the compare becomes 8 (always).
+ * `to`. The unit sets its own render state there: flags (0x2d: the depth test
+ * 0x02 on, blending 0x80 on) and the depth compare (0x1f: 2, less), so the
+ * flags set before it can't take the depth test away. Any flag it sets that
+ * fig_off clears is left clear, and with fig_off's 0x02 the compare becomes 8
+ * (always).
  * Returns the compare it set, to be put back after (-1: none). The records
  * are logged once (analysis). */
 static int figure_commands(uint8_t *from, uint8_t *to)
@@ -1057,7 +1064,7 @@ static int figure_commands(uint8_t *from, uint8_t *to)
                             size >= 8 ? p[1] : 0);
         if (id == 0x2d && size >= 8 && p[1])
             p[0] &= ~sw.fig_off;
-        if (id == 0x1f && size >= 4 && (sw.fig_off & 1))
+        if (id == 0x1f && size >= 4 && (sw.fig_off & 0x02))
             compare = (int)p[0], p[0] = 8;
     }
     if (!logged) {
