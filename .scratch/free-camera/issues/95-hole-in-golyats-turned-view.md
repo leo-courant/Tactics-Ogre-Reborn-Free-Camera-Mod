@@ -6,7 +6,7 @@ Reported by the user, 2026-12-08 ("weird hole in map").
 
 **Blocked by:** none
 
-**Status:** done (2026-12-08), awaiting the user's review (preview: https://claude.ai/artifact/SUGUMhiaPhXi8k4LisZAQV)
+**Status:** done (2026-12-08), accepted by the user
 
 ## What to do
 
