@@ -4448,7 +4448,46 @@ static float top_cover(const ctx *c, int cx, int cz)
 static float ledge[MAX_LEDGES][3]; /* cell, height: where a set-back wall stands on a ledge; 1 if the course
                                      under it has faces on the edge all along (square) */
 static int nledge;
+/* Ticket 70: on a staircase map, the side (cell, d as below) and the row k each backing was laid on, by its
+   faces t0 .. t1, so that the backings of the walls ticket 63's rounds take away go with them and are laid
+   again behind what stands there then (r70_take, build_backs_in). */
+typedef struct {
+    int t0, t1, cell, d, k;
+} r70_back;
+static r70_back *r70_backs;
+static int r70_n, r70_cap;
+typedef struct {
+    int cell, d, k; /* k < 0 in a search: any row */
+} r70_spot;
+static int r70_has(const r70_spot *s, int n, int cell, int d, int k)
+{
+    for (int j = 0; j < n; j++)
+        if (s[j].cell == cell && s[j].d == d && (k < 0 || s[j].k == k))
+            return 1;
+    return 0;
+}
+static void r70_note(const ctx *c, int t0, int cell, int d, int k)
+{
+    if (!c->stair || c->on / 3 == t0)
+        return;
+    if (r70_n == r70_cap) {
+        int cap = r70_cap ? 2 * r70_cap : 256;
+        r70_back *nb = realloc(r70_backs, sizeof *nb * (size_t)cap);
+        if (!nb)
+            return;
+        r70_backs = nb, r70_cap = cap;
+    }
+    r70_backs[r70_n++] = (r70_back){t0, c->on / 3, cell, d, k};
+}
+/* The backings, on every side and row of a floating map's blocks; with only, on those sides and rows alone
+   (ticket 70). */
+static int build_backs_in(ctx *c, const r70_spot *only, int nonly);
 static int build_backs(ctx *c)
+{
+    free(r70_backs), r70_backs = NULL, r70_n = r70_cap = 0;
+    return build_backs_in(c, NULL, 0);
+}
+static int build_backs_in(ctx *c, const r70_spot *only, int nonly)
 {
     nledge = 0;
     if (!(T34_MODE & 8388608) || !c->floats || !c->bot)
@@ -4466,6 +4505,8 @@ static int build_backs(ctx *c)
                behind the faces it has, not closed as a block */
             int partial = top_cover(c, cx, cz) < 0.98f;
             for (int d = 0; d < 4; d++) {
+                if (only && !r70_has(only, nonly, i, d, -1))
+                    continue;
                 int axis = d < 2 ? 0 : 2, sign = (d & 1) ? -1 : 1;
                 int x = cx + (axis == 0 ? sign : 0), z = cz + (axis == 2 ? sign : 0);
                 float tj = NAN, bj = NAN;
@@ -4502,6 +4543,8 @@ static int build_backs(ctx *c)
                         float ya = fmaxf(span[q][0], (float)k * STEP), yb = fminf(span[q][1], (float)(k + 1) * STEP);
                         if (yb - ya < 1e-3f)
                             continue;
+                        /* ticket 70: laid again on these rows alone; the others are read for prev_dep */
+                        int want = !only || r70_has(only, nonly, i, d, k);
                         /* the rock points (the cut-out rows at a column's foot) stay open where the
                            foot is on the island's outline: its jagged edge */
                         /* ... unless a new piece closes the whole side under them: a band a quarter of a
@@ -4616,13 +4659,17 @@ static int build_backs(ctx *c)
                                 under |= prev_dep[e8] > 0;
                         else if (ya < bi + 1e-3f)
                             under = 1; /* the block's underside: no ledge */
-                        if (any && !under && nledge < MAX_LEDGES) {
+                        if (any && !under && nledge < MAX_LEDGES && !only) {
                             int square = ya - 0.1f * STEP > bi; /* faces on the edge all along just under it */
                             for (int e8 = 0; e8 < 8 && square; e8++)
                                 square = pl_covered(c, axis, sign, edge, s0 + ((float)e8 + 0.5f) / 8, ya - 0.1f * STEP);
                             ledge[nledge][0] = (float)i, ledge[nledge][1] = ya, ledge[nledge][2] = (float)square, nledge++;
                         }
+                        float below[8];
+                        memcpy(below, prev_dep, sizeof below);
                         memcpy(prev_dep, dep, sizeof dep);
+                        if (!want)
+                            continue;
                         int ext_lo = lo < s0, ext_hi = hi > s0 + 1;
                         if (dep[0] != 0)
                             lo = s0;
@@ -4659,11 +4706,31 @@ static int build_backs(ctx *c)
                                 if (f8 == 8 && ext_hi && dep[7] > 0)
                                     cut[3] = s0 + 1 + fminf(dep[7] + 0.02f, 0.5f);
                             }
+                            /* ticket 70: a run laid again behind a round, over a step backed at the edge, goes on
+                               down behind that step as far as it is deep (and two hundredths): a sight line through
+                               the round's lowest see-through texels, slanting down, meets it there (bg111_07 11,11
+                               at 135). Not into a staircase's bottom row, whose rock points stay open. */
+                            float ext = ya;
+                            if (only && dep[e8] > 0 && ya > span[q][0] + 1e-3f) {
+                                int flat = 1;
+                                for (int b8 = e8; b8 < f8; b8++)
+                                    flat &= below[b8] <= 0;
+                                if (flat)
+                                    ext = fmaxf(ya - dep[e8] - 0.02f, fmaxf(span[q][0], c->stair ? bi + STEP : bi));
+                            }
                             for (int q2 = 0; q2 < 3; q2++) {
                                 if (cut[q2 + 1] - cut[q2] < 1e-3f)
                                     continue;
                                 float quad[4][2] = {{cut[q2], ya}, {cut[q2 + 1], ya}, {cut[q2 + 1], yb}, {cut[q2], yb}};
+                                int t0 = c->on / 3;
                                 emit_back(c, axis, sign, pl, (const float (*)[2])quad, 4);
+                                for (int kd = k - 1; ext < (float)(kd + 1) * STEP - 1e-3f; kd--) { /* a piece a row */
+                                    float y0 = fmaxf(ext, (float)kd * STEP), y1 = fminf(ya, (float)(kd + 1) * STEP);
+                                    float down[4][2] = {{cut[q2], y0}, {cut[q2 + 1], y0}, {cut[q2 + 1], y1}, {cut[q2], y1}};
+                                    emit_back(c, axis, sign, pl, (const float (*)[2])down, 4);
+                                }
+                                if (!only)
+                                    r70_note(c, t0, i, d, k);
                             }
                             e8 = f8;
                         }
@@ -5965,6 +6032,27 @@ static void r63_lid(ctx *c, const float (*pt)[2], int n, const float K[2], float
     float ox = side == 0 ? -r : 0, oz = side == 1 ? -r : 0; /* the source region is the square moved by (ox, oz) */
     if (side < 0)
         side = 2; /* none near: the solid's own top over the square, lowered (as build_lids does) */
+    int tt[64], cut;
+    int cx = (int)floorf(sx0 + r / 2 - g->x0), cz = (int)floorf(sz0 + r / 2 - g->z0);
+    if (side == 2 && c->stair && c->alpha && cx >= 0 && cz >= 0 && cx < g->w && cz < g->d &&
+        cell_tops(c, cx, cz, tt, 64, &cut) > 0 && (cut & 1)) {
+        /* ticket 70: on a staircase map, where that top has cut-out texels (its rounded corner, the very part
+           the lid lies under) the lid would let the sight through into the block (bg111_07 11,11 at 135, once
+           the backing in front of it went): the top of the nearest cell whose top has none, moved over, as
+           build_lids lays a ledge */
+        int bd = 1 << 30, bx = -1, bz = -1, cut2;
+        for (int rr = 1; rr <= 8 && bx < 0; rr++)
+            for (int z = cz - rr; z <= cz + rr; z++)
+                for (int x = cx - rr; x <= cx + rr; x++) {
+                    if ((abs(x - cx) != rr && abs(z - cz) != rr) || x < 0 || z < 0 || x >= g->w || z >= g->d)
+                        continue;
+                    int j = z * g->w + x, d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+                    if (d2 < bd && c->bot && c->bot[j] == c->bot[j] && cell_tops(c, x, z, tt, 64, &cut2) > 0 && cut2 == 0)
+                        bd = d2, bx = x, bz = z;
+                }
+        if (bx >= 0)
+            ox = (float)(bx - cx), oz = (float)(bz - cz);
+    }
     int x0 = (int)floorf(sx0 + ox - g->x0 + 1e-3f), x1 = (int)floorf(sx0 + r + ox - g->x0 - 1e-3f),
         z0 = (int)floorf(sz0 + oz - g->z0 + 1e-3f), z1 = (int)floorf(sz0 + r + oz - g->z0 - 1e-3f);
     for (int gz = z0; gz <= z1; gz++)
@@ -6416,6 +6504,50 @@ done:
     return rc;
 }
 
+/* Ticket 70: a backing stands only behind a face drawn on its edge (round 7). r63_round_backs takes walls away
+ * after the backings were laid, so on a staircase map (nothing under a column's foot) the backing of a wall it
+ * takes went on hanging alone where the wall stood, a square pane in front of the round or beside it. The
+ * backings of each side and row that lost a wall go with it (kill), and build_backs_in lays them again there
+ * once the walls are gone: behind the round, as the game's own rounds are backed (cg_hit, by eighths), with
+ * the staircase's rows as before (only the bottom row of rock points open). The sides and rows, in *out. */
+static int r70_take(const ctx *c, int nax, char *kill, r70_spot **out)
+{
+    const grid *g = &c->tops;
+    int n = 0, cap = 0;
+    *out = NULL;
+    for (int t = 0; t < nax / 3; t++) {
+        if (!kill[t])
+            continue;
+        const hs_vertex *v = &c->ov[3 * t];
+        int axis = v->nrm[0] == -1.0f ? 0 : v->nrm[2] == -1.0f ? 2 : -1, sa = axis == 0 ? 2 : 0;
+        if (axis < 0)
+            continue;
+        float s = (v[0].pos[sa] + v[1].pos[sa] + v[2].pos[sa]) / 3, y = (v[0].pos[1] + v[1].pos[1] + v[2].pos[1]) / 3;
+        int ce = (int)roundf(v[0].pos[axis] - (axis == 0 ? g->x0 : g->z0)), cs = (int)floorf(s - (axis == 0 ? g->z0 : g->x0));
+        int cx = axis == 0 ? ce : cs, cz = axis == 0 ? cs : ce;
+        if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
+            continue;
+        r70_spot sp = {cz * g->w + cx, axis == 0 ? 1 : 3, (int)floorf(y / STEP)};
+        if (r70_has(*out, n, sp.cell, sp.d, sp.k))
+            continue;
+        if (n == cap) {
+            cap = cap ? 2 * cap : 64;
+            r70_spot *ns = realloc(*out, sizeof *ns * (size_t)cap);
+            if (!ns) {
+                free(*out), *out = NULL;
+                return -1;
+            }
+            *out = ns;
+        }
+        (*out)[n++] = sp;
+    }
+    for (int b = 0; b < r70_n; b++)
+        if (r70_has(*out, n, r70_backs[b].cell, r70_backs[b].d, r70_backs[b].k))
+            for (int t = r70_backs[b].t0; t < r70_backs[b].t1; t++)
+                kill[t] = 1;
+    return n;
+}
+
 static int r63_round_backs(ctx *c, int nax)
 {
     free(r63_tiles), r63_tiles = NULL, r63_ntiles = r63_captiles = 0;
@@ -6607,6 +6739,10 @@ static int r63_round_backs(ctx *c, int nax)
         }
         free(cov);
     }
+    r70_spot *redo = NULL;
+    int nredo = c->stair ? r70_take(c, nax, kill, &redo) : 0;
+    if (nredo < 0)
+        goto done;
     int w = 0; /* drop the killed walls, keep the rest in order */
     for (int i = 0; i < c->on / 3; i++) {
         if (i < on0 && kill[i])
@@ -6623,7 +6759,11 @@ static int r63_round_backs(ctx *c, int nax)
     for (int i = 0; i < r63_ntiles; i++) /* the walls dropped all stood before the rounds */
         r63_tiles[i].t0 -= c->on / 3 - w, r63_tiles[i].t1 -= c->on / 3 - w;
     c->on = 3 * w;
-    rc = c->oom ? -1 : 0;
+    if (nredo > 0 && build_backs_in(c, redo, nredo) < 0) /* ticket 70: laid again, behind the rounds */
+        rc = -1;
+    else
+        rc = c->oom ? -1 : 0;
+    free(redo);
 done:
     free(A), free(T), free(kill), free(used), free(R);
     return rc;
@@ -6786,6 +6926,7 @@ done:
             free(c.side[a][s].start), free(c.side[a][s].idx);
     free(c.ov), free(c.ocs), free(c.osrc), free(c.oshow);
     free(pl_e), pl_e = NULL, pl_n = 0;
+    free(r70_backs), r70_backs = NULL, r70_n = r70_cap = 0;
     free(cg_start), free(cg_idx), free(cg_info), cg_start = NULL, cg_idx = NULL, cg_info = NULL;
     free(mg_start), free(mg_idx), mg_start = NULL, mg_idx = NULL;
     return rc;
