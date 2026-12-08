@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q48, "yes"). The ground test's defin
 
 **Blocked by:** none (offline first, then the game lane).
 
-**Status:** in progress (2026-12-08)
+**Status:** in progress (2026-12-08): step 1 done offline; waiting for the user: the ground test also keeps some wall and tower sections solid. Not ported
 
 ## What to do
 
@@ -26,4 +26,68 @@ Asked by the user, 2026-12-08 (dispatcher's Q48, "yes"). The ground test's defin
 - [ ] Ported, offline match 0 differences, in-game checks as above.
 - [ ] ADR 0008, ticket 69's spec, `docs/mod.md` and `GLOSSARY.md` updated.
 
+## Findings (step 1, offline, 2026-12-08)
+
+Work folder `analysis/ticket82/` (gitignored). It uses ticket 81's maps and Hidden Sides (`maps/` and `gen/` link to
+`analysis/ticket81/`). Nothing changed since ticket 81's run: `mod/edits/`, `hidden_sides.c` and `build_pieces` are the same.
+- **Code.** `ref/fade.c` is ticket 81's offline `fade.c` (`analysis/ticket81/shipped/`). It adds `ground71`, ticket 71's ground
+  test copied from `analysis/ticket71/src/fade.c` (0.05 step of slack, 2 rings, two thirds; `NOGROUND=1` leaves it out). It
+  runs after the Pieces are found and before their fade starts are worked out. `build/sweep82` is ticket 81's
+  `src/sweep81.c` built on it. The new rule's sets and the measures come from ticket 81's renderer, `render81`, with
+  `GROUND=1`, which is ticket 71's own code. Scripts: `src/run82.py` (`--time`: one core), `src/summarize82.py` (`table.tsv`,
+  `summary.json`, `ground.json`), `src/review82.py`, `src/close82.py` and `src/compare82.py` (pictures), and `src/grid82.py`
+  (a Piece's heights as text).
+- **Checks.** With `NOGROUND=1`, the sweep gives ticket 81's run on all 266 maps (`src/base82.sh`). With the test, its
+  Pieces and fade starts match ticket 71's code in `render81` cell by cell on all 266 maps. `decide_fast` equals the plain
+  decision at all 71 angles of every map.
+
+| all 266 maps, 45° to 315° | ticket 81 | with the ground test |
+|---|---|---|
+| Pieces (maps with none) | 2,130 (7) | 1,363 (12) |
+| Pieces made ground: count, cells, maps | — | 767, 2,220 cells, 223 maps (753 of them faded under 81 at some angle) |
+| play area hidden (%), mean / worst angle | 14.2 / 27.3 | 15.2 / 28.3 |
+| maps where hidden rises 2+ / 5+ points | — | 105 / 24 (most: `bg016_02_c1_t00` 225°, 20.9 → 30.1%) |
+| maps with 40%+ hidden (worst angle) | 55 | 60 |
+| units a Figure, a unit on every cell (%) | 8.7 | 9.6 |
+| Pieces fading at one angle, mean | 5.8 | 4.0 |
+| play cells fading (%) | 22.3 | 20.8 |
+| picture under the faded layer (%), mean / worst angle | 31.0 / 39.7 | 29.8 / 38.4 |
+| veil: more than half the picture faded (maps) | 89 | 83 (6 drop out, none added) |
+| holes, 1%+ of the picture (maps) | 33 | 32 |
+| blinks over a full turn, 10° hold: maps / per turn | 128 / 0.91 | 84 / 0.55 |
+| decision + one-layer list, one core (ms): mean / worst | 0.52 / 2.84 | 0.46 / 2.31 |
+
+The 6 maps that are no longer veiled: `bg008_03_c0_t00`, `bg105_02_c0_t00`, `bg105_09_c0_t00`, `bg111_10_c0_t00`,
+`bg120_09_c0_t00` and `bg302_08_c0_t10`. The counts match ticket 74's fault 4 (767 Pieces, 2,220 cells, 223 maps, +1.0
+point hidden).
+
+**The largest cases, checked by eye** (`analysis/ticket82/review/`: close-ups from four sides, the Piece ringed). 26 Pieces,
+from the largest, the tallest, the cases ticket 71 named, and the maps of houses (the hillside town, `bg000_06_c0_t00` and
+Golyat):
+- **14 are terrain:** terraces, ledges, cliff columns, a quay, and the raised floor of `bg320_64_c4_t00` (Piece 9 of 12,
+  16 cells). The largest case, `bg150_01_c0_t00` Piece 5 (19 cells), is a terrace edge.
+- **1 is a bridge deck:** `bg115_02_c0_t00`, a paved road on arches.
+- **11 are wall or tower sections** whose top is level with a walkable rampart, roof or terrace beside them:
+  `bg005_01_c0_t00` (a section of a castle wall's walkway, 12 cells), `bg005_02_c0_t00` (a keep's roof edge),
+  `bg008_02_c0_t00` (a rampart edge with a round bastion), `bg014_0B_c2_t00` (a round tower level with its rampart),
+  `bg019_63_c6_t00` and `bg020_13_c6_t00` (pilasters on large walls), `bg120_03_c0_t00` (a tower top), `bg120_07_c0_t00`
+  (a rampart section), `bg175_06_c0_t00` (a ruin's wall block with windows), `bg320_31_c7_t00` (merlons along a terrace)
+  and `bg320_68_c7_t00` (a wall block). Ticket 71 noted three of these (`bg014_0B`, `bg320_31`, `bg175_06`).
+- **No house.** The 5 checked on the hillside town are cliff columns and ledges. The ones on `bg000_06_c0_t00` and Golyat
+  are a ledge, a step and a quay.
+
+In each wall case, the rest of the wall is already plain terrain in ticket 81, because it is wider than the 7 × 7 opening.
+Only the narrow section was a Piece. Ticket 81 fades it on its own, as a see-through block inside a solid wall. With the
+test it stays solid like the rest of the wall, and units behind it show as Figures.
+
+**Stopped before the port,** as asked for this case. Review page (8 pictures, not published):
+`analysis/ticket82/review-page/index.html`.
+
 ## Comments
+
+- 2026-12-08, agent: step 1 done offline (Findings above, page `analysis/ticket82/review-page/index.html`). The test keeps
+  terraces and raised floors solid. It also keeps 11 of the 26 cases checked solid that are wall or tower sections level
+  with a walkable top. No house is among them. Nothing ported yet.
+  - Question for the user: keep the ground test as it is, so those wall and tower sections stay solid with the rest of their
+    walls? Or should walls keep fading even where their top is walkable? Recommended: keep the test as it is (one rule,
+    whole Pieces; the rest of each wall is already solid).
