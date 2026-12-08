@@ -6,7 +6,13 @@
  * up-facing face of the game's mesh over it). The height field is opened over
  * a 7 x 7 square (each cell's minimum over the square round it, then the
  * maximum of those). A cell standing 2 or more steps above its opened height
- * belongs to a Piece; side-touching such cells make one Piece. A Piece's fade
+ * belongs to a Piece; side-touching such cells make one Piece. Walkable
+ * raised ground is not a Piece (ticket 82, ticket 71's ground test): starting
+ * from the ground beside a Piece, step onto its cells without ever stepping up
+ * (0.05 step of slack for rounding), at most 2 cells in; a Piece reached on two
+ * thirds of its cells is ground, whole, and stays solid like any terrain (a
+ * terrace, a raised floor, or a stretch of wall whose top is a walkway level
+ * with the ground beside it). A Piece's fade
  * starts at the lowest top beside it outside it (inner cells take the lowest
  * of their Piece neighbours, ring by ring), rounded down to a whole step: its
  * faces above that height (a face belongs to the cell behind it) are the
@@ -91,6 +97,9 @@
 #define STEP 0.40824829f /* one height step, world units */
 #define OPEN_R 3         /* the opening's square: 7 x 7 cells */
 #define PIECE_STEPS 2.0f /* a Piece's cells stand this far above their opening */
+#define GROUND_SLACK 0.05f /* the ground test: a step up this small (steps) is level (rounding) */
+#define GROUND_RINGS 2     /* the ground test steps at most this many cells into a Piece */
+#define GROUND_SHARE 0.67f /* a Piece the ground test reaches on this share of its cells is ground */
 #define HIDE_STEPS 2.0f  /* a face hides a cell when this far above its top */
 #define HIDE_POINTS 2    /* a Piece hides a cell when in front of this many of its 5 points */
 #define MAX_UNITS 64
@@ -173,6 +182,7 @@ typedef struct {
     int *pid;              /* per cell: its Piece or -1 */
     float *lev;            /* per cell of a Piece: world y where its fade starts */
     int npieces;
+    int ground;            /* Pieces the ground test made ground (ticket 82) */
     int *gcol, *ncol;     /* per triangle: the cell it belongs to, or -1 */
     int *gpiece, *npiece; /* per triangle: the Piece it fades with, or -1 */
     int *norder;          /* new triangles grouped: no Piece, then Piece 0, 1, ... */
@@ -244,6 +254,53 @@ static float mid_y(const hs_vertex *v)
     return (v[0].pos[1] + v[1].pos[1] + v[2].pos[1]) / 3;
 }
 
+/* The ground test (ticket 82; ticket 71's, analysis/ticket71/src/fade.c): from the ground beside a Piece (a cell
+ * with a top in no Piece), a Piece cell no higher than a side neighbour already reached is reached, one ring of
+ * cells a pass, GROUND_RINGS passes. A Piece reached on GROUND_SHARE of its cells is ground, whole; the Pieces left
+ * keep their order, numbered again from 0. Returns 0 out of memory (the Pieces stay as found). */
+static int ground_test(fade_map *F)
+{
+    static const int ddx[4] = {1, -1, 0, 0}, ddz[4] = {0, 0, 1, -1};
+    int nc = F->gw * F->gd, W = F->gw, D = F->gd, np = F->npieces;
+    uint8_t *got = calloc((size_t)nc, 1), *was = malloc((size_t)nc);
+    int *tot = calloc((size_t)np + 1, sizeof(int)), *hit = calloc((size_t)np + 1, sizeof(int));
+    int ok = got && was && tot && hit;
+    for (int ring = 0, ch = 1; ok && ch && ring < GROUND_RINGS; ring++) {
+        ch = 0;
+        memcpy(was, got, (size_t)nc);
+        for (int c = 0; c < nc; c++) {
+            if (F->pid[c] < 0 || got[c])
+                continue;
+            int x = c % W, z = c / W;
+            for (int k = 0; k < 4; k++) {
+                int X = x + ddx[k], Z = z + ddz[k];
+                if (X < 0 || Z < 0 || X >= W || Z >= D)
+                    continue;
+                int n = Z * W + X;
+                if (F->top[n] != -INFINITY && (F->pid[n] < 0 || was[n]) &&
+                    F->top[c] <= F->top[n] + GROUND_SLACK * STEP + 1e-4f) {
+                    got[c] = 1, ch = 1;
+                    break;
+                }
+            }
+        }
+    }
+    if (ok) {
+        for (int c = 0; c < nc; c++)
+            if (F->pid[c] >= 0)
+                tot[F->pid[c]]++, hit[F->pid[c]] += got[c];
+        int n = 0;
+        for (int p = 0; p < np; p++) /* tot becomes each Piece's new number, -1 for ground */
+            tot[p] = (float)hit[p] >= GROUND_SHARE * (float)tot[p] - 1e-4f ? -1 : n++;
+        for (int c = 0; c < nc; c++)
+            if (F->pid[c] >= 0)
+                F->pid[c] = tot[F->pid[c]];
+        F->ground = np - n, F->npieces = n;
+    }
+    free(got), free(was), free(tot), free(hit);
+    return ok;
+}
+
 static void build_pieces(fade_map *F)
 {
     int nc = F->gw * F->gd, W = F->gw, D = F->gd;
@@ -299,6 +356,7 @@ static void build_pieces(fade_map *F)
         F->npieces++;
     }
 #undef STANDS
+    ground_test(F); /* out of memory, the Pieces stay as found */
     /* where each Piece cell's fade starts: the lowest top beside it outside its Piece; inner cells inward */
     for (int c = 0; c < nc; c++) {
         F->lev[c] = INFINITY;
@@ -668,9 +726,9 @@ void *fade_prepare(const hs_vertex *mesh, int count, const hs_faces *faces)
     int pc = 0;
     for (int c = 0; c < nc; c++)
         pc += F->pid[c] >= 0;
-    log_line("fade: %d Pieces on %d of the map's %d x %d cells (%d triangles fade with them, %d caps, %d side caps); "
-             "%.1f ms on the worker thread",
-             np, pc, F->gw, F->gd, ptris, ncaps, nsides, 1000.0 * (double)(t1.QuadPart - t0.QuadPart) / (double)f.QuadPart);
+    log_line("fade: %d Pieces on %d of the map's %d x %d cells, %d more ground (%d triangles fade with them, %d caps, "
+             "%d side caps); %.1f ms on the worker thread",
+             np, pc, F->gw, F->gd, F->ground, ptris, ncaps, nsides, 1000.0 * (double)(t1.QuadPart - t0.QuadPart) / (double)f.QuadPart);
     return F;
 fail:
     log_line("fade: out of memory, or a map of an odd shape: nothing fades on it");
