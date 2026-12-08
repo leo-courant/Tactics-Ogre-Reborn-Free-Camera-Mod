@@ -419,7 +419,7 @@ function drawSource(cv, brush, tris) {
       }
       const o = 4 * (py * N + px);
       if (!uv) { img.data[o + 3] = 0; continue; }
-      const ax = Math.min(AW - 1, Math.max(0, Math.floor(uv[0] * AW))), ay = Math.min(AH - 1, Math.max(0, Math.floor(uv[1] * AH)));
+      const ax = Math.floor((uv[0] - Math.floor(uv[0])) * AW) % AW, ay = Math.floor((uv[1] - Math.floor(uv[1])) * AH) % AH; // repeats, as the game's
       const a = 4 * (ay * AW + ax);
       img.data[o] = atlasData[a], img.data[o + 1] = atlasData[a + 1], img.data[o + 2] = atlasData[a + 2], img.data[o + 3] = 255;
     }
@@ -492,6 +492,9 @@ async function load(name, keepView) {
     tex.flipY = false; // uv (0,0) is the atlas's first row
     tex.colorSpace = THREE.NoColorSpace;
     tex.generateMipmaps = false;
+    // Ticket 75: the game repeats the atlas past 1, as bg111_01's own sides need (u up to 1.9); clamped,
+    // those tiles read the atlas's see-through edge and vanished (and every new face copied from them)
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     setFilter(tex);
     for (const m of [mapMesh, mapTurned]) if (m) { scene.remove(m); m.geometry.dispose(); }
     mapTurned = null, hideKey = '';
@@ -1534,7 +1537,7 @@ function hover(ev) {
     text = `map face ${t}, facing ${d}\n${where}`;
     pts = [0, 1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(pos, 3 * t + i).addScaledVector(n, 0.005));
   }
-  ui.pick.textContent = `${text}\nuv ${hit.uv.x.toFixed(4)} ${hit.uv.y.toFixed(4)}  (texel ${Math.floor(hit.uv.x * AW)}, ${Math.floor(hit.uv.y * AH)})`;
+  ui.pick.textContent = `${text}\nuv ${hit.uv.x.toFixed(4)} ${hit.uv.y.toFixed(4)}  (texel ${Math.floor((hit.uv.x - Math.floor(hit.uv.x)) * AW)}, ${Math.floor((hit.uv.y - Math.floor(hit.uv.y)) * AH)})`;
   outline.geometry.dispose(); // setFromPoints reuses a buffer of the old length: a tile has 4 corners, a triangle 3
   outline.geometry = new THREE.BufferGeometry().setFromPoints(pts);
   outline.visible = true;
