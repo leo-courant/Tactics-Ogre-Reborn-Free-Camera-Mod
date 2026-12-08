@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q38, "yes"). Found by ticket 67's ag
 
 **Blocked by:** none. Game lane: it changes `mod/src/` (the yaw pivot: `ground.c`, `keep_view.c`, `yaw.c`) and runs the game.
 
-**Status:** done (2026-12-08), awaiting the user's review
+**Status:** done (2026-12-08), accepted by the user
 
 ## Read first
 
@@ -89,3 +89,5 @@ Logs: `analysis/ticket72/mod-run1.log`, `mod-run2.log` (per-frame pan trace line
 - One behaviour to judge: after a turn, Reset Camera (L3 / F) comes back to 0° over where you were looking, since the game's camera itself has moved there.
 
 ## Comments
+
+- 2026-12-08, the user: "yes to Q40, 72 accepted". Q40 (dispatcher): after a turn, Reset Camera returns to 0° over the spot being looked at, not over the battle's starting spot. Kept as built.
