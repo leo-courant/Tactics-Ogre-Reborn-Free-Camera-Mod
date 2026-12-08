@@ -1,0 +1,21 @@
+# 78: The fade's decision takes up to 5 ms on the sky maps
+
+**What to build:** Check the frame rate on the slowest map, and if it drops, make the fade's per-frame decision faster without changing what it decides.
+
+Found by ticket 74 (offline: `mod/src/fade.c` at `4526a03` built for Linux, one performance core of this PC, `analysis/ticket74/src/sweep.c`). The decision (which Pieces fade for the cursor and every unit, and which units are Figures) runs on every frame where the view, the cursor or a unit moves, so on every frame of a turn.
+
+- Cursor and 24 units on random cells: 0.7 ms on average over all maps; over 2 ms on 27 maps; over 4 ms on 3, all sky maps at 180°: `bg111_06_c0_t00` 5.4 ms (with the one-layer list), `bg111_08_c0_t00` 4.2, `bg111_10_c0_t00` 4.2.
+- 64 units (the most the mod tracks), slowest of 20 draws: up to 17.8 ms (`bg111_06_c0_t00` at 180°).
+- On `bg111_06_c0_t00` at 180° one cell's `mark_hiders` (9 rays) takes 0.19 ms: the rays cross the sky map's Hidden Sides (24,464 new triangles against the game's 2,577).
+- Tried, same decisions, no gain: the ray grid without the faces below the lowest top (the hanging base); stopping `mark_hiders`'s rays above the highest Piece face.
+
+**Blocked by:** 73 (game lane, same file)
+
+**Status:** needs-info (2026-12-08): from ticket 74; first check 60 fps in the game (ticket 74's step 5), then build only if it drops
+
+## Acceptance
+
+- [ ] In the game: `bg111_06_c0_t00`, a battle with its full roster, turning through 180°: the fps and the mod's `ms_max` (fade switch, `tools/memscan/fade.py`).
+- [ ] If it drops below 60: a faster ray test giving the same decisions on all 266 maps (ticket 74's sweep compares them), and 60 fps there.
+
+## Comments
