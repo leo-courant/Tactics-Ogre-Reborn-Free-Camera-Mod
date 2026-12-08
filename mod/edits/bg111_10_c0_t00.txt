@@ -2,7 +2,150 @@
 #   bg111_10_c0_t00
 # Coordinates only: which of the game's own textures each new tile shows.
 mesh 13902 d1bea4be
+done
 holes sides have holes in them, at the base
+-x 2 3 18 side +x 18 1 27
+-x 2 3 19 side +x 18 1 27
+-x 2 3 20 side +x 18 1 27
+-x 2 3 21 side +x 18 1 27
+-x 2 4 18 side +x 18 1 27
+-x 2 4 19 side +x 18 1 27
+-x 2 4 20 side +x 18 1 27
+-x 2 4 21 side +x 18 1 27
+-x 2 5 18 side +x 18 1 27
+-x 2 5 19 side +x 18 1 27
+-x 2 5 20 side +x 18 1 27
+-x 2 5 21 side +x 18 1 27
+-x 2 6 17 side +x 18 1 27
+-x 2 6 18 side +x 18 1 27
+-x 2 6 19 side +x 18 1 27
+-x 2 6 20 side +x 18 1 27
+-x 2 6 21 side +x 18 1 27
+-x 18 4 2 side +z 5 18 15
+-x 18 4 3 side +z 5 18 15
+-x 18 4 4 side +z 5 18 15
+-x 18 4 5 side +z 5 18 15
+-x 18 4 6 side +z 5 18 15
+-x 18 4 7 side +z 5 18 15
+-x 18 4 8 side +z 5 18 15
+-x 18 4 9 side +z 5 18 15
+-x 18 4 10 side +z 5 18 15
+-x 18 4 11 side +z 5 18 15
+-x 18 4 12 side +z 5 18 15
+-x 18 4 13 side +z 5 18 15
+-x 18 4 14 side +z 5 18 15
+-x 18 4 15 side +z 5 18 15
+-x 18 4 16 side +z 5 18 15
+-z 0 1 23 side +z 2 26 27
+-z 0 1 24 side +z 2 26 27
+-z 0 1 25 side +z 2 26 27
+-z 0 4 24 side +z 3 23 23 m
+-z 0 4 25 side +z 3 23 24 m
+-z 0 4 26 side +z 3 23 25 m
+-z 0 4 27 side +z 3 23 26 m
+-z 0 4 28 side +z 3 23 27 m
+-z 0 6 23 side +z 2 26 27
+-z 0 7 23 side +z 2 26 27
+-z 0 7 24 side +z 2 26 27
+-z 0 7 25 side +z 2 26 27
+-z 0 7 26 side +z 2 26 27
+-z 0 8 24 side +z 2 6 24
+-z 0 8 25 side +z 2 6 25
+-z 0 9 23 side +z 2 26 27
+-z 0 9 24 side +z 2 26 27
+-z 0 9 25 side +z 2 26 27
+-z 0 9 26 side +z 2 26 27
+-z 0 10 23 side +z 2 26 27
+-z 0 10 24 side +z 2 26 27
+-z 0 10 25 side +z 2 26 27
+-z 0 10 27 side +z 2 26 27
+-z 0 11 23 side +z 2 26 27
+-z 0 11 24 side +z 2 26 27
+-z 0 11 25 side +z 2 26 27
+-z 0 12 23 side +z 2 26 27
+-z 0 12 24 side +z 2 26 27
+-z 0 12 25 side +z 2 26 27
+-z 0 12 26 side +z 2 26 27
+-z 0 13 23 side +z 2 26 27
+-z 0 13 24 side +z 2 6 24
+-z 0 13 25 side +z 2 6 25
+-z 0 13 26 side +z 2 26 27
+-z 0 14 23 side +z 2 26 27
+-z 0 14 24 side +z 2 26 27
+-z 0 15 23 side +z 2 26 27
+-z 0 15 24 side +z 2 26 27
+-z 0 15 25 side +z 2 26 27
+-z 0 15 26 side +z 2 26 27
+-z 0 16 23 side +z 2 26 27
+-z 0 16 24 side +z 2 6 24
+-z 0 16 25 side +z 2 6 25
+-z 0 16 26 side +z 2 26 27
+-z 0 17 22 side +z 2 6 24
+-z 0 17 23 side +z 2 6 25
+-z 0 17 24 side +z 2 26 27
+-z 0 17 25 side +z 2 26 27
+-z 0 18 21 side +z 2 26 27
+-z 0 18 22 side +z 3 23 23 m
+-z 0 18 23 side +z 3 23 24 m
+-z 0 18 24 side +z 3 23 25 m
+-z 0 18 25 side +z 3 23 26 m
+-z 0 18 26 side +z 3 23 27 m
+-z 0 19 21 side +z 2 26 27
+-z 0 19 22 side +z 2 6 24
+-z 0 19 23 side +z 2 6 25
+-z 0 19 24 side +z 2 26 27
+-z 0 20 24 side +z 2 26 27
+-z 0 20 25 side +z 2 26 27
+-z 0 21 24 side +z 2 26 27
+-z 0 21 25 side +z 2 6 24
+-z 0 21 26 side +z 2 6 25
+-z 0 21 27 side +z 2 26 27
+-z 0 22 24 side +z 2 26 27
+-z 0 22 25 side +z 2 6 24
+-z 0 22 26 side +z 2 6 25
+-z 0 22 27 side +z 2 26 27
+-z 0 23 24 side +z 3 23 23 m
+-z 0 23 25 side +z 3 23 24 m
+-z 0 23 26 side +z 3 23 25 m
+-z 0 23 27 side +z 3 23 26 m
+-z 0 23 28 side +z 3 23 27 m
+-z 0 24 24 side +z 2 26 27
+-z 0 24 25 side +z 2 6 24
+-z 0 24 26 side +z 2 6 25
+-z 0 24 27 side +z 2 26 27
+-z 0 25 24 side +z 2 26 27
+-z 0 25 25 side +z 2 6 24
+-z 0 25 26 side +z 2 6 25
+-z 0 27 23 side +z 2 26 27
+-z 0 27 25 side +z 2 26 27
+-z 0 27 26 side +z 2 26 27
+-z 0 27 27 side +z 2 26 27
+-z 1 18 20 side +z 5 19 13
+-z 2 17 17 side +z 5 19 13
+-z 2 18 15 side +z 5 19 13
+-z 2 18 18 side +z 9 18 7
+-z 2 18 19 side +z 5 19 13
+-z 2 19 17 side +z 5 19 13
+-z 2 19 19 side +z 2 26 27
+-z 4 18 2 side +z 5 18 15 m
+-z 4 18 3 side +z 5 18 15 m
+-z 4 18 4 side +z 5 18 15 m
+-z 4 18 5 side +z 5 18 15 m
++x 19 4 2 side +z 5 18 15 m
++x 19 4 3 side +z 5 18 15 m
++x 19 4 4 side +z 5 18 15 m
++x 19 4 5 side +z 5 18 15 m
++x 19 4 6 side +z 5 18 15 m
++x 19 4 7 side +z 5 18 15 m
++x 19 4 8 side +z 5 18 15 m
++x 19 4 9 side +z 5 18 15 m
++x 19 4 10 side +z 5 18 15 m
++x 19 4 11 side +z 5 18 15 m
++x 19 4 12 side +z 5 18 15 m
++x 19 4 13 side +z 5 18 15 m
++x 19 4 14 side +z 5 18 15 m
++x 19 4 15 side +z 5 18 15 m
++z 5 18 2 side +z 5 18 15
 +z 9 10 16 side +z 9 10 17
 base 10 7 16
 base 10 8 16
@@ -44,3 +187,5 @@ base 24 8 2
 base 24 9 4
 base 9 7 17
 base 9 8 17
+foot 18 4 2
+foot 8 9 8
