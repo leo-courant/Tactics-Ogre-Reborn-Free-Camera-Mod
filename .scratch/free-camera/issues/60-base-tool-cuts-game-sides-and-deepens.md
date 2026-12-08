@@ -11,7 +11,7 @@ Decided by the user on 2026-12-07, in ticket 58's interview. No pink overlay: th
 
 **Blocked by:** 59
 
-**Status:** in progress (2026-12-08): previews ready, awaiting the user's review
+**Status:** in progress (2026-12-08): merged in 4526a03 and tried by the user in the editor ("everything else is good"); one look in the game left, when the other session frees the game
 
 ## Notes
 
@@ -82,3 +82,4 @@ Offline only: the game was not run. Branch `ticket-60` (worktree `../tor-60`, co
 3. Ticket 61: the user shapes the maps in `make editor`.
 
 ## Comments
+- 2026-12-08, the user, after trying the tool in `make editor`: "everything else is good". The faults they found are in the generator, not the tool: ticket 75. They want the water column in their first screenshot to go down to the base map's level (`analysis/ticket61/user/1-water-column-down-green.png`). That is a deepen in the editor, which is theirs to do (ADR 0006).
