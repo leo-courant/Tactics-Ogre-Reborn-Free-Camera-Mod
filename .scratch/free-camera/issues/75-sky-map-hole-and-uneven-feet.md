@@ -9,7 +9,7 @@ Find the cells, find the cause, and fix both with general rules (ADR 0006: no pe
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-08): approved by the user; merge of branch ticket-75 (f1015e0) waits for the other session's go-ahead
+**Status:** done (2026-12-08): merged as 52c64c1
 
 ## The user's rules (tickets 59 and 70)
 
@@ -70,3 +70,4 @@ Find the cells, find the cause, and fix both with general rules (ADR 0006: no pe
 ## Comments
 - 2026-12-08, dispatcher: previews checked and published (https://claude.ai/artifact/JqWESPskq1qzQ9G2eGgVht).
 - 2026-12-08, the user: "ticket 75 approved".
+- 2026-12-08, dispatcher: merged as 52c64c1 with the other session's go-ahead. No game run: only `bg111_03`, `_08` and `_09` change, 3 cells, offline-checked.
