@@ -11,7 +11,7 @@ Found by ticket 74 (offline: `mod/src/fade.c` at `4526a03` built for Linux, one 
 
 **Blocked by:** 73 (game lane, same file)
 
-**Status:** needs-info (2026-12-08): from ticket 74; first check 60 fps in the game (ticket 74's step 5), then build only if it drops
+**Status:** done (2026-12-08): 60 fps in the game on the worst sky map (ticket 76), nothing to build
 
 ## Acceptance
 
@@ -22,3 +22,5 @@ Found by ticket 74 (offline: `mod/src/fade.c` at `4526a03` built for Linux, one 
 
 - 2026-12-08, from ticket 73 (in the game): the fade decision's slowest frame reached 11.3 ms once during a stick turn on the hillside town `bg000_50_c0_t00` (ticket 67 saw 2.4 ms there; Almorica 1.4 ms, the walled yard 1.6 ms). The frame rate stayed at 60. Same question as this ticket: measure it with the sky maps in the game before building anything.
 - 2026-12-08, from ticket 76 (in the game, ticket 76's build): `bg111_06_c0_t00` swapped in for Almorica, Almorica's roster (12 units), sweeps 135° → 225° by 0.5° every 12 ms (about 41° a second) on the battle camera, `yaw.py`'s way (`analysis/ticket76/src/watch.py`). Three sweeps: 60.2, 60.0 and 59.9 fps. The decision took at most 1.58, 3.29 and 1.93 ms; `ms_max` 3.29 ms over the runs. At 180°, 6 to 7 Pieces fading, 1.26 to 1.76 ms on the frame the view reached it. At rest at 180°: 60.01 fps. No drop below 60 with this roster; the offline 5.4 ms (24 units) and 17.8 ms (64 units) need more units than this battle has. The sweeps ran during the guests' and enemies' turns, on the battle camera; sweeps that fell on a dialogue (camera slot 1, which the mod doesn't turn) were left out. Not measured: a real stick turn (Denam's turn wasn't reached).
+
+- 2026-12-08, dispatcher: closed without building, as this ticket planned: in the game (ticket 76) `bg111_06_c0_t00` held 60 fps (59.9 to 60.2) turning 135° to 225°, the decision at most 3.29 ms. Reopen only if a real stick turn on a sky map drops below 60.
