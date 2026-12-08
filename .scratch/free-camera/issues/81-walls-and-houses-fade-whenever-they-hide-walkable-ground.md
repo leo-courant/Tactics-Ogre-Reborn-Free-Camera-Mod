@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q45, "yes"), after ticket 77: "I jus
 
 **Blocked by:** none for the offline check (offline lane). The port and the game check use the game lane.
 
-**Status:** in progress (2026-12-08): the user picked the new rule without 11 × 11 (Q47); port and game check
+**Status:** done (2026-12-08), awaiting the user's review
 
 ## What to do
 
@@ -135,11 +135,66 @@ Then the numbers, the flagged maps, and every map in a closed table.
 - jump rules (walkable means any cell with a top);
 - Figures behind side caps (faces only, as in ticket 77).
 
+## Step 4: the port and the game check (2026-12-08)
+
+**What was built** (`mod/src/fade.c`):
+- **The decision** (`decide`) is `decide_fast` from the offline run. It casts rays from 5 points on every cell with a
+  top through a grid of the Pieces' faces only (`F->pg`), skips Pieces already fading and stops above the highest Piece
+  still solid (`ptop`). A Piece fades when it lies in front of 2 of a cell's 5 points (`HIDE_POINTS`).
+- **Worked out when the view changes.** The decision is cached on the view (eye direction, rule, turned, hold). The
+  Figures are cached on the view and the units. At rest nothing is worked out again.
+- **Removed:** the cursor (`BATTLE_CURSOR`, the cursor and offset fields), the unit height test (`UNIT_H`, `UNIT_TILE`),
+  `mark_hiders`, `hide_hit`, and the hold's drop when the cursor or a unit moved. The units are read only for the
+  Figures (`battle_units`).
+- **Kept:** the 10° hold, the 0.2 s fade, 50% in one layer, caps and side caps, the depth test, nothing at 0°, Figures.
+- `tools/memscan/fade.py` reads the new fields: `decisions`, `decide_ms`, `decide_ms_max`.
+- ADR 0008, ticket 69's spec, `docs/mod.md` and `GLOSSARY.md` describe the new rule.
+
+**Checks offline** (`analysis/ticket81/port/`: `ref81.c` is the offline rule, `port81.c` the mod's `fade.c` with
+stubs, `check.sh` diffs them):
+- All 266 maps, 5° to 355° every 5°: **0 differences**, both for the bare decision (18,886) and for the held state
+  turning up and down through `frame()` (37,772). 6,653 held states differ from the bare decision, so the hold was
+  exercised. 7 maps have no Pieces.
+- Decision on one core: 0.28 ms on average, 2.30 ms at worst (`bg000_50_c0_t00` 185°); none over 4 ms. At rest: 1
+  decision in 10 frames.
+
+**Checks in the game** (save 001, muted, maps swapped in for Almorica's files, angles with `yaw.py`; "before" is
+`analysis/ticket76/dinput8-tested.dll`, HEAD's build, in a separate run):
+
+| map (Pieces) | angle | fading before | fading now | Figures | picture changed | decision ms |
+|---|---|---|---|---|---|---|
+| Almorica (9) | 90° / 180° / 270° | 1 / 3 / 2 | 5 / 8 / 7 | 0 / 2 / 1 | 2.7 / 3.5 / 3.4% | 0.56 / 0.27 / 0.25 |
+| hillside town (26) | 90° / 180° / 200° / 270° | 2 / 5 / 6 / 6 | 18 / 24 / 25 / 24 | 2 / 7 / 9 / 2 | 7.8 / 4.9 / 5.0 / 4.8% | 1.62 / 3.37 / 2.39 / 1.34 |
+| `bg019_01_c1_t00` (4) | 45°…315° | — | 1, 1, 2, 2, 4, 4, 4 | | 8.8% at 315° vs off | ≤ 0.27 |
+| `bg320_45_c4_t00` (5) | 45°…315° | — | 4, 4, 4, 3, 4, 3, 3 | | 15.5% at 315° vs off | ≤ 1.05 |
+| `bg300_53_c0_t00` (17) | 45°…315° | — | 12, 17, 17, 17, 16, 15, 13 | | 7.5% at 270° vs off | ≤ 1.34 |
+| `bg320_64_c4_t00` (12) | 45°…315° | — | 9, 10, 12, 11, 12, 10, 9 | | 7.3% at 45° vs off | ≤ 1.42 |
+
+- **Same as offline:** Almorica 71 of 71 angles (a 5° sweep), `bg300_53_c0_t00` 71 of 71, the town 70 of 71, and all
+  45° steps on the other three maps. The one difference: the town at exactly 90.0°, where Piece 6 fades offline but
+  only from 91° in the game. At a Quarter Angle the rays run through cell corners and a grazing hit tips on the last
+  digit of the eye vector (noted in ADR 0008; nothing to fix).
+- **60 fps** while turning on every map (stick turns and sweeps: 60.0 to 60.2 fps). Turning works out a decision on
+  every frame (299 in 300); the slowest is 3.37 ms in the town (the whole frame's fade work 3.89 ms).
+- **0°** after Reset Camera: nothing fades (Almorica, the town, `bg320_64_c4_t00`); Figures still show.
+- **Raised ground** (ticket 71 / 74's fault 4) on `bg320_64_c4_t00`: ticket 71's ground test calls 7 of its 12 Pieces
+  ground. At 45° 5 of them fade (41 of the 86 fading cells), at 135°, 180° and 225° 46 cells. They now fade at every
+  turned angle, not only while they hide a unit.
+
+**DLL:** `analysis/ticket81/dinput8-tested.dll` (sha256 `2c46323d…`), byte-identical to the committed build.
+
+**Preview page:** `analysis/ticket81/page-game/index.html`: Almorica 180° and the town 200° before and now,
+`bg019_01_c1_t00` 315° (veil), `bg320_64_c4_t00` 45° fade off and now (raised ground), `bg300_53_c0_t00` 270°.
+
+**State left:** the game is stopped. The game folder is as found: no DLL or edits folder, ini and log put back,
+Almorica's two map files restored and hash-checked against `found/state.txt`, saves hashed before and after
+(unchanged). `mod/edits/` was only read.
+
 ## Acceptance
 
-- [ ] Offline table over all 266 maps and a preview page; the user picks.
-- [ ] Ported; in the game: Almorica, the hillside town `bg000_50_c0_t00` and the worst flagged maps, at 90°, 180° and 270°, plus a turn; 60 fps; nothing fades at 0°.
-- [ ] ADR 0008, ticket 69's spec, `docs/mod.md` and `GLOSSARY.md` updated.
+- [x] Offline table over all 266 maps and a preview page; the user picks.
+- [x] Ported; in the game: Almorica, the hillside town `bg000_50_c0_t00` and the worst flagged maps, at 90°, 180° and 270°, plus a turn; 60 fps; nothing fades at 0°.
+- [x] ADR 0008, ticket 69's spec, `docs/mod.md` and `GLOSSARY.md` updated.
 
 ## Comments
 
@@ -149,3 +204,9 @@ Then the numbers, the flagged maps, and every map in a closed table.
     for the pick.
 
 - 2026-12-08, the user (Q47, page https://claude.ai/artifact/6WsRZNThn5nszNu5cwqCzJ): "new rule without wide buildings, go ahead". The 7 × 7 opening stays; port with the faster decision (rays tested against Pieces only, Pieces already fading skipped).
+
+- 2026-12-08, agent: step 4 done (above). The port matches the offline rule on all 266 maps (0 differences); in the
+  game 60 fps, decision at most 3.4 ms (the town), nothing at 0°. Page `analysis/ticket81/page-game/index.html`.
+  - Question for the user: raised ground (blocks of ground 2+ steps high) counts as a Piece and now fades at every
+    turned angle (`bg320_64_c4_t00`: 5 of 9 fading Pieces at 45°). Keep it in the fade, or keep it solid using ticket
+    71's ground test (those blocks would hide some ground again)?

@@ -12,21 +12,28 @@
  * faces above that height (a face belongs to the cell behind it) are the
  * Piece's, those below stay drawn as before. Nothing is set per map.
  *
- * What fades. Each frame of a turned view: every Piece one of whose faces lies
- * between the eye and the cursor's cell or a unit's cell (its top, or up a
- * unit's height above it), at least 2 steps above that cell's top, fades. The
- * test casts rays toward the eye through a grid of the faces the view draws
- * (the game's and the Hidden Sides), counting faces turned toward the eye, as
- * the game culls the rest. Plain terrain never fades. Each Piece fades in or
- * out over 0.2 s. At exactly 0 degrees (the game's own view) nothing fades;
- * heading back to 0 the Pieces fade out on the way.
+ * What fades (ticket 81, the user's pick Q47). In a turned view, every Piece
+ * that hides walkable ground fades, wherever the cursor and the units are:
+ * the decision depends on the view alone, and is made again only when the
+ * view changes. Walkable ground is every cell with a top. A Piece hides a cell
+ * when it lies in front of at least 2 of the cell's 5 points (its middle and
+ * four points 0.3 from it diagonally, on its top): one of its faces between
+ * the point and the eye, at least 2 steps above the cell's top, not in the
+ * cell's own column. A Piece doesn't fade for its own cells (its tops fade
+ * with it). The test casts rays toward the eye through a grid of the Pieces'
+ * faces only (the game's and the Hidden Sides the view draws), counting faces
+ * turned toward the eye, as the game culls the rest; a ray skips the Pieces
+ * already fading and stops above the highest one still solid. Checked offline
+ * on all 266 battle maps against the plain test (every face; ticket 81). Plain
+ * terrain never fades. Each Piece fades in or out over 0.2 s. At exactly 0
+ * degrees (the game's own view) nothing fades; heading back to 0 the Pieces
+ * fade out on the way.
  *
  * The hold (ticket 76, checked offline on every map in ticket 74). A Piece
  * that stops hiding keeps fading until the view has turned 10 degrees past
- * the angle where it last hid the cursor or a unit, either way round, so a
- * turn doesn't make it blink (fade, come back, fade within a few degrees).
- * Only a turn holds: when the cursor or a unit moves, the holds are dropped
- * and the rule decides afresh, as without them; at 0 nothing fades.
+ * the angle where it last hid walkable ground, either way round, so a turn
+ * doesn't make it blink (fade, come back, fade within a few degrees). With no
+ * rule (0 degrees, the way back to it) every hold drops.
  *
  * How. A faded Piece is drawn at alpha 0.5 after the rest of the map, with the
  * game's own render commands (ticket 66): flags pushed, 0x80 on (blending),
@@ -60,11 +67,10 @@
  * second draw has just written (0x02 left off, compare 8, always; no depth
  * writes) and puts the compare back after.
  *
- * Where the game keeps the cursor and the units: the battle object, a pointer
- * at +0x1b0 of the global the getter at 0x345180 loads (0xd6ab80); the
- * cursor's cell at battle +0x1cc0 (x, z as shorts), the draw-list manager at
- * battle +0x1b40 (docs/camera-code.md). A unit (vtable 0x687e58) has its tile
- * at +0x14 and its position at +0x20.
+ * Where the game keeps the units (for the Figures only): the battle object, a
+ * pointer at +0x1b0 of the global the getter at 0x345180 loads (0xd6ab80);
+ * the draw-list manager at battle +0x1b40 (docs/camera-code.md). A unit
+ * (vtable 0x687e58) has its position at +0x20.
  *
  * Analysis switch: the struct after the marker TORFC-FADE-SWCH;
  * tools/memscan/fade.py reads and sets it in the running game. No Direct3D 11
@@ -83,10 +89,10 @@
 #include "yaw.h"
 
 #define STEP 0.40824829f /* one height step, world units */
-#define UNIT_H 1.4f      /* a unit's height */
 #define OPEN_R 3         /* the opening's square: 7 x 7 cells */
 #define PIECE_STEPS 2.0f /* a Piece's cells stand this far above their opening */
 #define HIDE_STEPS 2.0f  /* a face hides a cell when this far above its top */
+#define HIDE_POINTS 2    /* a Piece hides a cell when in front of this many of its 5 points */
 #define MAX_UNITS 64
 #define LAYER_CELL 0.1f /* the one-layer raster's cell, world units across the view */
 #define LAYER_EPS 0.03f
@@ -110,22 +116,21 @@ static volatile struct {
     int32_t side_caps;    /* 1 the caps close the faded Pieces' sides too (ticket 76) */
     /* written */
     uint32_t frames, pieces, fading, held, faded_tris, dropped_tris, figures_drawn, units;
+    uint32_t decisions; /* the decisions made (each a change of view) since start */
     uint32_t fading_set[FADE_STATS]; /* the Pieces fading (k > 0), Piece p at bit p % 32 of word p / 32 */
-    int32_t cursor[2];
-    float ms, ms_max; /* the last frame's decision, and the most since the map loaded */
-    float offset[2];  /* a unit's position minus its tile */
+    float ms, ms_max; /* the last frame's work (the decision when the view changed, the Figures), and the most */
+    float decide_ms, decide_ms_max; /* the last decision alone, and the most */
     float fig_rgb[3]; /* a Figure's colour (analysis: a tint shows which units are Figures) */
     int32_t fig_cells[8][2]; /* written: the first Figures' cells */
     float fig_why[8][6];     /* written: for each, its height, its cell's top, and the face in front: ref, cell x, z, y */
 } sw = {"TORFC-FADE-SWCH", 1, 0.5f, 0.35f, 0.2f, 1, 1, 0, 0x80, 0x03, 0x80, 0x01, 10.0f, 1, 0, 0, 0, 0, 0, 0, 0, 0,
-        {0, 0}, {-1, -1}, 0, 0, {0.5f, 0.5f}, {1, 1, 1}, {{0}}, {{0}}};
+        0, {0, 0}, 0, 0, 0, 0, {1, 1, 1}, {{0}}, {{0}}};
 
 /* The getter 0x345180: lea rcx, [global]; jmp; then the next function. */
 static const char BATTLE_PATTERN[] =
     "48 8D 0D ?? ?? ?? ?? E9 ?? ?? ?? ?? CC CC CC CC 48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 63 DA 48 8B "
     "F9 48 8D 54 24 20";
 #define BATTLE_AT 0x1b0
-#define BATTLE_CURSOR 0x1cc0
 #define BATTLE_MANAGER 0x1b40
 /* The unit constructor 0x33d4c0: lea rax, [vtable] at +0x2f. */
 static const char UNIT_CTOR_PATTERN[] =
@@ -139,7 +144,6 @@ static const char LIST_DRAW_PATTERN[] =
 #define MANAGER_COUNT 0x7c0
 #define MANAGER_MAX (MANAGER_COUNT / 8)
 #define OBJECT_ACTIVE 0x10
-#define UNIT_TILE 0x14
 #define UNIT_POS 0x20
 
 static uint8_t *battle_global;
@@ -151,6 +155,13 @@ static list_draw_fn list_draw;
 static const uint8_t *figure_obj[MAX_UNITS];
 static int nfigures;
 static ULONGLONG figures_at; /* when they were worked out: older than a few frames, none (the map is gone) */
+
+/* A ray grid, one cell a world unit (the map's rx0, rz0, rw, rd): triangles by the cells their footprint overlaps. */
+typedef struct {
+    int *start, *idx; /* per grid cell: its triangles (refs) */
+    float *top;       /* per grid cell: the highest point of its triangles */
+    float ytop;       /* the highest of all */
+} ray_grid;
 
 typedef struct {
     const hs_vertex *mesh; /* geometry: the hook's copy of the game's mesh */
@@ -171,18 +182,20 @@ typedef struct {
     int *cstart;          /* npieces + 1, in triangles */
     hs_vertex *sides;     /* per Piece in turn, its side caps' triangles (ticket 76) */
     int *sstart;          /* npieces + 1, in triangles */
-    /* the ray grid, one cell a world unit: every triangle by the cells its footprint overlaps */
-    float rx0, rz0, ytop;
+    /* the ray grids: every face (the Figures), the Pieces' faces only (the decision) */
+    float rx0, rz0;
     int rw, rd;
-    int *rstart, *ridx;
-    float *rtop; /* per grid cell: the highest point of its triangles */
+    ray_grid all, pg;
+    float *ptop; /* per Piece: its faces' highest point */
+    /* the decision's scratch */
+    uint32_t ray, *stamp; /* per Piece: the last ray that counted it */
+    int *cnt, *touched;   /* per Piece: the cell's points it hides; the Pieces counted for the cell */
     /* per frame */
     float *k;      /* per Piece: 0 solid .. 1 faded */
     uint8_t *want; /* per Piece: it should fade */
     uint8_t *was;  /* per Piece: k > 0 when the layer list was made */
-    float *hid_at; /* per Piece: the view's angle (degrees) where it last hid the cursor or a unit */
-    uint8_t *hid;  /* per Piece: hid_at holds (dropped when the cursor or a unit moves) */
-    uint32_t who;  /* the cursor and the units the holds were made for */
+    float *hid_at; /* per Piece: the view's angle (degrees) where it last hid walkable ground */
+    uint8_t *hid;  /* per Piece: hid_at holds */
     LONGLONG last;
     /* the draws' vertices: the renderer reads them when it plays the frame's commands, after the hook
        returns, so each draw has its own, sized once (never freed while the map is drawn) */
@@ -194,7 +207,8 @@ typedef struct {
     float *zb;
     size_t zbcap;
     int logged;
-    uint32_t key; /* what the last decision was made from */
+    uint32_t view; /* the view the last decision was made for */
+    uint32_t who;  /* the view and the units the last Figures were worked out for */
     int decided, nfig;
     const uint8_t *fig[MAX_UNITS];
 } fade_map;
@@ -382,31 +396,35 @@ static int side_caps(fade_map *F, hs_vertex *out, const float (*texel)[2])
     return n;
 }
 
+static int piece_of_ref(const fade_map *F, int ref);
+
+/* The ray grids: F->all with every triangle, then F->pg with the Pieces' only, and each Piece's highest point. */
 static int grid_build(fade_map *F)
 {
     int tot = F->ntg + F->ntn;
     float x0 = INFINITY, z0 = INFINITY, x1 = -INFINITY, z1 = -INFINITY;
-    F->ytop = -INFINITY;
+    ray_grid *G = &F->all;
+    G->ytop = -INFINITY;
     for (int r = 0; r < tot; r++) {
         const hs_vertex *v = tri_of(F, r < F->ntg ? r : -1 - (r - F->ntg));
         for (int j = 0; j < 3; j++)
             x0 = fminf(x0, v[j].pos[0]), x1 = fmaxf(x1, v[j].pos[0]), z0 = fminf(z0, v[j].pos[2]),
-            z1 = fmaxf(z1, v[j].pos[2]), F->ytop = fmaxf(F->ytop, v[j].pos[1]);
+            z1 = fmaxf(z1, v[j].pos[2]), G->ytop = fmaxf(G->ytop, v[j].pos[1]);
     }
     if (!(x1 >= x0) || !(z1 >= z0) || x1 - x0 > 4096 || z1 - z0 > 4096)
         return 0;
     F->rx0 = floorf(x0) - 1, F->rz0 = floorf(z0) - 1;
     F->rw = (int)(x1 - F->rx0) + 2, F->rd = (int)(z1 - F->rz0) + 2;
     int nc = F->rw * F->rd;
-    F->rstart = calloc((size_t)nc + 1, sizeof(int));
-    F->rtop = malloc(sizeof(float) * (size_t)nc);
+    G->start = calloc((size_t)nc + 1, sizeof(int));
+    G->top = malloc(sizeof(float) * (size_t)nc);
     int *fill = calloc((size_t)nc + 1, sizeof(int));
-    if (!F->rstart || !F->rtop || !fill) {
+    if (!G->start || !G->top || !fill) {
         free(fill);
         return 0;
     }
     for (int i = 0; i < nc; i++)
-        F->rtop[i] = -INFINITY;
+        G->top[i] = -INFINITY;
     for (int pass = 0; pass < 2; pass++) {
         for (int r = 0; r < tot; r++) {
             int ref = r < F->ntg ? r : -1 - (r - F->ntg);
@@ -420,23 +438,53 @@ static int grid_build(fade_map *F)
                 for (int x = cx0 < 0 ? 0 : cx0; x <= cx1 && x < F->rw; x++) {
                     int c = z * F->rw + x;
                     if (!pass) {
-                        F->rstart[c + 1]++;
-                        F->rtop[c] = fmaxf(F->rtop[c], yt);
+                        G->start[c + 1]++;
+                        G->top[c] = fmaxf(G->top[c], yt);
                     } else {
-                        F->ridx[F->rstart[c] + fill[c]++] = ref;
+                        G->idx[G->start[c] + fill[c]++] = ref;
                     }
                 }
         }
         if (!pass) {
             for (int i = 0; i < nc; i++)
-                F->rstart[i + 1] += F->rstart[i];
-            if (!(F->ridx = malloc(sizeof(int) * (size_t)(F->rstart[nc] + 1)))) {
+                G->start[i + 1] += G->start[i];
+            if (!(G->idx = malloc(sizeof(int) * (size_t)(G->start[nc] + 1)))) {
                 free(fill);
                 return 0;
             }
         }
     }
     free(fill);
+    /* the Pieces' faces only, in the same order */
+    ray_grid *P = &F->pg;
+    P->start = calloc((size_t)nc + 1, sizeof(int));
+    P->top = malloc(sizeof(float) * (size_t)nc);
+    P->idx = malloc(sizeof(int) * (size_t)(G->start[nc] + 1));
+    if (!P->start || !P->top || !P->idx)
+        return 0;
+    P->ytop = -INFINITY;
+    int n = 0;
+    for (int c = 0; c < nc; c++) {
+        P->start[c] = n, P->top[c] = -INFINITY;
+        for (int i = G->start[c]; i < G->start[c + 1]; i++) {
+            int ref = G->idx[i];
+            if (piece_of_ref(F, ref) < 0)
+                continue;
+            const hs_vertex *v = tri_of(F, ref);
+            float y = fmaxf(v[0].pos[1], fmaxf(v[1].pos[1], v[2].pos[1]));
+            P->idx[n++] = ref, P->top[c] = fmaxf(P->top[c], y), P->ytop = fmaxf(P->ytop, y);
+        }
+    }
+    P->start[nc] = n;
+    for (int p = 0; p < F->npieces; p++)
+        F->ptop[p] = -INFINITY;
+    for (int r = 0; r < tot; r++) {
+        int ref = r < F->ntg ? r : -1 - (r - F->ntg), p = piece_of_ref(F, ref);
+        if (p < 0)
+            continue;
+        const hs_vertex *v = tri_of(F, ref);
+        F->ptop[p] = fmaxf(F->ptop[p], fmaxf(v[0].pos[1], fmaxf(v[1].pos[1], v[2].pos[1])));
+    }
     return 1;
 }
 
@@ -447,7 +495,9 @@ void fade_free(void *fade)
         return;
     free(F->top), free(F->pid), free(F->lev), free(F->gcol), free(F->ncol), free(F->gpiece), free(F->npiece);
     free(F->norder), free(F->nstart), free(F->nf), free(F->caps), free(F->cstart), free(F->sides), free(F->sstart);
-    free(F->rstart), free(F->ridx), free(F->rtop), free(F->k), free(F->want), free(F->was), free(F->hid_at), free(F->hid);
+    free(F->all.start), free(F->all.idx), free(F->all.top), free(F->pg.start), free(F->pg.idx), free(F->pg.top);
+    free(F->ptop), free(F->stamp), free(F->cnt), free(F->touched);
+    free(F->k), free(F->want), free(F->was), free(F->hid_at), free(F->hid);
     free(F->opaque), free(F->faded), free(F->keep), free(F->zb);
     free(F);
 }
@@ -510,10 +560,13 @@ void *fade_prepare(const hs_vertex *mesh, int count, const hs_faces *faces)
     int np = F->npieces;
     F->k = calloc((size_t)np + 1, sizeof(float)), F->want = calloc((size_t)np + 1, 1), F->was = calloc((size_t)np + 1, 1);
     F->hid_at = calloc((size_t)np + 1, sizeof(float)), F->hid = calloc((size_t)np + 1, 1);
+    F->ptop = calloc((size_t)np + 1, sizeof(float)), F->stamp = calloc((size_t)np + 1, sizeof(uint32_t));
+    F->cnt = calloc((size_t)np + 1, sizeof(int)), F->touched = calloc((size_t)np + 1, sizeof(int));
     F->nstart = calloc((size_t)np + 2, sizeof(int)), F->cstart = calloc((size_t)np + 2, sizeof(int));
     F->norder = malloc(sizeof(int) * (size_t)(F->ntn + 1));
     F->nf = malloc(sizeof(hs_vertex) * (size_t)(3 * F->ntn + 3));
-    if (!F->k || !F->want || !F->was || !F->hid_at || !F->hid || !F->nstart || !F->cstart || !F->norder || !F->nf)
+    if (!F->k || !F->want || !F->was || !F->hid_at || !F->hid || !F->ptop || !F->stamp || !F->cnt || !F->touched ||
+        !F->nstart || !F->cstart || !F->norder || !F->nf)
         goto fail;
     /* the new faces by group: no Piece first, then each Piece */
     for (int t = 0; t < F->ntn; t++)
@@ -629,10 +682,12 @@ fail:
 
 typedef int (*hit_fn)(fade_map *F, void *ctx, int ref, float y);
 
-/* Calls fn for each face turned toward d that the ray from p along d crosses
- * (hits a little past p), until fn returns nonzero. turned: the faces a turned
- * view draws, else the Default View's. */
-static void ray_walk(fade_map *F, const float p[3], const float d[3], int turned, hit_fn fn, void *ctx)
+/* Calls fn for each face of grid G turned toward d that the ray from p along d
+ * crosses (hits a little past p), until fn returns nonzero. turned: the faces
+ * a turned view draws, else the Default View's. skip (or NULL): per Piece, its
+ * faces are passed over. The ray stops once above ytop going up. */
+static void ray_walk(fade_map *F, const ray_grid *G, const float p[3], const float d[3], int turned, const uint8_t *skip,
+                     float ytop, hit_fn fn, void *ctx)
 {
     float fx = p[0] - F->rx0, fz = p[2] - F->rz0;
     int cx = (int)floorf(fx), cz = (int)floorf(fz);
@@ -644,13 +699,15 @@ static void ray_walk(fade_map *F, const float p[3], const float d[3], int turned
     const hs_faces *hf = F->faces;
     for (int steps = 0; steps < 8192; steps++) {
         float y_in = p[1] + d[1] * t;
-        if (y_in > F->ytop + 0.1f && d[1] >= 0)
+        if (y_in > ytop + 0.1f && d[1] >= 0)
             return;
         if (cx >= 0 && cz >= 0 && cx < F->rw && cz < F->rd) {
             int cell = cz * F->rw + cx;
-            if (!(d[1] > 0 && y_in > F->rtop[cell] + 1e-3f))
-                for (int i = F->rstart[cell]; i < F->rstart[cell + 1]; i++) {
-                    int ref = F->ridx[i];
+            if (!(d[1] > 0 && y_in > G->top[cell] + 1e-3f))
+                for (int i = G->start[cell]; i < G->start[cell + 1]; i++) {
+                    int ref = G->idx[i], sp;
+                    if (skip && (sp = piece_of_ref(F, ref)) >= 0 && skip[sp])
+                        continue;
                     if (ref >= 0 ? turned && hf->hidden && hf->hidden[ref] : !turned && hf->turned && hf->turned[-1 - ref])
                         continue;
                     const hs_vertex *v = tri_of(F, ref);
@@ -694,25 +751,83 @@ static int piece_of_ref(const fade_map *F, int ref)
     return ref >= 0 ? F->gpiece[ref] : F->npiece[-1 - ref];
 }
 
+/* ---- what fades: the Pieces that hide walkable ground ---- */
+
+typedef struct {
+    int cell, own; /* the cell, and its own Piece (or -1) */
+    float floor;   /* a face this high or more hides */
+    uint32_t ray;
+    int nt; /* the Pieces counted for the cell, in F->touched */
+} ground_ctx;
+
+/* A Piece's face at least HIDE_STEPS above the cell's top, not in the cell's own column or Piece: counted once a ray. */
+static int ground_hit(fade_map *F, void *ctx, int ref, float y)
+{
+    ground_ctx *g = ctx;
+    if (y < g->floor || col_of_ref(F, ref) == g->cell)
+        return 0;
+    int p = piece_of_ref(F, ref);
+    if (p < 0 || p == g->own || F->stamp[p] == g->ray)
+        return 0;
+    F->stamp[p] = g->ray;
+    if (F->cnt[p]++ == 0)
+        F->touched[g->nt++] = p;
+    return 0;
+}
+
+/* F->want: every Piece in front of HIDE_POINTS or more of the 5 points of a cell with a top, for the view toward d.
+ * The rays walk the Pieces' grid, skip the Pieces already fading (once one fades it stays so for this view) and
+ * stop above the highest Piece still solid; a cell no Piece still solid stands high enough above is passed over.
+ * The same answer as testing every face (ticket 81, offline on all 266 maps). */
+static void decide(fade_map *F, const float d[3])
+{
+    int nc = F->gw * F->gd, np = F->npieces, left = np;
+    memset(F->want, 0, (size_t)np + 1);
+    float ytop = -INFINITY;
+    for (int p = 0; p < np; p++)
+        ytop = fmaxf(ytop, F->ptop[p]);
+    static const float off[5][2] = {{0, 0}, {-0.3f, -0.3f}, {0.3f, -0.3f}, {-0.3f, 0.3f}, {0.3f, 0.3f}};
+    for (int c = 0; c < nc && left; c++) {
+        if (F->top[c] == -INFINITY)
+            continue;
+        float T = F->top[c];
+        if (T + HIDE_STEPS * STEP - 1e-3f > ytop) /* nothing left high enough to hide it */
+            continue;
+        float mx = (float)(c % F->gw + F->gx0) + 0.5f, mz = (float)(c / F->gw + F->gz0) + 0.5f;
+        ground_ctx g = {c, F->pid[c], T + HIDE_STEPS * STEP - 1e-3f, 0, 0};
+        for (int i = 0; i < 5; i++) {
+            if (++F->ray == 0) { /* wrapped: no stamp may match a new ray */
+                memset(F->stamp, 0, sizeof(uint32_t) * (size_t)(np + 1));
+                F->ray = 1;
+            }
+            g.ray = F->ray;
+            float p[3] = {mx + off[i][0], T + 0.02f, mz + off[i][1]};
+            ray_walk(F, &F->pg, p, d, 1, F->want, ytop, ground_hit, &g);
+        }
+        int changed = 0;
+        for (int i = 0; i < g.nt; i++) {
+            int p = F->touched[i];
+            if (F->cnt[p] >= HIDE_POINTS && !F->want[p])
+                F->want[p] = 1, left--, changed = 1;
+            F->cnt[p] = 0;
+        }
+        if (changed) {
+            ytop = -INFINITY;
+            for (int p = 0; p < np; p++)
+                if (!F->want[p])
+                    ytop = fmaxf(ytop, F->ptop[p]);
+        }
+    }
+}
+
+/* ---- Figures ---- */
+
 typedef struct {
     int cell;
-    float floor; /* a face this high or more hides */
     int hit;
     int ref; /* the face that hid it */
     float y;
 } hide_ctx;
-
-/* What fades: a Piece's face at least HIDE_STEPS above the cell's top. */
-static int hide_hit(fade_map *F, void *ctx, int ref, float y)
-{
-    hide_ctx *h = ctx;
-    if (y < h->floor || col_of_ref(F, ref) == h->cell)
-        return 0;
-    int p = piece_of_ref(F, ref);
-    if (p >= 0)
-        F->want[p] = 1;
-    return 0;
-}
 
 /* A Figure: anything not fading in front of the unit. */
 static int figure_hit(fade_map *F, void *ctx, int ref, float y)
@@ -734,26 +849,6 @@ static int cell_at(const fade_map *F, float x, float z)
     return cx >= 0 && cz >= 0 && cx < F->gw && cz < F->gd ? cz * F->gw + cx : -1;
 }
 
-/* The Pieces hiding the cell under (x, z): its top, or with own (a unit) height y. */
-static void mark_hiders(fade_map *F, float x, float z, float y, int own, const float d[3])
-{
-    int c = cell_at(F, x, z);
-    if (c < 0)
-        return;
-    float T = own || F->top[c] == -INFINITY ? y : F->top[c];
-    float mx = (float)(c % F->gw + F->gx0) + 0.5f, mz = (float)(c / F->gw + F->gz0) + 0.5f;
-    hide_ctx h = {c, T + HIDE_STEPS * STEP - 1e-3f, 0, 0, 0};
-    static const float off[5][2] = {{0, 0}, {-0.3f, -0.3f}, {0.3f, -0.3f}, {-0.3f, 0.3f}, {0.3f, 0.3f}};
-    for (int i = 0; i < 5; i++) {
-        float p[3] = {mx + off[i][0], T + 0.02f, mz + off[i][1]};
-        ray_walk(F, p, d, 1, hide_hit, &h);
-    }
-    for (int k = 1; k <= 4; k++) {
-        float p[3] = {mx, T + UNIT_H * (float)k / 4, mz};
-        ray_walk(F, p, d, 1, hide_hit, &h);
-    }
-}
-
 /* Whether something not fading hides a unit at pos (where it stands: its cell's highest top may be
  * above it, as on a bridge), from its waist up: a ledge a step higher in front of its feet doesn't,
  * as in the game a sprite's feet show over it. */
@@ -763,11 +858,11 @@ static int still_hidden(fade_map *F, const float pos[3], const float d[3], int t
     float T = pos[1];
     float hl = sqrtf(d[0] * d[0] + d[2] * d[2]);
     float ox = hl > 1e-6f ? 0.35f * d[0] / hl : 0, oz = hl > 1e-6f ? 0.35f * d[2] / hl : 0;
-    hide_ctx h = {c, 0, 0, 0, 0};
+    hide_ctx h = {c, 0, 0, 0};
     static const float up[4] = {0.5f, 0.8f, 1.1f, 1.35f};
     for (int i = 0; i < 4 && !h.hit; i++) {
         float p[3] = {pos[0] + ox, T + up[i], pos[2] + oz};
-        ray_walk(F, p, d, turned, figure_hit, &h);
+        ray_walk(F, &F->all, p, d, turned, NULL, F->all.ytop, figure_hit, &h);
     }
     if (h.hit && dbg) {
         int hc = col_of_ref(F, h.ref);
@@ -777,7 +872,7 @@ static int still_hidden(fade_map *F, const float pos[3], const float d[3], int t
     return h.hit;
 }
 
-/* ---- the cursor and the units ---- */
+/* ---- the units ---- */
 
 static int readable(const void *p, size_t n)
 {
@@ -792,16 +887,14 @@ typedef struct {
     float pos[3];
 } unit_at;
 
-/* The battle's units and its cursor cell (cursor[0] < -9999 if none). */
-static int battle_state(unit_at *units, int *cursor)
+/* The battle's units. */
+static int battle_units(unit_at *units)
 {
-    cursor[0] = cursor[1] = -10000;
     if (!battle_global || !unit_vtable)
         return 0;
     const uint8_t *battle = *(const uint8_t *const *)(battle_global + BATTLE_AT);
-    if (!readable(battle, BATTLE_CURSOR + 4))
+    if (!readable(battle, BATTLE_MANAGER + 8))
         return 0;
-    cursor[0] = *(const int16_t *)(battle + BATTLE_CURSOR), cursor[1] = *(const int16_t *)(battle + BATTLE_CURSOR + 2);
     const uint8_t *man = *(const uint8_t *const *)(battle + BATTLE_MANAGER);
     if (!readable(man, MANAGER_COUNT + 4))
         return 0;
@@ -813,10 +906,6 @@ static int battle_state(unit_at *units, int *cursor)
             continue;
         units[nu].obj = o;
         memcpy(units[nu].pos, o + UNIT_POS, sizeof units[nu].pos);
-        float fx = units[nu].pos[0] - (float)*(const int16_t *)(o + UNIT_TILE);
-        float fz = units[nu].pos[2] - (float)*(const int16_t *)(o + UNIT_TILE + 2);
-        if (fabsf(fx - 0.5f) < 0.02f && fabsf(fz - 0.5f) < 0.02f) /* a unit at rest on its cell */
-            sw.offset[0] = fx, sw.offset[1] = fz;
         nu++;
     }
     return nu;
@@ -824,9 +913,23 @@ static int battle_state(unit_at *units, int *cursor)
 
 /* ---- once a frame ---- */
 
+static uint32_t fnv(uint32_t h, const void *data, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ ((const uint8_t *)data)[i]) * 16777619u;
+    return h;
+}
+
+static float ms_since(const LARGE_INTEGER *t0, const LARGE_INTEGER *fq)
+{
+    LARGE_INTEGER t1;
+    QueryPerformanceCounter(&t1);
+    return (float)(1000.0 * (double)(t1.QuadPart - t0->QuadPart) / (double)fq->QuadPart);
+}
+
 static void frame(fade_map *F, int turned)
 {
-    LARGE_INTEGER now, fq, t1;
+    LARGE_INTEGER now, fq;
     QueryPerformanceFrequency(&fq);
     QueryPerformanceCounter(&now);
     float dt = F->last ? (float)(now.QuadPart - F->last) / (float)fq.QuadPart : 0.0f;
@@ -837,47 +940,30 @@ static void frame(fade_map *F, int turned)
 
     float d[3];
     unit_at units[MAX_UNITS];
-    int cursor[2];
     nfigures = 0;
-    int nu = battle_state(units, cursor);
-    sw.units = (uint32_t)nu, sw.cursor[0] = cursor[0], sw.cursor[1] = cursor[1];
+    int nu = battle_units(units);
+    sw.units = (uint32_t)nu;
     int have_eye = yaw_frame_to_eye(d);
     int rule = sw.on && have_eye && (sw.at_zero || (turned && !(yaw_animating() && yaw_target_degrees() == 0.0f)));
-    /* the same view, cursor and units as last frame: the same decision. who: the cursor and the units */
-    uint32_t who = 2166136261u;
-    int32_t cur[2] = {cursor[0], cursor[1]};
-    for (int i = 0; i < (int)sizeof cur; i++)
-        who = (who ^ ((const uint8_t *)cur)[i]) * 16777619u;
-    for (int u = 0; u < nu; u++) {
-        uint8_t b[sizeof(void *) + sizeof units[u].pos];
-        memcpy(b, &units[u].obj, sizeof(void *)), memcpy(b + sizeof(void *), units[u].pos, sizeof units[u].pos);
-        for (int i = 0; i < (int)sizeof b; i++)
-            who = (who ^ b[i]) * 16777619u;
-    }
-    uint32_t key = who;
-    float in[5] = {d[0], d[1], d[2], (float)(rule | turned << 1 | sw.figures << 2), sw.hold};
-    for (int i = 0; i < (int)sizeof in; i++)
-        key = (key ^ ((const uint8_t *)in)[i]) * 16777619u;
-    int same = have_eye && F->decided && key == F->key;
-    F->key = key, F->decided = have_eye;
-    if (same) {
-        nfigures = F->nfig;
-        memcpy(figure_obj, F->fig, sizeof(figure_obj[0]) * (size_t)nfigures);
-    } else {
+    /* what fades depends on the view alone: decided again only when it changes */
+    float in[5] = {d[0], d[1], d[2], (float)(rule | turned << 1), sw.hold};
+    uint32_t view = fnv(2166136261u, in, sizeof in);
+    int same_view = have_eye && F->decided && view == F->view;
+    F->view = view, F->decided = have_eye;
+    if (!same_view) {
         memset(F->want, 0, (size_t)F->npieces + 1);
-    }
-    if (!same && rule && F->npieces) {
-        if (cursor[0] > -10000)
-            mark_hiders(F, (float)cursor[0] + sw.offset[0], (float)cursor[1] + sw.offset[1], 0.0f, 0, d);
-        for (int u = 0; u < nu; u++)
-            mark_hiders(F, units[u].pos[0], units[u].pos[2], units[u].pos[1], 1, d);
-    }
-    /* the hold: a Piece that hid at an angle keeps fading within sw.hold degrees of it, while only the view
-       moves. A moved cursor or unit, or no rule (0 degrees, the way back to it), drops every hold. */
-    if (!same) {
-        if (!rule || who != F->who || sw.hold <= 0.0f)
+        if (rule && F->npieces) {
+            LARGE_INTEGER t0;
+            QueryPerformanceCounter(&t0);
+            decide(F, d);
+            sw.decide_ms = ms_since(&t0, &fq);
+            sw.decide_ms_max = fmaxf(sw.decide_ms_max, sw.decide_ms);
+            sw.decisions++;
+        }
+        /* the hold: a Piece that hid at an angle keeps fading within sw.hold degrees of it. No rule (0 degrees,
+           the way back to it) drops every hold. */
+        if (!rule || sw.hold <= 0.0f)
             memset(F->hid, 0, (size_t)F->npieces + 1);
-        F->who = who;
         int held = 0;
         float deg = yaw_view_degrees();
         for (int p = 0; rule && p < F->npieces; p++)
@@ -891,17 +977,28 @@ static void frame(fade_map *F, int turned)
             }
         sw.held = (uint32_t)held;
     }
-    if (!same && sw.on && have_eye && sw.figures)
-        for (int u = 0; u < nu; u++)
-            if (still_hidden(F, units[u].pos, d, turned, nfigures < 8 ? sw.fig_why[nfigures] : NULL)) {
-                if (nfigures < 8)
-                    sw.fig_cells[nfigures][0] = (int)floorf(units[u].pos[0]), sw.fig_cells[nfigures][1] = (int)floorf(units[u].pos[2]);
-                figure_obj[nfigures++] = units[u].obj;
-            }
-    if (!same) {
+    /* the Figures: again when the view or a unit changes */
+    uint32_t who = view;
+    for (int u = 0; u < nu; u++)
+        who = fnv(fnv(who, &units[u].obj, sizeof units[u].obj), units[u].pos, sizeof units[u].pos);
+    int32_t flags = sw.on | sw.figures << 1;
+    who = fnv(who, &flags, sizeof flags);
+    if (same_view && who == F->who) {
+        nfigures = F->nfig;
+        memcpy(figure_obj, F->fig, sizeof(figure_obj[0]) * (size_t)nfigures);
+    } else {
+        if (sw.on && have_eye && sw.figures)
+            for (int u = 0; u < nu; u++)
+                if (still_hidden(F, units[u].pos, d, turned, nfigures < 8 ? sw.fig_why[nfigures] : NULL)) {
+                    if (nfigures < 8)
+                        sw.fig_cells[nfigures][0] = (int)floorf(units[u].pos[0]),
+                        sw.fig_cells[nfigures][1] = (int)floorf(units[u].pos[2]);
+                    figure_obj[nfigures++] = units[u].obj;
+                }
         F->nfig = nfigures;
         memcpy(F->fig, figure_obj, sizeof(figure_obj[0]) * (size_t)nfigures);
     }
+    F->who = who;
     sw.figures_drawn = (uint32_t)nfigures;
     figures_at = GetTickCount64();
     float step = sw.seconds > 0.0f ? dt / sw.seconds : 1.0f;
@@ -918,12 +1015,11 @@ static void frame(fade_map *F, int turned)
     memcpy((void *)sw.fading_set, set, sizeof set);
     if (fading != (int)sw.fading && F->logged < 40) {
         F->logged++;
-        log_line("fade: %d Pieces fading at %.1f degrees (cursor (%d, %d), %d units, %d Figures)", fading,
-                 (double)yaw_view_degrees(), cursor[0], cursor[1], nu, nfigures);
+        log_line("fade: %d Pieces fading at %.1f degrees (%d units, %d Figures)", fading, (double)yaw_view_degrees(), nu,
+                 nfigures);
     }
     sw.fading = (uint32_t)fading;
-    QueryPerformanceCounter(&t1);
-    sw.ms = (float)(1000.0 * (double)(t1.QuadPart - now.QuadPart) / (double)fq.QuadPart);
+    sw.ms = ms_since(&now, &fq);
     sw.ms_max = fmaxf(sw.ms_max, sw.ms);
 }
 

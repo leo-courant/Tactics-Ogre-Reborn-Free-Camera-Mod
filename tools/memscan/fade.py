@@ -21,10 +21,11 @@ With no argument it prints the fields. Each NAME=VALUE sets one:
     hold=F          degrees of view turn a Piece keeps fading after it last hid (10; 0 none; ticket 76)
     side_caps=0|1   the caps close the faded Pieces' sides too (1; ticket 76)
 The rest are written by the mod: frames, Pieces on the map, Pieces fading, those
-fading only by the hold, the fading Pieces as bits (the first 64), faded
-triangles drawn and those one_layer left out, Figures drawn, units, the cursor's
-cell, the last frame's decision in ms and the most since start, a unit's
-position minus its tile, the first eight Figures' cells. The struct follows the marker TORFC-FADE-SWCH in the
+fading only by the hold, faded triangles drawn and those one_layer left out,
+Figures drawn, units, the decisions made (one each time the view changes;
+ticket 81), the fading Pieces as bits (the first 64), the last frame's work in
+ms and the most since start, the last decision alone in ms and the most, the
+first eight Figures' cells. The struct follows the marker TORFC-FADE-SWCH in the
 DLL's data (mod/src/fade.c).
 """
 
@@ -40,7 +41,8 @@ FIELDS = [  # name, struct format
     ("at_zero", "i"), ("fig_on", "I"), ("fig_off", "I"), ("piece_on", "I"), ("piece_off", "I"),
     ("hold", "f"), ("side_caps", "i"),
     ("frames", "I"), ("pieces", "I"), ("fading", "I"), ("held", "I"), ("faded_tris", "I"), ("dropped_tris", "I"),
-    ("figures_drawn", "I"), ("units", "I"), ("fading_set", "2I"), ("cursor", "2i"), ("ms", "f"), ("ms_max", "f"), ("offset", "2f"),
+    ("figures_drawn", "I"), ("units", "I"), ("decisions", "I"), ("fading_set", "2I"), ("ms", "f"), ("ms_max", "f"),
+    ("decide_ms", "f"), ("decide_ms_max", "f"),
     ("fig_rgb", "3f"), ("fig_cells", "16i"), ("fig_why", "48f"),
 ]
 
