@@ -19,3 +19,5 @@ Found by ticket 74 (offline: `mod/src/fade.c` at `4526a03` built for Linux, one 
 - [ ] If it drops below 60: a faster ray test giving the same decisions on all 266 maps (ticket 74's sweep compares them), and 60 fps there.
 
 ## Comments
+
+- 2026-12-08, from ticket 73 (in the game): the fade decision's slowest frame reached 11.3 ms once during a stick turn on the hillside town `bg000_50_c0_t00` (ticket 67 saw 2.4 ms there; Almorica 1.4 ms, the walled yard 1.6 ms). The frame rate stayed at 60. Same question as this ticket: measure it with the sky maps in the game before building anything.
