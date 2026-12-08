@@ -117,6 +117,11 @@ typedef struct {
     float t34_hang;
     int floats;       /* round 3: the map floats (build_bottoms) */
     float t34_typ;    /* round 3: the map's usual fringe thickness */
+    int stair;        /* ticket 59: one of the twelve sky maps that hang as a floating staircase (stair_map) */
+    float stair_hang; /* ticket 59: how far each of their columns hangs under its top (stair_depth) */
+    unsigned char *stair_cut; /* ticket 59: per cell, 1 where the depth clamp or the pillar rule raised its underside */
+    float *sfoot;     /* ticket 59, staircase maps: per cell and front side (2 * cell + 0 for +x, 1 for +z), the
+                         lowest point of the game's side on it (stair_feet); +inf where it has none */
     int t34_closed;   /* round 3: cells raised so their front sides stay closed */
     int t34_opaque;   /* round 3: pieces given a solid tile in place of a cut-out one */
     /* round 4: blocks closed by front faces (+x, +z) */
@@ -687,7 +692,9 @@ static void r5_taper(ctx *c, const float *top, float drop)
  * T34_R8 bits: 1 a flat base per island; 2 front faces fill exactly what the game's side
  * leaves open; 4 what a front piece's tile left uncovered takes a whole tile; 8 no rock
  * points (cut-out texels) on the base's row: the bottom is one clean line. */
-static int r8_mode(void) { return R8_MODE; }
+/* Ticket 59 (ADR 0006): on the floating staircase maps (c->stair) no flat base (1), and the bottom row
+ * keeps its rock points (8) with nothing closed behind them (16): the cut-out shows the sky. */
+static int r8_mode(const ctx *c) { return c->stair ? R8_MODE & ~(1 | 8 | 16) : R8_MODE; }
 
 /* A flat base: every cell of an island (the cells joined side to side, seen from
  * above) ends at one depth, the island's deepest underside, so the bottom of
@@ -812,6 +819,156 @@ static void r48_cuts(ctx *c, const float *own, const float *top, float mt)
     free(want);
 }
 
+/* Ticket 59, the pillar rule: on a staircase map, a group of at most STAIR_PILLAR_CELLS cells side by
+ * side hanging STAIR_PILLAR steps or more deeper than every cell round it (its eight neighbours outside
+ * the group) ends at the deepest of those, though never higher than the map's depth N under its top
+ * (stair_hang: a column cut to a step or two hung as a pane with nothing under it, bg111_09 18,3) nor
+ * above a floor some view sees (cap, stair_floors). A long wall has cells as deep along it, so its
+ * group is too large and the depth clamp (stair_clamp) handles it. Only the turned views change: the
+ * game's own side below the new underside is left out there (r5_hide), 0 degrees is the game's. */
+#define STAIR_PILLAR 3
+#define STAIR_PILLAR_CELLS 3
+static void stair_shave(ctx *c, const float *top, const float *cap)
+{
+    const grid *g = &c->tops;
+    int w = g->w, d = g->d;
+    size_t n = (size_t)w * (size_t)d;
+    float *lv = malloc(sizeof(float) * (n + 1)), *to = malloc(sizeof(float) * (n + 1));
+    int *seen = malloc(sizeof(int) * (n + 1)), *st = malloc(sizeof(int) * (n + 1));
+    if (!lv || !to || !seen || !st) {
+        free(lv), free(to), free(seen), free(st);
+        c->oom = 1;
+        return;
+    }
+    size_t nl = 0;
+    for (size_t i = 0; i < n; i++) {
+        to[i] = -INFINITY, seen[i] = 0;
+        if (top[i] == top[i] && c->bot[i] == c->bot[i])
+            lv[nl++] = c->bot[i];
+    }
+    for (size_t a = 1; a < nl; a++) /* the levels, deepest first */
+        for (size_t b = a; b > 0 && lv[b] < lv[b - 1]; b--) {
+            float t = lv[b];
+            lv[b] = lv[b - 1], lv[b - 1] = t;
+        }
+    const int dx[4] = {1, -1, 0, 0}, dz[4] = {0, 0, 1, -1};
+    for (size_t l = 0; l < nl; l++) {
+        if (l > 0 && lv[l] <= lv[l - 1] + 1e-4f)
+            continue;
+        float L = lv[l] + 1e-4f;
+        int pass = (int)l + 1;
+        for (size_t s0 = 0; s0 < n; s0++) {
+            if (top[s0] != top[s0] || !(c->bot[s0] <= L) || seen[s0] == pass)
+                continue;
+            /* the group: the cells at or below L side by side with s0 */
+            int comp[STAIR_PILLAR_CELLS], nc = 0, sp = 0;
+            st[sp++] = (int)s0, seen[s0] = pass;
+            while (sp) {
+                int i = st[--sp];
+                if (nc < STAIR_PILLAR_CELLS)
+                    comp[nc] = i;
+                nc++;
+                int cx = i % w, cz = i / w;
+                for (int k = 0; k < 4; k++) {
+                    int x = cx + dx[k], z = cz + dz[k];
+                    if (x < 0 || z < 0 || x >= w || z >= d)
+                        continue;
+                    int j = z * w + x;
+                    if (top[j] == top[j] && c->bot[j] <= L && seen[j] != pass)
+                        seen[j] = pass, st[sp++] = j;
+                }
+            }
+            if (nc > STAIR_PILLAR_CELLS)
+                continue;
+            float rim = INFINITY, hi = -INFINITY;
+            for (int a = 0; a < nc; a++) {
+                int i = comp[a], cx = i % w, cz = i / w;
+                hi = fmaxf(hi, c->bot[i]);
+                for (int z = cz - 1; z <= cz + 1; z++)
+                    for (int x = cx - 1; x <= cx + 1; x++) {
+                        if (x < 0 || z < 0 || x >= w || z >= d)
+                            continue;
+                        int j = z * w + x, in = 0;
+                        for (int b = 0; b < nc; b++)
+                            in |= comp[b] == j;
+                        if (!in && top[j] == top[j] && c->bot[j] == c->bot[j])
+                            rim = fminf(rim, c->bot[j]);
+                    }
+            }
+            if (isfinite(rim) && rim - hi >= STAIR_PILLAR * STEP - 1e-3f)
+                for (int a = 0; a < nc; a++)
+                    to[comp[a]] = fmaxf(to[comp[a]], rim);
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (to[i] > -INFINITY)
+            to[i] = fminf(fminf(to[i], whole_below(top[i] - c->stair_hang + 1e-3f)), cap[i]);
+        if (to[i] > c->bot[i] + 1e-4f)
+            c->bot[i] = fminf(to[i], top[i] - STEP), c->stair_cut[i] = 1;
+    }
+    free(lv), free(to), free(seen), free(st);
+}
+
+/* Ticket 59 (the user: "no original tiles are removed in anything"): per cell, the highest floor of the
+ * game's (a triangle facing up) in its column more than the map's depth N under its top, that some view
+ * sees: from just above it a ray towards one of the eight Quarter Angles' cameras gets out past the map's
+ * mesh. The depth clamp and the pillar rule never end a column above such a floor (else r5_hide leaves it
+ * out as floating under the block). A floor shut inside the model (bg111_08's tower) sees nothing and does
+ * not count. cap: that floor, to the whole step at or below it; +inf where there is none. */
+static void stair_floors(ctx *c, const float *top, float *cap)
+{
+    const grid *g = &c->tops;
+    size_t n = (size_t)g->w * (size_t)g->d;
+    for (size_t i = 0; i < n; i++)
+        cap[i] = INFINITY;
+    for (int t = 0; t < c->tris; t++) {
+        if (N(c, t)[1] <= 0.3f)
+            continue;
+        float cx = 0, cz = 0, lo = 1e30f;
+        for (int k = 0; k < 3; k++)
+            cx += P(c, t, k)[0] / 3, cz += P(c, t, k)[2] / 3, lo = fminf(lo, P(c, t, k)[1]);
+        int cell = cell_at(c, cx, cz);
+        if (cell < 0 || top[cell] != top[cell] || lo >= top[cell] - c->stair_hang - 1e-3f || (isfinite(cap[cell]) && lo <= cap[cell]))
+            continue;
+        int seen = 0;
+        for (int q = 0; q < 4 && !seen; q++) {
+            float p[3] = {0, 0, 0};
+            for (int j = 0; j < 3; j++) {
+                float w = q == 3 ? 1.0f / 3 : j == q ? 0.8f : 0.1f;
+                for (int a = 0; a < 3; a++)
+                    p[a] += w * P(c, t, j)[a];
+            }
+            p[1] += 2e-3f;
+            for (int y = 0; y < 8 && !seen; y++) {
+                float ph = (float)(45 * y + 45) * 3.14159265f / 180, d[3] = {0.8660254f * cosf(ph), 0.5f, 0.8660254f * sinf(ph)};
+                seen = !ray_hits(c, p, d, t);
+            }
+        }
+        if (seen)
+            cap[cell] = isfinite(cap[cell]) ? fmaxf(cap[cell], whole_below(lo + 1e-3f)) : whole_below(lo + 1e-3f);
+    }
+}
+
+/* Ticket 59, the depth clamp (the user's marks: the game's deep walls cut too, long ones included): on a
+ * staircase map, where a column hangs STAIR_CLAMP steps or more past the map's depth N (stair_hang), its
+ * underside comes up to N under its top, as the new walls round it, though never above a cliff it holds
+ * (att: down to the lower top in front) nor above a floor some view sees (cap). Group size and
+ * neighbours do not matter. Only the turned views change: the game's side below is left out there
+ * (r5_hide), and its last row above the new underside goes to a front face with the fringe tile
+ * (stair_full_foot). 0 degrees is the game's. */
+#define STAIR_CLAMP 5
+static void stair_clamp(ctx *c, const float *top, const float *att, const float *cap)
+{
+    size_t n = (size_t)c->tops.w * (size_t)c->tops.d;
+    for (size_t i = 0; i < n; i++) {
+        if (top[i] != top[i] || c->bot[i] != c->bot[i] || top[i] - c->bot[i] < c->stair_hang + (float)STAIR_CLAMP * STEP - 1e-3f)
+            continue;
+        float nb = fmaxf(c->ground, fminf(fminf(whole_below(top[i] - c->stair_hang + 1e-3f), att[i]), cap[i]));
+        if (nb > c->bot[i] + 1e-4f)
+            c->bot[i] = nb, c->stair_cut[i] = 1;
+    }
+}
+
 static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
 {
     grid *g = &c->tops;
@@ -827,7 +984,26 @@ static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
         c->oom = 1;
         return;
     }
-    for (int cz = d - 1; cz >= 0; cz--)
+    /* Ticket 59 (ADR 0006): a floating staircase. Every cell hangs the map's
+     * usual depth under its own top (stair_hang), so the bottom climbs and falls
+     * with the tops and there is sky under the high parts; a cell where the game
+     * draws a side of its own hanging on nothing ends where that side ends, as
+     * the Default View shows it. At least mt deep. No carrying back from the
+     * cells in front, no taper, no smoothing, no flat base (r8_mode). */
+    for (int cz = d - 1; c->stair && cz >= 0; cz--)
+        for (int cx = w - 1; cx >= 0; cx--) {
+            size_t i = (size_t)cz * (size_t)w + (size_t)cx;
+            th[i] = NAN;
+            if (top[i] != top[i]) {
+                c->bot[i] = NAN;
+                continue;
+            }
+            /* a cell with the game's own side ends where that side ends (at least a step under its top:
+               round 6's least thickness, a cell, pushed bg111_06 12,3's two-step side a row lower, where
+               nothing closed it) */
+            c->bot[i] = isfinite(own[i]) ? fminf(own[i], top[i] - STEP) : fminf(top[i] - c->stair_hang, top[i] - mt);
+        }
+    for (int cz = d - 1; !c->stair && cz >= 0; cz--)
         for (int cx = w - 1; cx >= 0; cx--) {
             size_t i = (size_t)cz * (size_t)w + (size_t)cx;
             if (top[i] != top[i]) {
@@ -889,12 +1065,27 @@ static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
      * neighbours' undersides; a deep block (a cliff's) takes the ones round it
      * down with it, tapering. */
     float drop = R5_DROP;
-    r5_taper(c, top, drop);
+    if (!c->stair)
+        r5_taper(c, top, drop);
+    /* Ticket 59: on a staircase map no taper; the columns hanging far past the map's depth come up
+     * (stair_clamp), then the pillars (stair_shave), never above a floor some view sees (stair_floors) */
+    if (c->stair) {
+        float *cap = malloc(sizeof(float) * (n + 1));
+        if (!c->stair_cut)
+            c->stair_cut = calloc(n + 1, 1);
+        if (cap && c->stair_cut) {
+            stair_floors(c, top, cap);
+            stair_clamp(c, top, att, cap);
+            stair_shave(c, top, cap);
+        } else
+            c->oom = 1;
+        free(cap);
+    }
     /* Round 6: a smooth underside. A cell deeper than both its neighbours
      * along x or along z (a flap, one cell wide) comes up to the shallower of
      * them, unless it holds a cliff (attached); one shallower than both (a
      * notch) goes down to the deeper. Then the taper again. */
-    if (T34_MODE & 2097152)
+    if ((T34_MODE & 2097152) && !c->stair)
         for (int round = 0, changed = 1; changed && round < 16; round++) {
             changed = 0;
             for (int cz = 0; cz < d; cz++)
@@ -920,7 +1111,7 @@ static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
                 }
             r5_taper(c, top, drop);
         }
-    if (r8_mode() & 1)
+    if (r8_mode(c) & 1)
         r8_flat_base(c, top);
     if (c->nedits || (c->flags & HS_RECORD_TILES))
         r48_cuts(c, own, top, mt);
@@ -952,12 +1143,90 @@ static int r5_column_below(const ctx *c, int axis, float plane, float s, float y
     return 0;
 }
 
+/* Ticket 59: on a staircase map, the lowest point of the game's side on each
+ * cell's +x and +z edge (c->sfoot). */
+static int stair_feet(ctx *c)
+{
+    const grid *g = &c->tops;
+    size_t n = (size_t)g->w * (size_t)g->d;
+    if (!(c->sfoot = malloc(sizeof(float) * 2 * (n + 1))))
+        return -1;
+    for (size_t i = 0; i < 2 * n; i++)
+        c->sfoot[i] = INFINITY;
+    for (int t = 0; t < c->tris; t++) {
+        const float *nr = N(c, t);
+        int axis = nr[0] >= SIDE_MIN ? 0 : nr[2] >= SIDE_MIN ? 2 : -1;
+        if (axis < 0)
+            continue;
+        int sa = axis == 0 ? 2 : 0;
+        float pa = P(c, t, 0)[axis], s = 0, lo = 1e30f;
+        for (int j = 0; j < 3; j++)
+            s += P(c, t, j)[sa] / 3, lo = fminf(lo, P(c, t, j)[1]);
+        int cell = cell_at(c, axis == 0 ? pa - 0.05f : s, axis == 0 ? s : pa - 0.05f);
+        if (cell >= 0)
+            c->sfoot[2 * (size_t)cell + (axis == 2)] = fminf(c->sfoot[2 * (size_t)cell + (axis == 2)], lo);
+    }
+    return 0;
+}
+
+/* Ticket 59: does a turned view keep the game's side triangle t (lowest point
+ * lo) of cell `cell` as the Default View shows it? On a staircase map, where
+ * the game's side on that edge of the cell ends at the block's underside: its
+ * whole fringe stays, rock points, saw-tooth foot and all, and nothing is
+ * closed behind them (r8_mode), so the sky shows between the points. */
+static int stair_keeps(const ctx *c, int t, int cell, float lo)
+{
+    if (!c->stair || !c->sfoot || cell < 0)
+        return 0;
+    const float *nr = N(c, t);
+    int axis = nr[0] >= SIDE_MIN ? 0 : nr[2] >= SIDE_MIN ? 2 : -1;
+    float b = c->bot[cell], f = axis < 0 ? NAN : c->sfoot[2 * (size_t)cell + (axis == 2)];
+    return b == b && isfinite(f) && fabsf(f - b) < STEP / 4 && lo >= b - 1e-3f;
+}
+
+/* Ticket 59: on a staircase map, where the game's own side on an edge of cell i reaches the block's
+ * underside (its rock-point foot kept, stair_keeps) but its bottom row is not whole (half tiles, cut on
+ * the diagonal: the saw-toothed foot), that row goes to a front face, which lays the fringe tile there
+ * (stair_fringe), and the game's triangles in it are left out turned. A half row left alone opened the
+ * block behind it (bg111_07 9,13), and a front face under the teeth hung as a wedge (bg111_10 3,13).
+ * Returns 1 when it does (edge: the side's plane, s0: where the cell starts along it). */
+static float stock_floor_at(const ctx *c, int axis, float edge, float s, float hi);
+static int stair_full_foot(ctx *c, size_t i, int axis, float edge, float s0)
+{
+    if (!c->stair || !c->sfoot)
+        return 0;
+    float sf = c->sfoot[2 * i + (axis == 2)], b = c->bot[i], row = b + STEP;
+    /* the game's side reaching the underside, or cut short by the clamp or the pillar rule (its own
+       foot left out lower down: the fringe tile goes on its new last row) */
+    if (!(b == b && ((isfinite(sf) && fabsf(sf - b) < STEP / 4) || (c->stair_cut && c->stair_cut[i] && isfinite(sf) && sf < b - 1e-3f))))
+        return 0;
+    int open = 0;
+    for (int k = 0; k < NOUT && !open; k++)
+        open = stock_floor_at(c, axis, edge, out_s(s0, k), row) > b + 2e-3f;
+    if (!open)
+        return 0;
+    const strip *st = &c->side[axis ? 1 : 0][0];
+    int sa = axis == 0 ? 2 : 0, ks = (int)floorf(s0 + 0.5f - st->s0);
+    if (ks >= 0 && ks < st->n)
+        for (int q = st->start[ks]; q < st->start[ks + 1]; q++) {
+            int t = st->idx[q], in = 1;
+            if (c->hid[t] || fabsf(P(c, t, 0)[axis] - edge) > EPS_PLANE)
+                continue;
+            for (int v = 0; v < 3 && in; v++)
+                in = P(c, t, v)[1] <= row + 2e-3f && P(c, t, v)[1] >= b - 2e-3f && P(c, t, v)[sa] >= s0 - 2e-3f &&
+                     P(c, t, v)[sa] <= s0 + 1 + 2e-3f;
+            if (in)
+                c->hid[t] = 1, c->r5_hidden++;
+        }
+    return 1;
+}
+
 static int holey_tile(const ctx *c, int axis, int t);
 static int tile_partner(const ctx *c, int axis, int t);
 static int r5_hide(ctx *c)
 {
     c->hid = calloc((size_t)c->tris + 1, 1);
-    if (!c->hid)
+    if (!c->hid || (c->stair && stair_feet(c) < 0))
         return -1;
     for (int t = 0; t < c->tris; t++) {
         const float *nr = N(c, t);
@@ -1004,6 +1273,8 @@ static int r5_hide(ctx *c)
             continue;
         }
         int axis = nr[0] >= SIDE_MIN ? 0 : nr[2] >= SIDE_MIN ? 2 : -1, h = hi <= b + 1e-3f;
+        if (!h && stair_keeps(c, t, cell, lo))
+            continue;
         if (!h && axis >= 0) {
             float s = axis == 0 ? cz : cx;
             h = c->tile[t].cut ||
@@ -1054,6 +1325,11 @@ static int r5_hide(ctx *c)
                 if (c->hid[u] || fabsf(P(c, u, 0)[axis] - plane) > EPS_PLANE)
                     continue;
                 float ulo = 1e30f, uhi = -1e30f, us = 0;
+                for (int i = 0; i < 3; i++)
+                    ulo = fminf(ulo, P(c, u, i)[1]);
+                if (stair_keeps(c, u, cell, ulo))
+                    continue;
+                ulo = 1e30f;
                 for (int i = 0; i < 3; i++)
                     ulo = fminf(ulo, P(c, u, i)[1]), uhi = fmaxf(uhi, P(c, u, i)[1]), us += P(c, u, i)[sa] / 3;
                 if (floorf(us) == floorf(cs) && uhi <= lo + 1e-3f && ulo >= c->bot[cell] - 1e-3f)
@@ -1146,24 +1422,35 @@ static void r5_fronts(ctx *c, const float *top)
                 size_t j = (size_t)z * (size_t)g->w + (size_t)x;
                 int has = x < g->w && z < g->d && c->bot[j] == c->bot[j];
                 float upto = has ? fminf(c->bot[j], top[i]) : top[i];
-                if (c->bot[i] >= upto - MIN_DROP)
-                    continue;
                 float edge = axis ? g->z0 + (float)cz + 1 : g->x0 + (float)cx + 1;
                 float s0 = axis ? g->x0 + (float)cx : g->z0 + (float)cz;
                 float *fo = &c->ffoot[dir][NOUT * i];
-                if (has && c->cut_cell && c->cut_cell[j]) {
+                int whole_foot = stair_full_foot(c, i, axis, edge, s0);
+                if (whole_foot && c->bot[i] >= upto - MIN_DROP) {
+                    for (int k = 0; k < NOUT; k++)
+                        fo[k] = c->bot[i] + STEP;
+                    continue;
+                }
+                if (c->bot[i] >= upto - MIN_DROP)
+                    continue;
+                /* Ticket 59: on a staircase map the block in front can end above this one's foot (a tall wall
+                   of the game's behind a shallower block): the band between can be open at its top, under that
+                   block, so it is filled the same way */
+                if (has && ((c->cut_cell && c->cut_cell[j]) || c->stair)) {
                     /* Ticket 48: the block in front was cut. The game's side here may
                      * have windows the block in front closed (stock_floor_at looks
                      * through them, down to the side's lowest foot): the front face
                      * fills the whole band up to that block's new underside, less
                      * the game's own triangles kept on the plane (r8_front_exact). */
                     for (int k = 0; k < NOUT; k++)
-                        fo[k] = upto;
+                        fo[k] = whole_foot ? fmaxf(upto, c->bot[i] + STEP) : upto;
                     continue;
                 }
                 if (!R5_CONTIG) {
                     for (int k = 0; k < NOUT; k++)
                         fo[k] = stock_floor_at(c, axis, edge, out_s(s0, k), upto);
+                    for (int k = 0; k < NOUT && whole_foot; k++)
+                        fo[k] = fmaxf(fo[k], c->bot[i] + STEP);
                     continue;
                 }
                 /* The game's side left closes the block from upto down without a
@@ -1172,6 +1459,8 @@ static void r5_fronts(ctx *c, const float *top)
                  * front face takes their place. */
                 for (int k = 0; k < NOUT; k++)
                     fo[k] = stock_foot_contig(c, axis, edge, out_s(s0, k), upto);
+                for (int k = 0; k < NOUT && whole_foot; k++)
+                    fo[k] = fmaxf(fo[k], c->bot[i] + STEP);
                 const strip *st = &c->side[axis ? 1 : 0][0];
                 int sa = axis == 0 ? 2 : 0, ks = (int)floorf(s0 + 0.5f - st->s0);
                 if (ks < 0 || ks >= st->n)
@@ -1213,6 +1502,87 @@ static int rock_point(const ctx *c, int t)
             cut += c->alpha[(size_t)vy * 2048 + (size_t)ux] < 128, all++;
         }
     return 2 * cut > all;
+}
+
+/* ---- ticket 59: the sky maps hang as a floating staircase (ADR 0006) ----
+ * The twelve maps bg111_01 to bg111_12, by their mesh's key (vertex count and
+ * hs_mesh_sum, as the edits files and cut-out masks name a mesh). A list, not a
+ * test: the ADR decides these twelve by name, the user shapes each by hand
+ * (tickets 60, 61), and bg111_13, the bg021 ruins and bg022_01, which float too,
+ * keep round 8's flat base. A test that happens to split them today could move
+ * a map across with any later change to the generator. */
+static const struct { int count; uint32_t sum; } stair_maps[] = {
+    {10338, 0xe9786c0fu}, {12888, 0x2b974445u}, {12480, 0x36191f52u}, {11661, 0xde2707bau}, /* bg111_01 to _04 */
+    {13452, 0x59da41adu}, {7731, 0x5d1e5672u},  {6615, 0x7133a3c3u},  {11034, 0x10323f0bu}, /* bg111_05 to _08 */
+    {10833, 0xbed921c8u}, {13902, 0xd1bea4beu}, {7437, 0x9152ef55u},  {13989, 0x86a9175bu}, /* bg111_09 to _12 */
+};
+static int stair_map(const hs_vertex *mesh, int count)
+{
+    uint32_t sum = 0;
+    for (size_t i = 0; i < sizeof stair_maps / sizeof *stair_maps; i++)
+        if (stair_maps[i].count == count && (sum || (sum = hs_mesh_sum(mesh, count))) && stair_maps[i].sum == sum)
+            return 1;
+    return 0;
+}
+
+/* How far a staircase map's columns hang under their tops: the median hang of
+ * the game's own sides at the Default View (ticket 55's profile), to a whole
+ * step. Each +x or +z side of a cell whose neighbour across it has no top (the
+ * island's outline seen from above): its foot is the lowest point of the game's
+ * faces on that side's plane over the cell; its hang is the cell's top less
+ * that foot. 7 steps on bg111_02 and _07, 6 on bg111_10. */
+static float stair_depth(ctx *c, const float *top)
+{
+    const grid *g = &c->tops;
+    size_t n = (size_t)g->w * (size_t)g->d;
+    float *foot = malloc(sizeof(float) * 2 * (n + 1)), *list = malloc(sizeof(float) * 2 * (n + 1));
+    float hang = 6 * STEP;
+    if (!foot || !list) {
+        free(foot), free(list);
+        c->oom = 1;
+        return hang;
+    }
+    for (size_t i = 0; i < 2 * n; i++)
+        foot[i] = INFINITY;
+    for (int t = 0; t < c->tris; t++) {
+        const float *nr = N(c, t);
+        int axis = nr[0] >= SIDE_MIN ? 0 : nr[2] >= SIDE_MIN ? 2 : -1;
+        if (axis < 0)
+            continue;
+        int sa = axis == 0 ? 2 : 0;
+        float pa = P(c, t, 0)[axis], lo = 1e30f, s0 = 1e30f, s1 = -1e30f, flat = 0;
+        for (int j = 0; j < 3; j++) {
+            const float *q = P(c, t, j);
+            lo = fminf(lo, q[1]), s0 = fminf(s0, q[sa]), s1 = fmaxf(s1, q[sa]), flat = fmaxf(flat, fabsf(q[axis] - pa));
+        }
+        if (flat > 0.01f || fabsf(pa - roundf(pa)) > 0.01f)
+            continue;
+        int a = (int)roundf(pa - (axis == 0 ? g->x0 : g->z0)) - 1; /* the cell behind the side */
+        for (int k = (int)floorf(s0 + 1e-3f); (float)k < s1 - 1e-3f; k++) {
+            int cs = k - (int)(axis == 0 ? g->z0 : g->x0), cx = axis == 0 ? a : cs, cz = axis == 0 ? cs : a;
+            if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
+                continue;
+            size_t i = (size_t)cz * (size_t)g->w + (size_t)cx;
+            int nx = cx + (axis == 0), nz = cz + (axis == 2);
+            if (top[i] != top[i] || (nx < g->w && nz < g->d && top[(size_t)nz * (size_t)g->w + (size_t)nx] == top[(size_t)nz * (size_t)g->w + (size_t)nx]))
+                continue;
+            float *f = &foot[2 * i + (axis == 2)];
+            *f = fminf(*f, lo);
+        }
+    }
+    int m = 0;
+    for (size_t i = 0; i < 2 * n; i++)
+        if (isfinite(foot[i]))
+            list[m++] = (top[i / 2] - foot[i]) / STEP;
+    if (m) {
+        qsort(list, (size_t)m, sizeof *list, cmp_float);
+        float k = (float)(m - 1) * 0.5f, med = list[(int)k];
+        if ((int)k + 1 < m)
+            med += (list[(int)k + 1] - med) * (k - floorf(k));
+        hang = roundf(med) * STEP;
+    }
+    free(foot), free(list);
+    return hang;
 }
 
 static int build_bottoms(ctx *c)
@@ -1364,6 +1734,8 @@ settle:
         qsort(list, (size_t)m, sizeof *list, cmp_float);
         float typ = m ? list[m / 2] : 4 * STEP;
         c->t34_typ = typ;
+        if (c->stair)
+            c->stair_hang = stair_depth(c, top);
         if (T34_MODE & 16384) { /* round 4: the hidden test needs the cut-out tiles */
             c->floats = 1;
             mark_cut(c);
@@ -2552,6 +2924,39 @@ static int fringe_tile(const ctx *c, int axis, float plane, float s, int src)
     return best;
 }
 
+/* Ticket 59: on a staircase map, the tile for a piece of a new wall or front
+ * face whose block ends at foot: the game paints its own sides from the foot
+ * up, a crumbling fringe whose lowest row is mostly rock points, so a piece in
+ * the STAIR_ROWS rows above the foot takes the tile as many rows up the nearest
+ * fringe column (fringe_tile) from its foot. Not that column's top row, whose
+ * edge paint belongs to a top; above the bottom row, no tile with cut-out
+ * texels (solid_tile). -1: none (the piece is picked as before). */
+#define STAIR_ROWS 4
+static int stair_fringe(const ctx *c, int axis, float plane, float cs, float cy, float foot, int src)
+{
+    int k = (int)floorf((cy - foot) / STEP);
+    if (k < 0 || k >= STAIR_ROWS)
+        return -1;
+    int u = fringe_tile(c, axis, plane, cs, src), sa = axis == 0 ? 2 : 0;
+    if (u < 0)
+        return -1;
+    float s = 0, pa = P(c, u, 0)[axis], box[4], w[3];
+    for (int i = 0; i < 3; i++)
+        s += P(c, u, i)[sa] / 3;
+    for (int j = 0; j < k && u >= 0; j++) {
+        tile_box(c, axis, u, box);
+        u = side_at(c, axis, +1, s, box[3] + STEP / 2, 0, pa, w);
+    }
+    if (u < 0 || c->tile[u].roof)
+        return -1;
+    tile_box(c, axis, u, box);
+    if (side_at(c, axis, +1, s, box[3] + STEP / 2, 0, pa, w) < 0)
+        return -1;
+    /* the rock points stay on the bottom row: above it, a tile with cut-out texels would show the sky
+       through the wall, so the first solid tile up that column takes its place */
+    return k > 0 && (c->tile[u].cut || holey_tile(c, axis, u)) ? solid_tile(c, axis, u) : u;
+}
+
 /* Round 6: the nearest game triangle along d from p (-1: none), and how far.
  * Ties go to the lowest triangle number. */
 static void ray_test(const ctx *c, int t, const float p[3], const float d[3], int *best, float *bt)
@@ -2758,9 +3163,13 @@ static void emit_piece_tile(ctx *c, int axis, float plane, const float (*poly)[2
     for (int i = 0; i < n; i++)
         piece_lo = fminf(piece_lo, poly[i][1]);
     int ft = -1;
-    if (c->float_foot == c->float_foot && piece_lo < c->float_foot + 1e-3f && (c->flags & HS_MATCH_EDGES) &&
-        !(T34_MODE & 4) && !(r8_mode() & 8))
+    if (c->stair && c->float_foot == c->float_foot && (c->flags & HS_MATCH_EDGES))
+        ft = stair_fringe(c, axis, plane, cs, cy, c->float_foot, src);
+    else if (c->float_foot == c->float_foot && piece_lo < c->float_foot + 1e-3f && (c->flags & HS_MATCH_EDGES) &&
+        !(T34_MODE & 4) && !(r8_mode(c) & 8))
         ft = fringe_tile(c, axis, plane, cs, src);
+    /* Ticket 59: on a staircase map, the bottom row keeps its rock points as laid */
+    int stair_foot = ft >= 0 && c->stair && floorf((cy - c->float_foot) / STEP) == 0;
     if (ft >= 0) {
         /* Ticket 34: the lowest tile of a wall ending on nothing under a
          * floating map is the fringe's own lowest tile (its rock points). */
@@ -2861,9 +3270,10 @@ static void emit_piece_tile(ctx *c, int axis, float plane, const float (*poly)[2
     emit_from(c, axis, plane, poly, n, src_plane, off_s, off_y, laid ? centre : NULL, cat, &got);
     if (!laid)
         fill_rest(c, axis, plane, poly, n, src_plane, &got, seek, pick, cat, 0);
-    else if (c->cut_cell && cut_beside(c, axis, plane, cs))
+    else if ((c->cut_cell && cut_beside(c, axis, plane, cs)) || (c->stair && !stair_foot))
         /* Ticket 48: beside a cut, the tile a piece is laid over can be one triangle (a
-           rock point's tip); the rest of the piece takes a whole tile, as a front's does */
+           rock point's tip); the rest of the piece takes a whole tile, as a front's does.
+           Ticket 59: so on a staircase map above the bottom row (bg111_01 12,1 at 180) */
         r8_fill_rest(c, axis, plane, poly, n, src, &got);
 }
 
@@ -3295,7 +3705,9 @@ static void do_plane(ctx *c, int axis, float plane, const int *ups, int nups, fl
         int ncell = cell_at(c, nx, nz);
         /* Ticket 48: a solid standing at the map's lowest point gets its wall under a
            neighbour whose base the user cut (elsewhere such a wall never arises) */
-        if (bc > c->ground + MIN_DROP || (c->cut_cell && ncell >= 0 && c->cut_cell[ncell])) {
+        /* Ticket 59: on a staircase map too, where the game's tall walls reach the lowest point under
+           shallower blocks */
+        if (bc > c->ground + MIN_DROP || (c->cut_cell && ncell >= 0 && c->cut_cell[ncell]) || c->stair) {
             if (ground_beyond(c, plane, nx, nz, &ny) && ncell >= 0 && c->bot[ncell] == c->bot[ncell] &&
                 c->bot[ncell] > bc + MIN_DROP && !(T34_MODE & 2)) {
                 float bn = c->bot[ncell], V0 = fminf(bn, U0), V1 = fminf(bn, U1);
@@ -3487,8 +3899,10 @@ static void emit_front_piece(ctx *c, int axis, float plane, const float (*poly)[
      * nearest fringe column's lowest tile (its rock points) on the face's
      * lowest row, the first solid tile above that fringe's cut-out rows on the
      * rows above. */
-    int ft = fringe_tile(c, axis, plane, cs, src);
-    if (ft >= 0 && piece_lo < lo + 1e-3f && !(r8_mode() & 8))
+    int ft = fringe_tile(c, axis, plane, cs, src), sf = c->stair && lo > -1e29f ? stair_fringe(c, axis, plane, cs, cy, lo, src) : -1;
+    if (sf >= 0)
+        src = sf, c->t34_fringe++;
+    else if (ft >= 0 && piece_lo < lo + 1e-3f && !(r8_mode(c) & 8))
         src = ft, c->t34_fringe++;
     else if (ft >= 0) {
         int alt = solid_tile(c, axis, ft);
@@ -3506,7 +3920,7 @@ static void emit_front_piece(ctx *c, int axis, float plane, const float (*poly)[
     poly_set got;
     c->face_sign = 1;
     emit_from(c, axis, plane, poly, n, P(c, src, 0)[axis], off_s, off_y, centre, 0, &got);
-    if (r8_mode() & 4)
+    if (r8_mode(c) & 4)
         r8_fill_rest(c, axis, plane, poly, n, src, &got);
     c->face_sign = -1;
     c->t34_front_pieces++;
@@ -3628,7 +4042,7 @@ static int build_fronts(ctx *c)
                     c->t34_tips++;
                     continue;
                 }
-                if (r8_mode() & 2) {
+                if (r8_mode(c) & 2) {
                     r8_front_exact(c, axis, plane, s0, fo, lo, hi);
                     goto backing;
                 }
@@ -4097,10 +4511,26 @@ static int build_backs(ctx *c)
                            The game's own rock points do not count, nor a band open anywhere along the side
                            (a sawtooth of new strips): the outline stays as it was */
                         int cutrow = 0;
-                        if (ya < bi + (float)CUT_ROWS * STEP - 1e-3f && !(T34_MODE & 268435456) && !(r8_mode() & 16)) { /* round 8: the base is flat, the game's rock points are inside the side */
+                        /* ticket 59: on a staircase map only the lowest row (the rock points); a row above it of
+                           the game's fringe, left open, showed the sky through the block (bg111_02 8,19 with a third
+                           row open; bg111_11 8,1 with the second, once the column behind it was cut) */
+                        if (ya < bi + (float)(c->stair ? 1 : CUT_ROWS) * STEP - 1e-3f && !(T34_MODE & 268435456) && !(r8_mode(c) & 16)) { /* round 8: the base is flat, the game's rock points are inside the side */
                             int over = 0;
-                            for (int e8 = 0; e8 < 8 && !over; e8++)
+                            for (int e8 = 0; e8 < 8 && !over && !c->stair; e8++)
                                 over = foot_over_something(c, axis, sign, edge, s0 + ((float)e8 + 0.5f) / 8, bi - 0.05f, (ya + yb) / 2);
+                            /* ticket 59: on a staircase map open wherever the foot is on the outline: closed only
+                               where a block beside the cell spans the row, as the sight through the points would
+                               go on into it (a hole in the wall, bg111_01 12,1 at 180), not by far blocks */
+                            for (int dz8 = -1; dz8 <= 1 && c->stair && !over; dz8++)
+                                for (int dx8 = -1; dx8 <= 1 && !over; dx8++) {
+                                    int x8 = cx + dx8, z8 = cz + dz8;
+                                    float t8;
+                                    if ((!dx8 && !dz8) || x8 < 0 || z8 < 0 || x8 >= g->w || z8 >= g->d)
+                                        continue;
+                                    int j8 = z8 * g->w + x8;
+                                    over = c->bot[j8] == c->bot[j8] && c->bot[j8] <= ya + 1e-3f &&
+                                           top_at(c, g->x0 + (float)x8 + 0.5f, g->z0 + (float)z8 + 0.5f, &t8) && t8 >= yb - 1e-3f;
+                                }
                             if (!over) {
                                 int shut = c->alpha && !(T34_MODE & 536870912) && ya > bi + 0.3f * STEP;
                                 for (int a16 = 0; a16 < 16 && shut; a16++)
@@ -4598,7 +5028,7 @@ static int build_boards(ctx *c)
         if (top_at(c, x, z, &deep) && deep >= y - 0.05f)
             continue;
         /* round 8: no back for a board a turned view leaves out (it hung under the base alone) */
-        if ((r8_mode() & 1) && c->hid && c->hid[t])
+        if ((r8_mode(c) & 1) && c->hid && c->hid[t])
             continue;
         if (!grow(c, 3))
             break;
@@ -5018,6 +5448,1187 @@ static float luminance(uint32_t col)
     return 0.30f * (float)((col >> 16) & 0xff) + 0.59f * (float)((col >> 8) & 0xff) + 0.11f * (float)(col & 0xff);
 }
 
+/* ---- ticket 63: rounded corners closed round at the back ---- */
+
+/* The game rounds the corners of its towers and bastions with side faces off
+ * the grid's axes, two or more facets to a quarter circle, and models every
+ * quarter but the one facing -x and -z, which the Default View never sees. The
+ * walls build_axis puts on the grid then close that corner square, under a top
+ * the atlas paints round, and stand in front of the game's own quarters facing
+ * -x+z and +x-z.
+ * - An arc is a chain of the game's off-axis side facets facing one quarter;
+ *   its centre and radius come from its ends on the axis lines.
+ * - A solid's -x-z corner is round when the arc of its -x side (facing -x+z)
+ *   and the arc of its -z side (facing +x-z) have the same radius, and the top
+ *   runs on whole along both sides between them. Its centre is the first's x
+ *   and the second's z.
+ * - At each height step where the new walls close that corner square on both
+ *   sides, those walls go, and the corner takes the solid's arc facing +x+z
+ *   turned half round about the solid's centre (a turn keeps the picture the
+ *   right way round); with no such arc, the -x side's arc mirrored across, or
+ *   else the -z side's. A step the source lacks takes its nearest step, as a
+ *   wall's tile wraps.
+ * - A new wall standing in front of one of the game's own arcs goes where that
+ *   arc closes the solid at the wall's heights.
+ * Only the walls of build_axis (the output's first nax vertices) are touched;
+ * the new facets are lit as the walls are (near light). A map with no such
+ * corner is built byte for byte as before. */
+
+typedef struct {
+    int q;                   /* the quarter the normal faces: bit 0 +x, bit 1 +z (3 +x+z, 2 -x+z, 1 +x-z) */
+    float cx, cz, r, lo, hi; /* centre, radius, heights */
+    float len;               /* its length in plan */
+    int first, n;            /* its facets: r63_t[first .. first + n) */
+} r63_arc;
+
+static int r63_quarter(const float *n)
+{
+    float h = sqrtf(n[0] * n[0] + n[2] * n[2]);
+    if (fabsf(n[1]) > 0.5f || h < 1e-6f || fabsf(n[0]) < 0.17f * h || fabsf(n[2]) < 0.17f * h)
+        return -1;
+    return (n[0] > 0) | (n[2] > 0) << 1;
+}
+
+/* A facet's two ends in plan (a vertical triangle has two distinct x, z points). */
+static int r63_ends(const ctx *c, int t, float e[2][2])
+{
+    int m = 0;
+    for (int i = 0; i < 3; i++) {
+        float x = roundf(P(c, t, i)[0] * 1024.0f) / 1024.0f, z = roundf(P(c, t, i)[2] * 1024.0f) / 1024.0f;
+        int j = 0;
+        while (j < m && !(e[j][0] == x && e[j][1] == z))
+            j++;
+        if (j < m)
+            continue;
+        if (m == 2)
+            return 0;
+        e[m][0] = x, e[m][1] = z, m++;
+    }
+    if (m == 2 && (e[1][0] < e[0][0] || (e[1][0] == e[0][0] && e[1][1] < e[0][1]))) {
+        float s[2] = {e[0][0], e[0][1]};
+        e[0][0] = e[1][0], e[0][1] = e[1][1], e[1][0] = s[0], e[1][1] = s[1];
+    }
+    return m == 2;
+}
+
+static int r63_find(int *par, int i)
+{
+    while (par[i] != i)
+        i = par[i] = par[par[i]];
+    return i;
+}
+
+/* The game's arcs. *tris holds each arc's facets in turn. Returns how many, -1 if out of memory. */
+static int r63_arcs(const ctx *c, r63_arc **out, int **tris)
+{
+    *out = NULL, *tris = NULL;
+    int nf = 0;
+    for (int t = 0; t < c->tris; t++)
+        nf += r63_quarter(N(c, t)) > 0;
+    if (nf == 0)
+        return 0;
+    int *ft = malloc(sizeof(int) * (size_t)nf), *fs = malloc(sizeof(int) * (size_t)nf);
+    float(*se)[2][2] = malloc(sizeof *se * (size_t)nf);
+    int *sq = malloc(sizeof(int) * (size_t)nf), *par = malloc(sizeof(int) * (size_t)nf);
+    int *ord = malloc(sizeof(int) * (size_t)nf);
+    r63_arc *A = calloc((size_t)nf, sizeof *A);
+    int na = 0, ns = 0, n = 0;
+    if (!ft || !fs || !se || !sq || !par || !ord || !A) {
+        na = -1;
+        goto done;
+    }
+    for (int t = 0; t < c->tris; t++) {
+        int q = r63_quarter(N(c, t));
+        float e[2][2];
+        if (q <= 0 || !r63_ends(c, t, e))
+            continue;
+        int s = 0; /* its segment: facets of one quarter with the same two ends */
+        while (s < ns && !(sq[s] == q && se[s][0][0] == e[0][0] && se[s][0][1] == e[0][1] && se[s][1][0] == e[1][0] &&
+                           se[s][1][1] == e[1][1]))
+            s++;
+        if (s == ns)
+            memcpy(se[ns], e, sizeof e), sq[ns] = q, par[ns] = ns, ns++;
+        ft[n] = t, fs[n] = s, n++;
+    }
+    for (int i = 0; i < ns; i++) /* chains: segments of one quarter sharing an end */
+        for (int j = 0; j < i; j++)
+            if (sq[i] == sq[j])
+                for (int a = 0; a < 2; a++)
+                    for (int b = 0; b < 2; b++)
+                        if (se[i][a][0] == se[j][b][0] && se[i][a][1] == se[j][b][1])
+                            par[r63_find(par, i)] = r63_find(par, j);
+    for (int i = 0; i < ns; i++) {
+        if (r63_find(par, i) != i)
+            continue;
+        float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f, len = 0;
+        int segs = 0;
+        for (int j = 0; j < ns; j++)
+            if (r63_find(par, j) == i) {
+                segs++;
+                len += hypotf(se[j][1][0] - se[j][0][0], se[j][1][1] - se[j][0][1]);
+                for (int a = 0; a < 2; a++)
+                    x0 = fminf(x0, se[j][a][0]), x1 = fmaxf(x1, se[j][a][0]), z0 = fminf(z0, se[j][a][1]),
+                    z1 = fmaxf(z1, se[j][a][1]);
+            }
+        r63_arc a = {sq[i], sq[i] & 1 ? x0 : x1, sq[i] & 2 ? z0 : z1, x1 - x0, 0, 0, len, 0, 0};
+        if (segs < 2 || a.r < 0.1f || fabsf((z1 - z0) - a.r) > 0.01f)
+            continue; /* a quarter circle has two facets or more and spans as much along x as along z */
+        int ok = 1, ends = 0;
+        for (int j = 0; j < ns && ok; j++) /* every end about as far from the centre as the radius, two on the axes */
+            if (r63_find(par, j) == i)
+                for (int b = 0; b < 2; b++) {
+                    float d = hypotf(se[j][b][0] - a.cx, se[j][b][1] - a.cz);
+                    ok = d >= 0.9f * a.r && d <= 1.15f * a.r;
+                    ends += fabsf(se[j][b][0] - a.cx) < 1e-3f || fabsf(se[j][b][1] - a.cz) < 1e-3f;
+                }
+        if (!ok || ends != 2)
+            continue;
+        a.first = 0, a.lo = 1e30f, a.hi = -1e30f;
+        for (int k = 0; k < n; k++)
+            if (r63_find(par, fs[k]) == i) {
+                a.n++;
+                for (int v = 0; v < 3; v++)
+                    a.lo = fminf(a.lo, P(c, ft[k], v)[1]), a.hi = fmaxf(a.hi, P(c, ft[k], v)[1]);
+            }
+        sq[i] = -(na + 1); /* the root names its arc */
+        A[na++] = a;
+    }
+    if (na > 0) { /* the facets, arc by arc */
+        int *T = malloc(sizeof(int) * (size_t)n), at = 0;
+        if (!T) {
+            na = -1;
+            goto done;
+        }
+        for (int k = 0; k < na; k++) {
+            A[k].first = at, A[k].n = 0;
+            for (int j = 0; j < n; j++) {
+                int root = r63_find(par, fs[j]);
+                if (sq[root] == -(k + 1))
+                    T[at++] = ft[j], A[k].n++;
+            }
+        }
+        *tris = T;
+    }
+done:
+    free(ft), free(fs), free(se), free(sq), free(par), free(ord);
+    if (na > 0)
+        *out = A;
+    else
+        free(A);
+    return na;
+}
+
+/* Area of facet t between heights y0 and y1, and its parts there (up to 5 corners, as weights of its vertices). */
+static int r63_clip(const ctx *c, int t, float y0, float y1, float w[8][3], float *area)
+{
+    float a[8][3], ya[8], b[8][3], yb[8];
+    int n = 3, m;
+    for (int i = 0; i < 3; i++)
+        a[i][0] = i == 0, a[i][1] = i == 1, a[i][2] = i == 2, ya[i] = P(c, t, i)[1];
+    for (int pass = 0; pass < 2; pass++) {
+        float lim = pass ? y1 : y0;
+        m = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            int pin = pass ? ya[i] <= lim : ya[i] >= lim, qin = pass ? ya[j] <= lim : ya[j] >= lim;
+            if (pin)
+                memcpy(b[m], a[i], sizeof b[m]), yb[m++] = ya[i];
+            if (pin != qin) {
+                float f = (lim - ya[i]) / (ya[j] - ya[i]);
+                for (int k = 0; k < 3; k++)
+                    b[m][k] = a[i][k] + f * (a[j][k] - a[i][k]);
+                yb[m++] = lim;
+            }
+        }
+        memcpy(a, b, sizeof a), memcpy(ya, yb, sizeof ya), n = m;
+    }
+    *area = 0;
+    float p[8][3];
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < 3; k++)
+            p[i][k] = a[i][0] * P(c, t, 0)[k] + a[i][1] * P(c, t, 1)[k] + a[i][2] * P(c, t, 2)[k];
+    for (int i = 1; i + 1 < n; i++) {
+        float u[3] = {p[i][0] - p[0][0], p[i][1] - p[0][1], p[i][2] - p[0][2]};
+        float v[3] = {p[i + 1][0] - p[0][0], p[i + 1][1] - p[0][1], p[i + 1][2] - p[0][2]};
+        float x = u[1] * v[2] - u[2] * v[1], y = u[2] * v[0] - u[0] * v[2], z = u[0] * v[1] - u[1] * v[0];
+        *area += 0.5f * sqrtf(x * x + y * y + z * z);
+    }
+    if (w)
+        memcpy(w, a, sizeof(float) * 3 * (size_t)n);
+    return n;
+}
+
+/* Does arc a close the whole band y0..y1 (its facets, the ones a turned view draws)? */
+static int r63_covers(const ctx *c, const r63_arc *a, const int *T, float y0, float y1)
+{
+    if (y1 - y0 < MIN_DROP || y0 < a->lo - 1e-3f || y1 > a->hi + 1e-3f)
+        return 0;
+    double s = 0;
+    for (int k = 0; k < a->n; k++) {
+        float ar;
+        if (c->hid && c->hid[T[a->first + k]])
+            continue;
+        r63_clip(c, T[a->first + k], y0, y1, NULL, &ar);
+        s += ar;
+    }
+    return s >= 0.9 * a->len * (y1 - y0); /* a tower's top step dips a little at the arc's middle (bg006_01) */
+}
+
+/* Does any of arc a stand between heights y0 and y1? */
+static int r63_some(const ctx *c, const r63_arc *a, const int *T, float y0, float y1)
+{
+    for (int k = 0; k < a->n; k++) {
+        float ar;
+        r63_clip(c, T[a->first + k], y0 + 1e-3f, y1 - 1e-3f, NULL, &ar);
+        if (ar > 1e-4f)
+            return 1;
+    }
+    return 0;
+}
+
+/* Is new wall triangle t (of build_axis: normal -axis) on the plane, and within s0..s1 along it?
+ * 1 inside, -1 overlapping it and running past its ends, 0 elsewhere. */
+static int r63_wall(const ctx *c, int t, int axis, float plane, float s0, float s1)
+{
+    const hs_vertex *v = &c->ov[3 * t];
+    int sa = axis == 0 ? 2 : 0;
+    if (v->nrm[axis] != -1.0f || v->nrm[sa] != 0)
+        return 0;
+    float lo = 1e30f, hi = -1e30f;
+    for (int i = 0; i < 3; i++) {
+        if (fabsf(v[i].pos[axis] - plane) > EPS_PLANE)
+            return 0;
+        lo = fminf(lo, v[i].pos[sa]), hi = fmaxf(hi, v[i].pos[sa]);
+    }
+    if (hi <= s0 + 1e-3f || lo >= s1 - 1e-3f)
+        return 0;
+    return lo >= s0 - 1e-3f && hi <= s1 + 1e-3f ? 1 : -1;
+}
+
+/* A piece another builder laid just behind a wall's plane (within 0.03), facing as the wall does, within s0..s1:
+   1, a narrow one (under 0.1 wide), the closer of the wall's joint with the game's round, which goes with the
+   wall; 2, the wall's backing, which goes only where the game's round is solid (it can be see-through, and the
+   backing closes it there); 0, anything else. */
+static int r63_strip(const ctx *c, int t, int axis, float plane, float s0, float s1)
+{
+    const hs_vertex *v = &c->ov[3 * t];
+    int sa = axis == 0 ? 2 : 0;
+    if (v->nrm[axis] != -1.0f || v->nrm[sa] != 0)
+        return 0;
+    float lo = 1e30f, hi = -1e30f;
+    for (int i = 0; i < 3; i++) {
+        if (v[i].pos[axis] < plane + 1e-3f || v[i].pos[axis] > plane + 0.03f)
+            return 0;
+        lo = fminf(lo, v[i].pos[sa]), hi = fmaxf(hi, v[i].pos[sa]);
+    }
+    if (lo < s0 - 0.03f || hi > s1 + 0.03f || hi <= s0 + 1e-3f || lo >= s1 - 1e-3f)
+        return 0;
+    return hi - lo < 0.1f ? 1 : 2;
+}
+
+/* Is arc a solid between heights y0 and y1: no cut-out texel on its facets there? */
+static int r63_opaque(const ctx *c, const r63_arc *a, const int *T, float y0, float y1)
+{
+    if (!c->alpha)
+        return 1;
+    for (int k = 0; k < a->n; k++) {
+        int t = T[a->first + k];
+        float w[8][3], ar;
+        int n = r63_clip(c, t, y0, y1, w, &ar);
+        for (int i = 1; i + 1 < n; i++)
+            for (int p = 0; p <= 8; p++)
+                for (int q = 0; p + q <= 8; q++) {
+                    float f0 = (0.5f + (float)p) / 9.5f, f1 = (0.5f + (float)q) / 9.5f, f2 = 1 - f0 - f1, u = 0, v = 0;
+                    for (int j = 0; j < 3; j++) {
+                        float b = f0 * w[0][j] + f1 * w[i][j] + f2 * w[i + 1][j];
+                        u += b * c->v[3 * t + j].uv[0], v += b * c->v[3 * t + j].uv[1];
+                    }
+                    if (cut_texel(c, u, v))
+                        return 0;
+                }
+    }
+    return 1;
+}
+
+static float r63_tri_sy(const ctx *c, int t, int axis, float *y0, float *y1)
+{
+    const hs_vertex *v = &c->ov[3 * t];
+    int sa = axis == 0 ? 2 : 0;
+    *y0 = fminf(v[0].pos[1], fminf(v[1].pos[1], v[2].pos[1])), *y1 = fmaxf(v[0].pos[1], fmaxf(v[1].pos[1], v[2].pos[1]));
+    return 0.5f * fabsf((v[1].pos[sa] - v[0].pos[sa]) * (v[2].pos[1] - v[0].pos[1]) -
+                        (v[2].pos[sa] - v[0].pos[sa]) * (v[1].pos[1] - v[0].pos[1]));
+}
+
+#define R63_ROWS 512
+typedef struct {
+    double area[R63_ROWS];
+    float y0[R63_ROWS], y1[R63_ROWS];
+    char bad[R63_ROWS];
+} r63_rows;
+
+/* The new walls on a side of the corner, per height step. */
+static void r63_scan(const ctx *c, int nax, int axis, float plane, float s0, float s1, int kmin, r63_rows *R)
+{
+    memset(R->area, 0, sizeof R->area), memset(R->bad, 0, sizeof R->bad);
+    for (int k = 0; k < R63_ROWS; k++)
+        R->y0[k] = 1e30f, R->y1[k] = -1e30f;
+    for (int t = 0; t < nax / 3; t++) {
+        int w = r63_wall(c, t, axis, plane, s0, s1);
+        if (!w)
+            continue;
+        float y0, y1, ar = r63_tri_sy(c, t, axis, &y0, &y1);
+        int k0 = (int)floorf(y0 / STEP + 1e-3f) - kmin, k1 = (int)floorf(y1 / STEP - 1e-3f) - kmin;
+        for (int k = k0 < 0 ? 0 : k0; k <= k1 && k < R63_ROWS; k++) {
+            if (w < 0 || k0 != k1) {
+                R->bad[k] = 1;
+                continue;
+            }
+            R->area[k] += ar, R->y0[k] = fminf(R->y0[k], y0), R->y1[k] = fmaxf(R->y1[k], y1);
+        }
+    }
+}
+
+static int r63_full(const r63_rows *R, int k, float len)
+{
+    return !R->bad[k] && R->y1[k] - R->y0[k] > MIN_DROP && R->area[k] >= 0.98 * len * (R->y1[k] - R->y0[k]);
+}
+
+/* How the source arc maps onto the corner: a half turn about (mx, mz), or a mirror across x = mx or z = mz. */
+typedef struct {
+    int kind; /* 0 turn, 1 mirror across z = mz (x kept), 2 mirror across x = mx, 3 in place (the arc itself) */
+    float mx, mz;
+} r63_map;
+
+static void r63_place(const r63_map *m, const float *p, float *o)
+{
+    o[0] = m->kind == 1 || m->kind == 3 ? p[0] : 2 * m->mx - p[0];
+    o[2] = m->kind == 2 || m->kind == 3 ? p[2] : 2 * m->mz - p[2];
+    o[1] = p[1];
+}
+
+/* The corner's band y0..y1, from source arc a (its band moved by dy), placed by m. */
+static void r63_emit(ctx *c, const r63_arc *a, const int *T, const r63_map *m, float y0, float y1, float dy)
+{
+    for (int k = 0; k < a->n && !c->oom; k++) {
+        int t = T[a->first + k];
+        float w[8][3], ar;
+        int n = r63_clip(c, t, y0 + dy, y1 + dy, w, &ar);
+        if (n < 3 || ar < 1e-6f)
+            continue;
+        const float *sn = N(c, t);
+        float nrm[3] = {m->kind == 1 || m->kind == 3 ? sn[0] : -sn[0], sn[1], m->kind == 2 || m->kind == 3 ? sn[2] : -sn[2]};
+        float h = sqrtf(nrm[0] * nrm[0] + nrm[2] * nrm[2]);
+        int axis = fabsf(nrm[0]) >= fabsf(nrm[2]) ? 0 : 2;
+        hs_vertex poly[8];
+        hs_colour_src pcs[8];
+        for (int i = 0; i < n; i++) {
+            float p[3] = {0, 0, 0};
+            hs_vertex *v = &poly[i];
+            memset(v, 0, sizeof *v), memset(&pcs[i], 0, sizeof pcs[i]);
+            for (int j = 0; j < 3; j++) {
+                for (int d = 0; d < 3; d++)
+                    p[d] += w[i][j] * P(c, t, j)[d];
+                v->uv[0] += w[i][j] * c->v[3 * t + j].uv[0], v->uv[1] += w[i][j] * c->v[3 * t + j].uv[1];
+                pcs[i].src[j] = (uint32_t)(3 * t + j), pcs[i].w[j] = w[i][j] < 0 ? 0 : w[i][j];
+            }
+            p[1] -= dy;
+            if (fabsf(p[1] - y0) < 0.1f) /* a source step that dips at the arc's middle (its top one) fills its band */
+                p[1] = y0;
+            else if (fabsf(p[1] - y1) < 0.1f)
+                p[1] = y1;
+            r63_place(m, p, v->pos);
+            memcpy(v->nrm, nrm, sizeof nrm);
+            v->colour = c->v[3 * t].colour;
+            float ix = nrm[0] / h * 0.05f, iz = nrm[2] / h * 0.05f;
+            near_light_at(c, axis, v->pos[0] - ix, v->pos[2] - iz, v->pos[0] + ix, v->pos[2] + iz, v->pos[1], &pcs[i]);
+        }
+        if (c->alpha) { /* a corner of the game's facet on a see-through texel (the game hides it behind its next
+                             face, which the copy doesn't have): the corner takes the nearest solid texel, up to 3 in */
+            float mu = 0, mv = 0;
+            for (int i = 0; i < n; i++)
+                mu += poly[i].uv[0] / (float)n, mv += poly[i].uv[1] / (float)n;
+            for (int i = 0; i < n; i++) {
+                float du = mu - poly[i].uv[0], dv = mv - poly[i].uv[1], len = sqrtf(du * du * HS_ATLAS_W * HS_ATLAS_W +
+                                                                                    dv * dv * HS_ATLAS_H * HS_ATLAS_H);
+                for (int k = 1; k <= 3 && len > 6 && cut_texel(c, poly[i].uv[0], poly[i].uv[1]); k++)
+                    poly[i].uv[0] += du / len, poly[i].uv[1] += dv / len;
+            }
+        }
+        for (int i = 1; i + 1 < n; i++) {
+            if (!grow(c, 3))
+                return;
+            int ids[3] = {0, i, i + 1};
+            if (m->kind == 1 || m->kind == 2) /* a mirror turns the winding round */
+                ids[1] = i + 1, ids[2] = i;
+            c->osrc[c->on / 3] = (uint32_t)(3 * t);
+            if (c->flags & HS_RECORD_TILES)
+                memset(&c->oshow[c->on / 3], 0, sizeof *c->oshow);
+            for (int j = 0; j < 3; j++)
+                c->ov[c->on] = poly[ids[j]], c->ocs[c->on] = pcs[ids[j]], c->on++;
+        }
+    }
+}
+
+
+/* The highest top at (x, z) below height below (*y), if any. */
+static int r63_floor(const ctx *c, float x, float z, float below, float *y)
+{
+    const grid *g = &c->tops;
+    int cx = (int)floorf(x - g->x0), cz = (int)floorf(z - g->z0), found = 0;
+    if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
+        return 0;
+    int cell = cz * g->w + cx;
+    float q[2] = {x, z};
+    *y = -1e30f;
+    for (int k = g->start[cell]; k < g->start[cell + 1]; k++) {
+        int t = g->idx[k];
+        float a[2] = {P(c, t, 0)[0], P(c, t, 0)[2]}, b[2] = {P(c, t, 1)[0], P(c, t, 1)[2]}, d[2] = {P(c, t, 2)[0], P(c, t, 2)[2]}, w[3];
+        if (!bary(a, b, d, q, w) || !inside(w))
+            continue;
+        float h = w[0] * P(c, t, 0)[1] + w[1] * P(c, t, 1)[1] + w[2] * P(c, t, 2)[1];
+        if (h < below && h > *y)
+            *y = h, found = 1;
+    }
+    return found;
+}
+
+/* Clips a convex polygon (plan x, z, with weights of a source triangle's vertices) to the left of a->b. */
+static int r63_cut(const float (*in)[5], int n, const float a[2], const float b[2], float (*out)[5])
+{
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        const float *p = in[i], *q = in[(i + 1) % n];
+        float dp = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        float dq = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+        if (dp >= 0)
+            memcpy(out[m++], p, sizeof out[0]);
+        if ((dp >= 0) != (dq >= 0)) {
+            float f = dp / (dp - dq);
+            for (int k = 0; k < 5; k++)
+                out[m][k] = p[k] + f * (q[k] - p[k]);
+            m++;
+        }
+    }
+    return m;
+}
+
+/* The arc's ends as placed by m, in order about the corner's centre (cx, cz), from its -x end round to its -z end. */
+static int r63_chain(const ctx *c, const r63_arc *a, const int *T, const r63_map *m, float cx, float cz, float (*pt)[2], int max)
+{
+    int n = 0;
+    for (int k = 0; k < a->n; k++) {
+        float e[2][2];
+        if (!r63_ends(c, T[a->first + k], e))
+            continue;
+        for (int j = 0; j < 2; j++) {
+            float p[3] = {e[j][0], 0, e[j][1]}, o[3];
+            r63_place(m, p, o);
+            int i = 0;
+            while (i < n && !(fabsf(pt[i][0] - o[0]) < 1e-3f && fabsf(pt[i][1] - o[2]) < 1e-3f))
+                i++;
+            if (i == n && n < max)
+                pt[n][0] = o[0], pt[n][1] = o[2], n++;
+        }
+    }
+    float mx = 0, mz = 0; /* in order of angle about the centre, measured from the arc's mean direction */
+    for (int i = 0; i < n; i++) {
+        float dx = pt[i][0] - cx, dz = pt[i][1] - cz, L = sqrtf(dx * dx + dz * dz) + 1e-9f;
+        mx += dx / L, mz += dz / L;
+    }
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++) {
+            float ai = atan2f(mx * (pt[i][1] - cz) - mz * (pt[i][0] - cx), mx * (pt[i][0] - cx) + mz * (pt[i][1] - cz));
+            float aj = atan2f(mx * (pt[j][1] - cz) - mz * (pt[j][0] - cx), mx * (pt[j][0] - cx) + mz * (pt[j][1] - cz));
+            if (aj < ai) {
+                float t0 = pt[i][0], t1 = pt[i][1];
+                pt[i][0] = pt[j][0], pt[i][1] = pt[j][1], pt[j][0] = t0, pt[j][1] = t1;
+            }
+        }
+    return n;
+}
+
+/* A lid at height y over the square [sx0, sx0 + r] x [sz0, sz0 + r] left outside an arc (its ends pt, in
+ * order), from the square's corner K: where a round band starts above a square one, or the floor under the
+ * arc lies lower than the walls around it. The top of a neighbour across the -x side (sides bit 0) or the -z
+ * side (bit 1), as high as y or nearly, laid over the square as build_lids lays a cell's top (its own UVs and
+ * colours, moved), cut to the part outside the arc. Drawn on turned views only. */
+static void r63_lid(ctx *c, const float (*pt)[2], int n, const float K[2], float sx0, float sz0, float r, int sides, float y)
+{
+    const grid *g = &c->tops;
+    float best = STEP / 2;
+    int side = -1;
+    for (int sd = 0; sd < 2; sd++) { /* the neighbour across -x (sd 0) or -z (sd 1) nearest y */
+        float h, x = sx0 + r / 2 - (sd ? 0 : r), z = sz0 + r / 2 - (sd ? r : 0);
+        if ((sides >> sd & 1) && top_at(c, x, z, &h) && fabsf(h - y) < best)
+            best = fabsf(h - y), side = sd;
+    }
+    float ox = side == 0 ? -r : 0, oz = side == 1 ? -r : 0; /* the source region is the square moved by (ox, oz) */
+    if (side < 0)
+        side = 2; /* none near: the solid's own top over the square, lowered (as build_lids does) */
+    int x0 = (int)floorf(sx0 + ox - g->x0 + 1e-3f), x1 = (int)floorf(sx0 + r + ox - g->x0 - 1e-3f),
+        z0 = (int)floorf(sz0 + oz - g->z0 + 1e-3f), z1 = (int)floorf(sz0 + r + oz - g->z0 - 1e-3f);
+    for (int gz = z0; gz <= z1; gz++)
+        for (int gx = x0; gx <= x1; gx++) {
+            if (gx < 0 || gz < 0 || gx >= g->w || gz >= g->d)
+                continue;
+            int cell = gz * g->w + gx;
+            for (int q = g->start[cell]; q < g->start[cell + 1] && !c->oom; q++) {
+                int t = g->idx[q];
+                float mx = 0, mz = 0, my = 0, top;
+                for (int j = 0; j < 3; j++)
+                    mx += P(c, t, j)[0] / 3, mz += P(c, t, j)[2] / 3, my += P(c, t, j)[1] / 3;
+                if (N(c, t)[1] < 0.99f || (c->hid && c->hid[t]) || (int)floorf(mx - g->x0) != gx || (int)floorf(mz - g->z0) != gz ||
+                    (side < 2 && fabsf(my - y) > STEP / 2) || (top_at(c, mx, mz, &top) && my < top - 1e-3f))
+                    continue;
+                for (int i = 0; i + 1 < n; i++) { /* the fan from the square's corner over the arc */
+                    float poly[12][5], tmp[12][5];
+                    for (int j = 0; j < 3; j++)
+                        poly[j][0] = P(c, t, j)[0] - ox, poly[j][1] = P(c, t, j)[2] - oz, poly[j][2] = j == 0, poly[j][3] = j == 1,
+                        poly[j][4] = j == 2;
+                    int m = 3;
+                    const float *f[3] = {K, pt[i], pt[i + 1]};
+                    float o = (f[1][0] - f[0][0]) * (f[2][1] - f[0][1]) - (f[1][1] - f[0][1]) * (f[2][0] - f[0][0]);
+                    for (int e = 0; e < 3 && m >= 3; e++) {
+                        const float *a = f[e], *b = f[(e + 1) % 3];
+                        m = o > 0 ? r63_cut((const float (*)[5])poly, m, a, b, tmp) : r63_cut((const float (*)[5])poly, m, b, a, tmp);
+                        memcpy(poly, tmp, sizeof(float) * 5 * (size_t)m);
+                    }
+                    for (int j = 1; j + 1 < m && !c->oom; j++) {
+                        if (!grow(c, 3))
+                            break;
+                        int ids[3] = {0, j, j + 1};
+                        float ax = poly[j][0] - poly[0][0], az = poly[j][1] - poly[0][1], bx = poly[j + 1][0] - poly[0][0],
+                              bz = poly[j + 1][1] - poly[0][1];
+                        if ((az * bx - ax * bz) * (float)c->winding < 0) /* wound as the game's tops, facing up */
+                            ids[1] = j + 1, ids[2] = j;
+                        c->osrc[c->on / 3] = (uint32_t)(3 * t);
+                        if (c->flags & HS_RECORD_TILES)
+                            memset(&c->oshow[c->on / 3], 0, sizeof *c->oshow);
+                        for (int k = 0; k < 3; k++) {
+                            const float *w = poly[ids[k]];
+                            hs_vertex *v = &c->ov[c->on];
+                            hs_colour_src *cs = &c->ocs[c->on];
+                            memset(v, 0, sizeof *v), memset(cs, 0, sizeof *cs);
+                            v->pos[0] = w[0], v->pos[1] = y, v->pos[2] = w[1];
+                            v->nrm[0] = 1e-6f, v->nrm[1] = 1, v->nrm[2] = 1e-6f; /* unpaintable, turned views only */
+                            for (int d = 0; d < 3; d++) {
+                                v->uv[0] += w[2 + d] * c->v[3 * t + d].uv[0], v->uv[1] += w[2 + d] * c->v[3 * t + d].uv[1];
+                                cs->src[d] = (uint32_t)(3 * t + d), cs->w[d] = w[2 + d] < 0 ? 0 : w[2 + d];
+                            }
+                            v->colour = c->v[3 * t].colour;
+                            c->on++;
+                        }
+                    }
+                }
+            }
+        }
+}
+
+/* The source band for y0..y1: the same band if the arc has it whole, else the nearest one it has (dy). */
+static int r63_band(const ctx *c, const r63_arc *a, const int *T, float y0, float y1, float *dy)
+{
+    for (int j = 0; j < 4 * R63_ROWS; j++) {
+        float d = (float)((j + 1) / 2) * STEP * (j & 1 ? 1.0f : -1.0f); /* 0, +1, -1, +2, -2 ... steps */
+        if (j == 0)
+            d = 0;
+        if (r63_covers(c, a, T, y0 + d, y1 + d)) {
+            *dy = d;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int r63_top_on(const ctx *c, float x, float z, float h)
+{
+    float y;
+    return top_at(c, x, z, &y) && y >= h - STEP / 2;
+}
+
+/* Does the solid's top run on whole along the line from (x0, z0) to (x1, z1), at about height h? */
+static int r63_line(const ctx *c, float x0, float z0, float x1, float z1, float h)
+{
+    int n = (int)ceilf(fmaxf(fabsf(x1 - x0), fabsf(z1 - z0)) / 0.25f) + 1;
+    for (int i = 0; i <= n; i++)
+        if (!r63_top_on(c, x0 + (x1 - x0) * (float)i / (float)n, z0 + (z1 - z0) * (float)i / (float)n, h))
+            return 0;
+    return 1;
+}
+
+
+
+/* Is the cell at (x, z) part of the map's outside: no top at its centre, nor at the centre of any cell joined to
+   it through cells without one, out to the grid's border? A gap that the map encloses (a pit with nothing under
+   it) is not: past a round, the view would run down through it. */
+static int r63_outside(const ctx *c, float x, float z)
+{
+    const grid *g = &c->tops;
+    int w = g->w, d = g->d, n = w * d, cx = (int)floorf(x - g->x0), cz = (int)floorf(z - g->z0), out = 0, nq = 0;
+    if (cx < 0 || cz < 0 || cx >= w || cz >= d)
+        return 1;
+    float u;
+    if (top_at(c, g->x0 + (float)cx + 0.5f, g->z0 + (float)cz + 0.5f, &u))
+        return 0;
+    char *seen = calloc((size_t)n, 1);
+    int *q = malloc((size_t)n * sizeof *q);
+    if (!seen || !q) {
+        free(seen), free(q);
+        return 0;
+    }
+    q[nq++] = cz * w + cx, seen[cz * w + cx] = 1;
+    for (int h = 0; h < nq && !out; h++) {
+        int i = q[h] % w, k = q[h] / w;
+        if (i == 0 || k == 0 || i == w - 1 || k == d - 1)
+            out = 1;
+        const int di[4] = {1, -1, 0, 0}, dk[4] = {0, 0, 1, -1};
+        for (int j = 0; j < 4; j++) {
+            int a = i + di[j], b = k + dk[j];
+            if (a < 0 || b < 0 || a >= w || b >= d || seen[b * w + a])
+                continue;
+            seen[b * w + a] = 1;
+            if (!top_at(c, g->x0 + (float)a + 0.5f, g->z0 + (float)b + 0.5f, &u))
+                q[nq++] = b * w + a;
+        }
+    }
+    free(seen), free(q);
+    return out;
+}
+
+/* Does a solid stand at (x, z) over part of the heights y0..y1 (its top above y0, its underside below y1)? */
+static int r63_solid_at(const ctx *c, float x, float z, float y0, float y1)
+{
+    float u;
+    return top_at(c, x, z, &u) && u > y0 + 1e-3f && bottom_at(c, x, z) < y1 - 1e-3f;
+}
+
+/* Is the square outside a rounded corner open air at y0..y1 on its side across the wall at PLANE (on AXIS),
+   which runs along s from S0 (the arc's end on the wall) to S1 (the square's corner)? A neighbour standing
+   there at those heights closes it, so rounding there would show the neighbour's side the game never drew. */
+static int r63_open(const ctx *c, int axis, float plane, float s0, float s1, float y0, float y1)
+{
+    for (int j = 0; j < 2; j++) {
+        float s = j ? s1 + (s1 > s0 ? -0.1f : 0.1f) : (s0 + s1) / 2, x = axis == 0 ? plane - 0.05f : s,
+              z = axis == 0 ? s : plane - 0.05f;
+        if (r63_solid_at(c, x, z, y0, y1))
+            return 0;
+    }
+    return 1;
+}
+
+/* The painted tiles a round took over (the user's edits name tiles on the square walls): for each tile of a
+ * square wall a corner's round replaced, the half of the round it maps onto. The -x wall's tiles, from the
+ * corner to the arc's end on the -x line, stretch over the round from its middle to that end; the -z wall's
+ * likewise. Kept for r63_apply_edits, which runs after apply_edits on the same build. */
+typedef struct {
+    int axis, s, k, t0, t1, nh;
+    float plane, base, r, y0, y1, X, Z, h[13][2]; /* h: the half, from the round's middle to its end */
+} r63_tile;
+static r63_tile *r63_tiles;
+static int r63_ntiles, r63_captiles;
+
+static void r63_note_corner(ctx *c, const r63_arc *src, const int *T, const r63_map *m, float cx, float cz, float X, float Z,
+                            float r, float y0, float y1, int t0, int t1)
+{
+    float pt[24][2], L[24];
+    int np = r63_chain(c, src, T, m, cx, cz, pt, 24), rr = (int)roundf(r);
+    if (np < 2 || np > 12 || rr < 1)
+        return;
+    if (fabsf(pt[0][0] - X) > 1e-3f) /* from the end on the -x line */
+        for (int i = 0; i < np / 2; i++) {
+            float a = pt[i][0], b = pt[i][1];
+            pt[i][0] = pt[np - 1 - i][0], pt[i][1] = pt[np - 1 - i][1], pt[np - 1 - i][0] = a, pt[np - 1 - i][1] = b;
+        }
+    if (fabsf(pt[0][0] - X) > 1e-3f || fabsf(pt[np - 1][1] - Z) > 1e-3f)
+        return;
+    L[0] = 0;
+    for (int i = 1; i < np; i++)
+        L[i] = L[i - 1] + hypotf(pt[i][0] - pt[i - 1][0], pt[i][1] - pt[i - 1][1]);
+    float half = L[np - 1] / 2, mid[2];
+    int j = 1;
+    while (j < np - 1 && L[j] < half - 1e-5f)
+        j++;
+    float f = (half - L[j - 1]) / fmaxf(L[j] - L[j - 1], 1e-9f);
+    mid[0] = pt[j - 1][0] + f * (pt[j][0] - pt[j - 1][0]), mid[1] = pt[j - 1][1] + f * (pt[j][1] - pt[j - 1][1]);
+    int k = (int)floorf((y0 + y1) / 2 / STEP);
+    for (int side = 0; side < 2; side++) {
+        r63_tile tl;
+        memset(&tl, 0, sizeof tl);
+        tl.axis = side ? 2 : 0, tl.plane = side ? Z : X, tl.base = side ? X : Z, tl.r = r, tl.k = k, tl.y0 = y0, tl.y1 = y1;
+        tl.X = X, tl.Z = Z, tl.t0 = t0, tl.t1 = t1;
+        tl.h[0][0] = mid[0], tl.h[0][1] = mid[1], tl.nh = 1;
+        if (side == 0) /* the middle back to the -x end */
+            for (int i = j - 1; i >= 0; i--)
+                if (hypotf(pt[i][0] - tl.h[tl.nh - 1][0], pt[i][1] - tl.h[tl.nh - 1][1]) > 1e-4f)
+                    tl.h[tl.nh][0] = pt[i][0], tl.h[tl.nh][1] = pt[i][1], tl.nh++;
+        if (side == 1)
+            for (int i = j; i < np; i++)
+                if (hypotf(pt[i][0] - tl.h[tl.nh - 1][0], pt[i][1] - tl.h[tl.nh - 1][1]) > 1e-4f)
+                    tl.h[tl.nh][0] = pt[i][0], tl.h[tl.nh][1] = pt[i][1], tl.nh++;
+        if (tl.nh < 2)
+            continue;
+        for (int s = 0; s < rr; s++) {
+            if (r63_ntiles == r63_captiles) {
+                int cap = r63_captiles ? 2 * r63_captiles : 64;
+                r63_tile *nt = realloc(r63_tiles, sizeof *nt * (size_t)cap);
+                if (!nt)
+                    return;
+                r63_tiles = nt, r63_captiles = cap;
+            }
+            tl.s = (int)roundf(tl.base) + s;
+            r63_tiles[r63_ntiles++] = tl;
+        }
+    }
+}
+
+/* Where on a tile's half (its g, 0 at the round's middle, 1 at the end) point (x, z) lies, and on which piece. */
+static float r63_half_g(const r63_tile *tl, float x, float z, int *seg)
+{
+    float tot = 0, best = 1e30f, g = 0, at = 0;
+    for (int i = 0; i + 1 < tl->nh; i++)
+        tot += hypotf(tl->h[i + 1][0] - tl->h[i][0], tl->h[i + 1][1] - tl->h[i][1]);
+    for (int i = 0; i + 1 < tl->nh; i++) {
+        float ax = tl->h[i][0], az = tl->h[i][1], dx = tl->h[i + 1][0] - ax, dz = tl->h[i + 1][1] - az;
+        float l2 = dx * dx + dz * dz, t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        float ex = ax + t * dx - x, ez = az + t * dz - z, d = ex * ex + ez * ez, l = sqrtf(l2);
+        if (d < best)
+            best = d, g = (at + t * l) / fmaxf(tot, 1e-9f), *seg = i;
+        at += l;
+    }
+    return g;
+}
+
+/* One piece of a painted tile laid on the round: tile-local polygon q (u along the wall, v up; n points), on
+ * piece seg of the half, its texture from source triangle t (bary weights through the edit's map), or from the
+ * edit's rectangle when t < 0 (then colours come from triangle tmpl of the output). */
+static void r63_tile_poly(ctx *c, const r63_tile *tl, const hs_edit *e, int seg, const float (*q)[2], int n, int t, int tmpl)
+{
+    float tot = 0, g0 = 0, g1 = 0, at = 0;
+    for (int i = 0; i + 1 < tl->nh; i++)
+        tot += hypotf(tl->h[i + 1][0] - tl->h[i][0], tl->h[i + 1][1] - tl->h[i][1]);
+    for (int i = 0; i + 1 < tl->nh; i++) {
+        float l = hypotf(tl->h[i + 1][0] - tl->h[i][0], tl->h[i + 1][1] - tl->h[i][1]) / fmaxf(tot, 1e-9f);
+        if (i == seg)
+            g0 = at, g1 = at + l;
+        at += l;
+    }
+    const float *A = tl->h[seg], *B = tl->h[seg + 1];
+    float dx = B[0] - A[0], dz = B[1] - A[1], hl = hypotf(dx, dz);
+    float nrm[3] = {dz / hl, 0, -dx / hl}, mx = (A[0] + B[0]) / 2, mz = (A[1] + B[1]) / 2;
+    float ccx = tl->X + tl->r, ccz = tl->Z + tl->r; /* the round's centre: the normal points away from it */
+    if (nrm[0] * (mx - ccx) + nrm[2] * (mz - ccz) < 0)
+        nrm[0] = -nrm[0], nrm[2] = -nrm[2];
+    int axis = fabsf(nrm[0]) >= fabsf(nrm[2]) ? 0 : 2;
+    affine m1 = edit_affine(e, 1), m0 = edit_affine(e, 0);
+    hs_vertex fan[16];
+    hs_colour_src fcs[16];
+    for (int i = 0; i < n && i < 16; i++) {
+        float u = q[i][0], v = q[i][1], g = ((float)tl->s + u - tl->base) / tl->r, f = (g - g0) / fmaxf(g1 - g0, 1e-9f);
+        hs_vertex *o = &fan[i];
+        memset(o, 0, sizeof *o), memset(&fcs[i], 0, sizeof fcs[i]);
+        o->pos[0] = A[0] + f * dx, o->pos[2] = A[1] + f * dz, o->pos[1] = ((float)tl->k + v) * STEP;
+        memcpy(o->nrm, nrm, sizeof nrm);
+        float tl2[2] = {u, v}, sq[2];
+        if (t >= 0) {
+            float sl[3][2], w[3] = {1, 0, 0}, sum = 0;
+            aff_apply(&m1, tl2, sq);
+            for (int j = 0; j < 3; j++)
+                src_local(e, P(c, t, j), sl[j]);
+            bary(sl[0], sl[1], sl[2], sq, w);
+            for (int j = 0; j < 3; j++) {
+                o->uv[0] += w[j] * c->v[3 * t + j].uv[0], o->uv[1] += w[j] * c->v[3 * t + j].uv[1];
+                fcs[i].src[j] = (uint32_t)(3 * t + j), fcs[i].w[j] = w[j] < 0 ? 0 : w[j], sum += fcs[i].w[j];
+            }
+            for (int j = 0; j < 3; j++)
+                fcs[i].w[j] = sum > 0 ? fcs[i].w[j] / sum : (j == 0);
+            o->colour = c->v[3 * t].colour;
+        } else {
+            aff_apply(&m0, tl2, sq);
+            o->uv[0] = e->rect[0] + sq[0] * (e->rect[2] - e->rect[0]), o->uv[1] = e->rect[3] - sq[1] * (e->rect[3] - e->rect[1]);
+            fcs[i] = c->ocs[3 * tmpl], o->colour = c->ov[3 * tmpl].colour;
+        }
+        float ix = nrm[0] * 0.05f, iz = nrm[2] * 0.05f;
+        near_light_at(c, axis, o->pos[0] - ix, o->pos[2] - iz, o->pos[0] + ix, o->pos[2] + iz, o->pos[1], &fcs[i]);
+    }
+    for (int i = 1; i + 1 < n && i + 1 < 16; i++) {
+        const float *P0 = fan[0].pos, *P1 = fan[i].pos, *P2 = fan[i + 1].pos;
+        float a[3] = {P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]}, b[3] = {P2[0] - P0[0], P2[1] - P0[1], P2[2] - P0[2]};
+        float gx = a[1] * b[2] - a[2] * b[1], gy = a[2] * b[0] - a[0] * b[2], gz = a[0] * b[1] - a[1] * b[0];
+        if (gx * gx + gy * gy + gz * gz < 1e-12f)
+            continue;
+        if (!grow(c, 3))
+            return;
+        int ids[3] = {0, i, i + 1};
+        if ((gx * nrm[0] + gy * nrm[1] + gz * nrm[2]) * (float)c->winding < 0)
+            ids[1] = i + 1, ids[2] = i;
+        c->osrc[c->on / 3] = t >= 0 ? (uint32_t)(3 * t) : c->osrc[tmpl];
+        if (c->flags & HS_RECORD_TILES)
+            c->oshow[c->on / 3] = *e, c->oshow[c->on / 3].axis = tl->axis;
+        for (int j = 0; j < 3; j++)
+            c->ov[c->on] = fan[ids[j]], c->ocs[c->on] = fcs[ids[j]], c->on++;
+    }
+}
+
+/* Clip polygon a (n points) to lo <= coordinate d <= hi. */
+static int r63_clip_range(float (*a)[2], int n, int d, float lo, float hi)
+{
+    float b[16][2];
+    for (int side = 0; side < 2; side++) {
+        int m = 0;
+        for (int i = 0; i < n && m < 14; i++) {
+            const float *p = a[i], *q = a[(i + 1) % n];
+            float dp = side ? hi - p[d] : p[d] - lo, dq = side ? hi - q[d] : q[d] - lo;
+            if (dp >= 0)
+                b[m][0] = p[0], b[m][1] = p[1], m++;
+            if ((dp >= 0) != (dq >= 0)) {
+                float t = dp / (dp - dq);
+                b[m][0] = p[0] + t * (q[0] - p[0]), b[m][1] = p[1] + t * (q[1] - p[1]), m++;
+            }
+        }
+        n = m;
+        memcpy(a, b, sizeof(float[2]) * (size_t)n);
+    }
+    return n;
+}
+
+/* The user's painted tiles on the square walls the rounds replaced, laid over the rounds (r63_note_corner):
+ * the round's own faces there go and the tile's source, cut as apply_edits cuts it, takes their place. Runs
+ * before apply_edits; returns how many tiles landed that no square wall still shows (apply_edits counts them
+ * missed), or -1. */
+static int r63_apply_edits(ctx *c, const hs_edit *edits, int n)
+{
+    if (n <= 0 || r63_ntiles == 0) {
+        free(r63_tiles), r63_tiles = NULL, r63_ntiles = r63_captiles = 0;
+        return 0;
+    }
+    int nt = c->on / 3, rc = -1, extra = 0;
+    int *ord = malloc(sizeof(int) * (size_t)n);
+    char *drop = calloc((size_t)nt + 1, 1), *landed = calloc((size_t)n + 1, 1);
+    if (!ord || !drop || !landed)
+        goto done;
+    for (int i = 0; i < n; i++)
+        ord[i] = i;
+    edit_base = edits;
+    qsort(ord, (size_t)n, sizeof *ord, cmp_edit);
+    for (int ti = 0; ti < r63_ntiles; ti++) {
+        const r63_tile *tl = &r63_tiles[ti];
+        int ei = find_edit(edits, ord, n, tl->axis, 0, tl->plane, tl->s, tl->k);
+        if (ei < 0)
+            continue;
+        const hs_edit *e = &edits[ei];
+        int srcs[64], nsrc = 0;
+        if (e->kind == HS_SRC_SIDE || e->kind == HS_SRC_TOP)
+            nsrc = edit_sources(c, e, srcs, 64);
+        if (e->kind != HS_SRC_RECT && nsrc == 0)
+            continue;
+        float glo = ((float)tl->s - tl->base) / tl->r, ghi = ((float)tl->s + 1 - tl->base) / tl->r;
+        int tmpl = -1;
+        for (int t = tl->t0; t < tl->t1 && t < nt; t++) { /* the round's faces on this tile */
+            const float *a = c->ov[3 * t].pos, *b = c->ov[3 * t + 1].pos, *d = c->ov[3 * t + 2].pos;
+            float x = (a[0] + b[0] + d[0]) / 3, z = (a[2] + b[2] + d[2]) / 3;
+            int seg, minus_x = (z - tl->Z) - (x - tl->X) > 0;
+            if (minus_x != (tl->axis == 0))
+                continue;
+            float g = r63_half_g(tl, x, z, &seg);
+            if (g < glo - 1e-4f || g > ghi + 1e-4f)
+                continue;
+            drop[t] = 1, tmpl = tmpl < 0 ? t : tmpl;
+        }
+        if (tmpl < 0)
+            continue;
+        float tot = 0, at = 0, L[13];
+        for (int i = 0; i + 1 < tl->nh; i++)
+            L[i] = hypotf(tl->h[i + 1][0] - tl->h[i][0], tl->h[i + 1][1] - tl->h[i][1]), tot += L[i];
+        float v0 = fmaxf(0, tl->y0 / STEP - (float)tl->k), v1 = fminf(1, tl->y1 / STEP - (float)tl->k);
+        affine m = edit_affine(e, 1), mi = aff_inverse(&m);
+        for (int seg = 0; seg + 1 < tl->nh; seg++) {
+            float g0 = at / tot, g1 = (at + L[seg]) / tot;
+            at += L[seg];
+            float u0 = fmaxf(0, g0 * tl->r + tl->base - (float)tl->s), u1 = fminf(1, g1 * tl->r + tl->base - (float)tl->s);
+            if (u1 <= u0 + 1e-5f || v1 <= v0 + 1e-5f)
+                continue;
+            float q[16][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+            if (e->kind == HS_SRC_RECT) {
+                r63_tile_poly(c, tl, e, seg, (const float (*)[2])q, 4, -1, tmpl);
+                continue;
+            }
+            for (int k = 0; k < nsrc; k++) { /* as recut: the tile in the source's own (u, v), cut by each triangle */
+                int t = srcs[k];
+                float sl[3][2], a[16][2], b[16][2];
+                for (int j = 0; j < 3; j++)
+                    src_local(e, P(c, t, j), sl[j]);
+                float orient = poly_area((const float (*)[2])sl, 3) > 0 ? 1.0f : -1.0f;
+                int np = 4;
+                for (int j = 0; j < 4; j++)
+                    aff_apply(&m, q[j], a[j]);
+                for (int ed = 0; ed < 3 && np >= 3; ed++) {
+                    np = clip_line((const float (*)[2])a, np, sl[ed], sl[(ed + 1) % 3], orient, b);
+                    if (np > 13)
+                        np = 0;
+                    memcpy(a, b, sizeof(float[2]) * (size_t)np);
+                }
+                if (np < 3 || fabsf(poly_area((const float (*)[2])a, np)) < 1e-6f)
+                    continue;
+                for (int j = 0; j < np; j++) {
+                    float tq[2];
+                    aff_apply(&mi, a[j], tq);
+                    b[j][0] = tq[0], b[j][1] = tq[1];
+                }
+                np = r63_clip_range(b, np, 0, u0, u1);
+                if (np >= 3)
+                    r63_tile_poly(c, tl, e, seg, (const float (*)[2])b, np, t, tmpl);
+            }
+        }
+        landed[ei] = 1;
+    }
+    for (int i = 0; i < n; i++) { /* a landed tile that no wall of its own still showed was counted missed */
+        if (!landed[i])
+            continue;
+        int had = 0;
+        for (int t = 0; t < nt && !had; t++) {
+            const hs_vertex *v = &c->ov[3 * t];
+            if (drop[t] || v->nrm[edits[i].axis] != -1 || unpaintable(v) || fabsf(v->pos[edits[i].axis] - edits[i].plane) > 2e-3f)
+                continue;
+            int sa = edits[i].axis == 0 ? 2 : 0;
+            float cs = (v[0].pos[sa] + v[1].pos[sa] + v[2].pos[sa]) / 3, cy = (v[0].pos[1] + v[1].pos[1] + v[2].pos[1]) / 3;
+            had = (int)floorf(cs) == edits[i].s && (int)floorf(cy / STEP) == edits[i].k;
+        }
+        extra += !had;
+    }
+    int w = 0;
+    for (int i = 0; i < c->on / 3; i++) {
+        if (i < nt && drop[i])
+            continue;
+        if (w != i) {
+            memmove(&c->ov[3 * w], &c->ov[3 * i], 3 * sizeof *c->ov);
+            memmove(&c->ocs[3 * w], &c->ocs[3 * i], 3 * sizeof *c->ocs);
+            c->osrc[w] = c->osrc[i];
+            if (c->flags & HS_RECORD_TILES)
+                c->oshow[w] = c->oshow[i];
+        }
+        w++;
+    }
+    c->on = 3 * w;
+    rc = c->oom ? -1 : extra;
+done:
+    free(ord), free(drop), free(landed);
+    free(r63_tiles), r63_tiles = NULL, r63_ntiles = r63_captiles = 0;
+    return rc;
+}
+
+static int r63_round_backs(ctx *c, int nax)
+{
+    free(r63_tiles), r63_tiles = NULL, r63_ntiles = r63_captiles = 0;
+    r63_arc *A;
+    int *T, na = r63_arcs(c, &A, &T);
+    if (na <= 0)
+        return na;
+    int kmin = (int)floorf(c->ground / STEP) - 2, rc = -1;
+    int on0 = c->on / 3; /* the faces before the rounds: the walls on the grid (nax) and the other builders' */
+    char *kill = calloc((size_t)on0 + 1, 1), *used = calloc((size_t)na, 1);
+    r63_rows *R = malloc(2 * sizeof *R);
+    if (!kill || !used || !R)
+        goto done;
+    for (;;) { /* corners, the closest pairs of a -x side's arc and a -z side's first */
+        int bi = -1, bj = -1;
+        float best = 1e30f;
+        for (int i = 0; i < na; i++) {
+            if (A[i].q != 2 || used[i])
+                continue;
+            for (int j = 0; j < na; j++) {
+                const r63_arc *a = &A[i], *b = &A[j];
+                if (b->q != 1 || used[j] || fabsf(a->r - b->r) > 0.01f || b->cx < a->cx - 0.01f || a->cz < b->cz - 0.01f)
+                    continue;
+                float cost = (b->cx - a->cx) + (a->cz - b->cz), h = fminf(a->hi, b->hi), x = a->cx - a->r + 0.05f,
+                      z = b->cz - a->r + 0.05f;
+                if (cost >= best || !r63_line(c, x, z, x, a->cz - 0.05f, h) || !r63_line(c, x, z, b->cx - 0.05f, z, h) ||
+                    r63_top_on(c, x - 0.1f, b->cz - a->r / 2, h) || r63_top_on(c, a->cx - a->r / 2, z - 0.1f, h))
+                    continue; /* the top runs on whole along both sides, and stops at the corner (its walls stand there) */
+                best = cost, bi = i, bj = j;
+            }
+        }
+        if (bi < 0)
+            break;
+        used[bi] = used[bj] = 1;
+        const r63_arc *a = &A[bi], *b = &A[bj];
+        float r = a->r, cx = a->cx, cz = b->cz, X = cx - r, Z = cz - r;
+        r63_scan(c, nax, 0, X, Z, cz, kmin, &R[0]);
+        r63_scan(c, nax, 2, Z, X, cx, kmin, &R[1]);
+        /* The source: of the solid's +x+z arc turned, the -x side's arc mirrored and the -z side's, the
+           one that has the most of the corner's height steps at their own heights (in that order if tied). */
+        const r63_arc *cand[3] = {NULL, a, b};
+        r63_map cm[3] = {{0, (cx + b->cx) / 2, (cz + a->cz) / 2}, {1, 0, (cz + a->cz) / 2}, {2, (cx + b->cx) / 2, 0}};
+        for (int k = 0; k < na && !cand[0]; k++)
+            if (A[k].q == 3 && fabsf(A[k].r - r) <= 0.01f && fabsf(A[k].cx - b->cx) < 1e-3f && fabsf(A[k].cz - a->cz) < 1e-3f)
+                cand[0] = &A[k];
+        int rows[R63_ROWS], nr = 0, has[3] = {0, 0, 0}, pick = -1;
+        for (int k = 0; k < R63_ROWS; k++)
+            if (r63_full(&R[0], k, r) && r63_full(&R[1], k, r) && fabsf(R[0].y0[k] - R[1].y0[k]) <= 1e-3f &&
+                fabsf(R[0].y1[k] - R[1].y1[k]) <= 1e-3f)
+                if ((!c->floats || (r63_covers(c, a, T, R[0].y0[k], R[0].y1[k]) && r63_covers(c, b, T, R[0].y0[k], R[0].y1[k]))) &&
+                    r63_open(c, 0, X, cz, Z, R[0].y0[k], R[0].y1[k]) && r63_open(c, 2, Z, cx, X, R[0].y0[k], R[0].y1[k]))
+                    rows[nr++] = k; /* on a floating map, only along the game's own sides: below them the base is square */
+        for (int q = 0; q < 3; q++)
+            for (int i = 0; i < nr && cand[q]; i++)
+                has[q] += r63_covers(c, cand[q], T, R[0].y0[rows[i]], R[0].y1[rows[i]]);
+        for (int q = 0; q < 3; q++)
+            if (cand[q] && (pick < 0 || has[q] > has[pick]))
+                pick = q;
+        int prev = -2;
+        for (int i = 0; i < nr && pick >= 0; i++) {
+            float y0 = R[0].y0[rows[i]], y1 = R[0].y1[rows[i]], dy = 0;
+            if (!r63_band(c, cand[pick], T, y0, y1, &dy))
+                continue;
+            for (int sd = 0; sd < 2; sd++)
+                for (int t = 0; t < nax / 3; t++) {
+                    float ty0, ty1;
+                    if (r63_wall(c, t, sd ? 2 : 0, sd ? Z : X, sd ? X : Z, sd ? cx : cz) == 1) {
+                        r63_tri_sy(c, t, sd ? 2 : 0, &ty0, &ty1);
+                        if (ty0 >= y0 - 1e-3f && ty1 <= y1 + 1e-3f)
+                            kill[t] = 1;
+                    }
+                }
+            int t0 = c->on / 3;
+            r63_emit(c, cand[pick], T, &cm[pick], y0, y1, dy);
+            r63_note_corner(c, cand[pick], T, &cm[pick], cx, cz, X, Z, r, y0, y1, t0, c->on / 3);
+            if (rows[i] != prev + 1 && y0 > bottom_at(c, X + 0.01f, Z + 0.01f) + MIN_DROP) { /* a round band's foot over more */
+                float pt[24][2];
+                int np = r63_chain(c, cand[pick], T, &cm[pick], cx, cz, pt, 24);
+                float K[2] = {X, Z};
+                r63_lid(c, (const float (*)[2])pt, np, K, X, Z, r, 3, y0);
+            }
+            prev = rows[i];
+        }
+    }
+    /* Walls in front of the game's own arcs facing -x+z and +x-z go where the arc closes the solid at their
+       heights. A whole step of wall running on from there (the walls hang to the map's lowest point, the game's
+       arc may end higher) takes the arc's nearest step in its place, so the corner stays round and closed. */
+    for (int i = 0; i < na; i++) {
+        const r63_arc *a = &A[i];
+        if (a->q != 1 && a->q != 2)
+            continue;
+        int axis = a->q == 2 ? 0 : 2;
+        float plane = axis == 0 ? a->cx - a->r : a->cz - a->r, s0 = axis == 0 ? a->cz : a->cx;
+        {   /* the square opens onto the cell past its far side: with nothing there and the map round it (a pit,
+               sky below), its wall stays, square, or the view would run down through the pit */
+            float u, fp = axis == 0 ? a->cz + a->r : a->cx + a->r, f0 = axis == 0 ? a->cx - a->r : a->cz - a->r;
+            int open = 0;
+            for (int j = 0; j < 2; j++) {
+                float sj = j ? f0 + a->r - 0.01f : f0 + 0.01f;
+                float qx = axis == 0 ? sj : fp + EPS_PLANE, qz = axis == 0 ? fp + EPS_PLANE : sj;
+                open += top_at(c, qx, qz, &u) || r63_outside(c, qx, qz);
+            }
+            if (open < 2)
+                continue;
+        }
+        for (int t = 0; t < on0; t++) { /* the walls, and the other builders' strips along them (a joint's closer) */
+            float y0, y1;
+            int wall = t < nax / 3 && r63_wall(c, t, axis, plane, s0, s0 + a->r) == 1;
+            int strip = wall || kill[t] ? 0 : r63_strip(c, t, axis, plane, s0, s0 + a->r);
+            if (kill[t] || (!wall && !strip))
+                continue;
+            r63_tri_sy(c, t, axis, &y0, &y1);
+            float by0 = floorf(y0 / STEP + 1e-3f) * STEP, by1 = ceilf(y1 / STEP - 1e-3f) * STEP; /* its whole rows */
+            if (wall ? r63_covers(c, a, T, y0, y1) && r63_open(c, axis, plane, s0, s0 + a->r, y0, y1)
+                : strip == 1 ? y0 >= a->lo - 1e-3f && y1 <= a->hi + 1e-3f
+                             : r63_covers(c, a, T, by0, by1) && r63_opaque(c, a, T, by0, by1))
+                kill[t] = 1;
+        }
+        r63_scan(c, nax, axis, plane, s0, s0 + a->r, kmin, &R[0]);
+        char *cov = calloc(R63_ROWS, 1);
+        if (!cov)
+            goto done;
+        for (int k = 0; k < R63_ROWS; k++)
+            cov[k] = r63_full(&R[0], k, a->r) && r63_covers(c, a, T, R[0].y0[k], R[0].y1[k]);
+        for (int pass = 0; pass < 2; pass++) /* downwards from the arc, then upwards */
+            for (int j = 0; j < R63_ROWS; j++) {
+                int k = pass ? j : R63_ROWS - 1 - j, nb = pass ? k - 1 : k + 1;
+                if (cov[k] || nb < 0 || nb >= R63_ROWS || !cov[nb] || !r63_full(&R[0], k, a->r))
+                    continue;
+                float y0 = R[0].y0[k], y1 = R[0].y1[k], dy;
+                if (c->floats || r63_some(c, a, T, y0, y1) || !r63_open(c, axis, plane, s0, s0 + a->r, y0, y1) ||
+                    !r63_band(c, a, T, y0, y1, &dy))
+                    continue; /* only past the arc's ends: where some of it stands, the rest is the game's own gap */
+                for (int t = 0; t < nax / 3; t++) {
+                    float ty0, ty1;
+                    if (!kill[t] && r63_wall(c, t, axis, plane, s0, s0 + a->r) == 1) {
+                        r63_tri_sy(c, t, axis, &ty0, &ty1);
+                        if (ty0 >= y0 - 1e-3f && ty1 <= y1 + 1e-3f)
+                            kill[t] = 1;
+                    }
+                }
+                r63_map m = {3, 0, 0};
+                r63_emit(c, a, T, &m, y0, y1, dy);
+                cov[k] = 2;
+            }
+        /* The square outside the arc now stands open where its walls went: a lower neighbour beyond its far side
+           (past +x for an arc facing +x-z, past +z for one facing -x+z) shows its side there, which the game left
+           out (the Default View never sees it) and the generator didn't build (the square was the solid's). That
+           side is built as any other wall, from the neighbour's top down to its foot, within the open heights. */
+        float lo_k = 1e30f, hi_k = -1e30f;
+        for (int t = 0; t < nax / 3; t++)
+            if (kill[t] && r63_wall(c, t, axis, plane, s0, s0 + a->r) == 1) {
+                float y0, y1;
+                r63_tri_sy(c, t, axis, &y0, &y1);
+                lo_k = fminf(lo_k, y0), hi_k = fmaxf(hi_k, y1);
+            }
+        if (lo_k < hi_k) {
+            int fa = axis == 0 ? 2 : 0; /* the far side's plane runs along the other axis */
+            float fp = axis == 0 ? a->cz + a->r : a->cx + a->r, f0 = axis == 0 ? a->cx - a->r : a->cz - a->r, f1 = f0 + a->r;
+            float U[2], L[2];
+            int ok = 1;
+            for (int j = 0; j < 2 && ok; j++) {
+                float sj = j ? f1 - 0.01f : f0 + 0.01f, x = fa == 0 ? fp + EPS_PLANE : sj, z = fa == 0 ? sj : fp + EPS_PLANE;
+                ok = top_at(c, x, z, &U[j]);
+                U[j] = fminf(U[j], hi_k), L[j] = fmaxf(lo_k, bottom_at(c, x, z));
+            }
+            if (ok && (U[0] > L[0] + MIN_DROP || U[1] > L[1] + MIN_DROP)) {
+                c->face_sign = -1;
+                emit_span(c, fa, fp, f0, f1, L[0], L[1], fmaxf(U[0], L[0]), fmaxf(U[1], L[1]));
+            }
+        }
+        /* The floor in the square outside the arc, under its lowest wall gone: where it lies lower than that
+           wall's foot (the game drew no riser of the neighbour there, the Default View never sees it), a lid at
+           the foot, like the neighbour's top. */
+        float foot = 1e30f;
+        for (int t = 0; t < nax / 3; t++)
+            if (kill[t] && r63_wall(c, t, axis, plane, s0, s0 + a->r) == 1) {
+                float y0, y1;
+                r63_tri_sy(c, t, axis, &y0, &y1);
+                foot = fminf(foot, y0);
+            }
+        float K[2] = {axis == 0 ? plane : a->cx + a->r, axis == 0 ? a->cz + a->r : plane};
+        float fl, qx = K[0] + (axis == 0 ? 0.05f : -0.05f), qz = K[1] + (axis == 0 ? -0.05f : 0.05f);
+        if (foot < 1e29f && foot > bottom_at(c, qx, qz) + MIN_DROP && (!r63_floor(c, qx, qz, foot + MIN_DROP, &fl) || fl < foot - MIN_DROP)) {
+            float pt[24][2];
+            r63_map m = {3, 0, 0};
+            int np = r63_chain(c, a, T, &m, a->cx, a->cz, pt, 24);
+            r63_lid(c, (const float (*)[2])pt, np, K, axis == 0 ? plane : a->cx, axis == 0 ? a->cz : plane, a->r, axis == 0 ? 1 : 2, foot);
+        }
+        free(cov);
+    }
+    int w = 0; /* drop the killed walls, keep the rest in order */
+    for (int i = 0; i < c->on / 3; i++) {
+        if (i < on0 && kill[i])
+            continue;
+        if (w != i) {
+            memmove(&c->ov[3 * w], &c->ov[3 * i], 3 * sizeof *c->ov);
+            memmove(&c->ocs[3 * w], &c->ocs[3 * i], 3 * sizeof *c->ocs);
+            c->osrc[w] = c->osrc[i];
+            if (c->flags & HS_RECORD_TILES)
+                c->oshow[w] = c->oshow[i];
+        }
+        w++;
+    }
+    for (int i = 0; i < r63_ntiles; i++) /* the walls dropped all stood before the rounds */
+        r63_tiles[i].t0 -= c->on / 3 - w, r63_tiles[i].t1 -= c->on / 3 - w;
+    c->on = 3 * w;
+    rc = c->oom ? -1 : 0;
+done:
+    free(A), free(T), free(kill), free(used), free(R);
+    return rc;
+}
+
 int hs_build(const hs_vertex *mesh, int count, int flags, hs_faces *out)
 {
     return hs_build_edited(mesh, count, flags, NULL, 0, out);
@@ -5120,6 +6731,7 @@ int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *ed
     c.edits = edits, c.nedits = nedits; /* ticket 48: the base's cuts apply in build_bottoms */
     if (nedits > 0 && !(c.cut_used = calloc((size_t)nedits, 1)))
         goto done;
+    c.stair = stair_map(mesh, count);
     if (build_bottoms(&c) < 0 || c.oom)
         goto done;
     if (c.alpha && !c.floats && (c.lid = malloc((size_t)c.tris + 1))) { /* ticket 46, round 2: see open_foot */
@@ -5138,11 +6750,18 @@ int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *ed
     mark_cut(&c);
     c.float_foot = NAN;
     c.face_sign = -1;
-    if (build_axis(&c, 0, ups, nups) < 0 || build_axis(&c, 2, ups, nups) < 0 || build_fronts(&c) < 0 ||
-        build_backs(&c) < 0 || build_lids(&c) < 0 || build_rounds(&c) < 0 || build_boards(&c) < 0)
+    if (build_axis(&c, 0, ups, nups) < 0 || build_axis(&c, 2, ups, nups) < 0)
+        goto done;
+    int nax = c.on; /* ticket 63: the walls on the grid, which r63_round_backs reshapes */
+    if (build_fronts(&c) < 0 || build_backs(&c) < 0 || build_lids(&c) < 0 || build_rounds(&c) < 0 ||
+        build_boards(&c) < 0 || r63_round_backs(&c, nax) < 0)
+        goto done;
+    int r63_landed = 0; /* ticket 63: painted tiles laid on the rounds, before apply_edits renumbers the faces */
+    if ((r63_landed = r63_apply_edits(&c, edits, nedits)) < 0)
         goto done;
     if (nedits > 0 && apply_edits(&c, edits, nedits, out) < 0)
         goto done;
+    out->missed -= r63_landed, out->edited += r63_landed;
     level_light(&c);
     if (sort_output(&c) < 0)
         goto done;
@@ -5161,7 +6780,7 @@ done:
     free(c.slant[0]), free(c.slant[1]), free(c.lid), free(c.round), free(c.holed);
     free(c.cut_used), free(c.cut_cell), free(c.cut_top), free(c.base);
     free(c.ufoot[0]), free(c.ufoot[1]), free(c.ulo[0]), free(c.ulo[1]);
-    free(c.bot), free(c.ffoot[0]), free(c.ffoot[1]), free(c.fback[0]), free(c.fback[1]), free(c.alpha), free(c.offax);
+    free(c.bot), free(c.sfoot), free(c.stair_cut), free(c.ffoot[0]), free(c.ffoot[1]), free(c.fback[0]), free(c.fback[1]), free(c.alpha), free(c.offax);
     for (int a = 0; a < 2; a++)
         for (int s = 0; s < 2; s++)
             free(c.side[a][s].start), free(c.side[a][s].idx);
