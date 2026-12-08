@@ -99,3 +99,5 @@ standable cells are approximated by every cell with a top (no jump rules); the f
   spot checks on `bg320_53_c5_t00` 90°, `bg007_02_c0_t00` 150° to 200°, `bg020_11_c2_t00` 180°, `bg320_64_c4_t00`
   45° (the ground test), `bg111_06_c0_t00` 180° (fps).
 
+
+- 2026-12-08, the user: "yes to Q41, Q42 and Q43". Q41: side caps and the 10-degree hold, both ported in ticket 76 after 73. Q42: ticket 77 explored now, offline samples for the user to pick from, one aspect at a time. Q43: ticket 79 left for now (hidden units already show as Figures); looked at again in the game after 73.

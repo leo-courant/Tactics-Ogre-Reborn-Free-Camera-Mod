@@ -6,7 +6,7 @@ Found by ticket 74 (offline, all 266 battle maps). On `bg120_05_c0_t00` at 180°
 
 **Blocked by:** none for the offline check (offline lane)
 
-**Status:** needs-info (2026-12-08): from ticket 74; the user says whether wide buildings should fade
+**Status:** needs-info (2026-12-08): left for now (Q43); looked at again in the game after 73, with ticket 74's spot checks
 
 ## Numbers (ticket 74, a unit on every cell, depth test on)
 
@@ -18,3 +18,5 @@ Found by ticket 74 (offline, all 266 battle maps). On `bg120_05_c0_t00` at 180°
 - [ ] The user decides: leave it (Figures only), or previews of a wider opening or another test for wide buildings, with ticket 74's numbers on every map.
 
 ## Comments
+
+- 2026-12-08, the user: "yes to Q41, Q42 and Q43". Q41: side caps and the 10-degree hold, both ported in ticket 76 after 73. Q42: ticket 77 explored now, offline samples for the user to pick from, one aspect at a time. Q43: ticket 79 left for now (hidden units already show as Figures); looked at again in the game after 73.

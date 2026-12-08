@@ -6,7 +6,7 @@ Found by ticket 74 (offline, all 266 battle maps). A Piece is every raised cell 
 
 **Blocked by:** none for the offline previews (offline lane).
 
-**Status:** needs-info (2026-12-08): from ticket 74; the user says whether to explore it now
+**Status:** in progress (2026-12-08)
 
 ## Numbers (ticket 74)
 
@@ -26,3 +26,5 @@ Found by ticket 74 (offline, all 266 battle maps). A Piece is every raised cell 
 - [ ] The user picks; the port is a later step.
 
 ## Comments
+
+- 2026-12-08, the user: "yes to Q41, Q42 and Q43". Q41: side caps and the 10-degree hold, both ported in ticket 76 after 73. Q42: ticket 77 explored now, offline samples for the user to pick from, one aspect at a time. Q43: ticket 79 left for now (hidden units already show as Figures); looked at again in the game after 73.

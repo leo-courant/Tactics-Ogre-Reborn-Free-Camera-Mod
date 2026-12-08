@@ -5,9 +5,9 @@
 1. **Side caps.** When a Piece fades, its cap (the dark cross-section where its fade starts, ticket 69's pick D) also closes the Piece's sides where it meets ground that stays solid above that height: for each Piece cell and each side neighbour, if the neighbour is solid higher than the cell's fade start (a cell outside the Piece: its top; a cell of the same Piece: its own fade start), a dark wall on the shared cell edge, from the cell's fade start up to that height (no higher than the cell's own top), facing into the Piece cell, drawn opaque with the caps and only while the Piece fades. Today the map has no face there, and a faded Piece opens a window into the inside of the ground (the backdrop shows through).
 2. **A 10-degree hold.** A Piece that stops hiding the cursor or a unit keeps fading until the view has turned 10 degrees past the angle where it last hid. Today the rule is worked out again at every angle, and a Piece can blink (fade, come back, fade) within 5 degrees of turn.
 
-**Blocked by:** 73 (same file, game lane), and the user's yes on ticket 74's page.
+**Blocked by:** 73 (same file, game lane)
 
-**Status:** needs-info (2026-12-08): waiting for the user's pick on ticket 74's page (side caps, the hold: yes or no)
+**Status:** ready-for-agent (2026-12-08): the user said yes to both (Q41)
 
 ## Ticket 74's offline numbers (all 266 maps, 45 to 315 degrees, a unit on every cell, depth test on)
 
@@ -22,3 +22,5 @@
 - [ ] ADR 0008 and ticket 69's spec updated (the cap closes the sides; the hold).
 
 ## Comments
+
+- 2026-12-08, the user: "yes to Q41, Q42 and Q43". Q41: side caps and the 10-degree hold, both ported in ticket 76 after 73. Q42: ticket 77 explored now, offline samples for the user to pick from, one aspect at a time. Q43: ticket 79 left for now (hidden units already show as Figures); looked at again in the game after 73.
