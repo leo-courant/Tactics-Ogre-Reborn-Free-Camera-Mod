@@ -97,8 +97,9 @@ DEFAULT_BG = os.path.expanduser('~/.local/share/Steam/steamapps/common/Tactics O
 MAP_RE = re.compile(r'^bg\d{3}_[0-9A-F]{2}_.*\.dat$')  # battle maps (not bg_common.dat)
 STORY_FILE = 'story-rooms.txt'  # written by export into the game's folder, never into mod/edits
 # an edit line, roughly; the C has the last word: a tile (-x/-z, or +x/+z for a floating map's
-# front faces, ticket 48), or a cut of a floating map's base (base X Z K, ticket 48)
-EDIT_RE = re.compile(r'^([-+][xz] \S+ -?\d+ -?\d+ (side|top|rect)( |$)|base -?\d+ -?\d+ -?\d+$)')
+# front faces, ticket 48), a cut of a floating map's base (base X Z K, ticket 48), or a sky map column's
+# foot (foot X Z K, ticket 60)
+EDIT_RE = re.compile(r'^([-+][xz] \S+ -?\d+ -?\d+ (side|top|rect)( |$)|(base|foot) -?\d+ -?\d+ -?\d+$)')
 
 
 HSTEST_SRC = [os.path.join(ROOT, 'mod', 'src', 'hidden_sides.c'), os.path.join(ROOT, 'mod', 'src', 'hidden_sides.h'),
@@ -466,8 +467,8 @@ def merged(texts, fam):
     hs_parse_edits); across files the earlier file wins. done if any file has it; holes notes joined."""
     keys = read_edits(texts[0])[0]
     mesh = ['mesh %d %s' % (int(k.split()[0]), k.split()[1]) for k in fam.get(keys[0], [keys[0]])] if keys else []
-    # what a line is about: a tile (direction, plane, cell, step), or a cell of the base
-    tile = lambda t: ' '.join(t.split()[:3 if t.startswith('base ') else 4])  # noqa: E731
+    # what a line is about: a tile (direction, plane, cell, step), or a cell of the base (its base or foot line)
+    tile = lambda t: ('cell ' + ' '.join(t.split()[1:3])) if t.startswith(('base ', 'foot ')) else ' '.join(t.split()[:4])  # noqa: E731
     out, put, done, holes = [], False, False, []
     for line in texts[0].split('\n'):
         t = ' '.join(line.split('#')[0].split())
@@ -610,8 +611,8 @@ def _apply(bg, name, edits_p, hstest):
         return True, f'the generator refuses it: {(r.stderr or r.stdout).strip()}'
     if r.stderr.strip():
         return True, r.stderr.strip()
-    cuts = int(m[4] or 0)  # ticket 48: cuts of a floating map's base, counted apart
-    return False, f'{int(m[2]) - cuts} painted tiles' + (f' and {cuts} cut blocks of the base' if cuts else '') + \
+    cuts = int(m[4] or 0)  # tickets 48, 60: cuts of a floating map's base (and feet of the sky maps' columns), counted apart
+    return False, f'{int(m[2]) - cuts} painted tiles' + (f' and {cuts} cut or deepened blocks of the base' if cuts else '') + \
         f' applied on {name}' + (f', {m[3]} found no new face' if int(m[3]) else '')
 
 

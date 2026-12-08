@@ -183,13 +183,18 @@ let edits = new Map(); // tile key -> edit
 
 // Ticket 48: cuts of a floating map's base, a line `base X Z K` each: the block under the cell at
 // corner (X, Z) ends at step K. Kept apart from the tiles; saved after them.
-let cuts = new Map(); // "X Z" -> K
-let base = new Map(); // "X Z" -> {x, z, top, bot, low, own, cut} (steps), from the generator: the cells of the base
-const formatCut = (key, k) => `base ${key} ${k}`;
+// Ticket 60: on the twelve sky maps a `foot X Z K` line instead, which also deepens: the block ends at
+// step K, above or below the generator's underside. Each cell keeps the kind of line it was read with
+// until it is edited, so a saved file's lines come back as they were.
+let cuts = new Map(); // "X Z" -> {k, kind: 'base' | 'foot'}
+let base = new Map(); // "X Z" -> {x, z, top, bot, low, own, cut, deep} (steps), from the generator: the cells of the base
+const formatCut = (key, c) => `${c.kind} ${key} ${c.k}`;
 function parseCut(line) {
-  const m = /^base (-?\d+) (-?\d+) (-?\d+)$/.exec(line.split('#')[0].trim().replace(/\s+/g, ' '));
-  return m && { key: `${+m[1]} ${+m[2]}`, k: +m[3] };
+  const m = /^(base|foot) (-?\d+) (-?\d+) (-?\d+)$/.exec(line.split('#')[0].trim().replace(/\s+/g, ' '));
+  return m && { key: `${+m[2]} ${+m[3]}`, k: +m[4], kind: m[1] };
 }
+// Ticket 60: the generator takes foot lines on the twelve sky maps only (its base table gives them a depth limit).
+const footMap = () => [...base.values()].some((c) => c.deep !== null && c.deep !== undefined);
 let editsBroken = ''; // a saved file this page can't read or mustn't write: painting stays off, so it isn't overwritten
 let done = false; // the user's mark that this mesh is finished (a "done" line)
 let holes = null; // the user's mark that this mesh has holes or missing pieces: null, or their note ('' for none)
@@ -198,7 +203,7 @@ let editsFile = null; // the server's word on this map's edits file: its name, t
 // One mesh line per mesh of the map: the same map can come as several (ticket 24, same-maps.txt).
 function editsText() {
   const list = [...edits.values()].sort((a, b) => signOf(a) - signOf(b) || a.axis - b.axis || a.plane - b.plane || a.s - b.s || a.k - b.k);
-  const cutLines = [...cuts].map(([key, k]) => formatCut(key, k)).sort();
+  const cutLines = [...cuts].map(([key, c]) => formatCut(key, c)).sort();
   const several = editsFile.meshes.length > 1;
   return `# Hidden Sides edits (ticket 19), painted in tools/editor, for the map files with ${several ? 'these meshes' : 'this mesh'}:\n` +
     editsFile.meshes.map((m) => `#   ${m.variants.join(' ')}\n`).join('') +
@@ -218,7 +223,7 @@ function readEdits(text) {
     if (t === 'done') { isDone = true; return; }
     if (t === 'holes' || t.startsWith('holes ')) { holesNote = t.slice(6).trim(); return; }
     const c = parseCut(t);
-    if (c) { cutsRead.set(c.key, c.k); return; } // a later line for a cell wins, as in hs_parse_edits
+    if (c) { cutsRead.set(c.key, { k: c.k, kind: c.kind }); return; } // a later line for a cell wins, as in hs_parse_edits
     const e = parseEdit(t);
     if (!e) bad = bad || i + 1;
     else out.set(tileKey(e), e);
@@ -578,7 +583,7 @@ async function preview(force) {
         scene.add(mapTurned);
       }
       shows = r.shows.split('\n').filter(Boolean).map(parseEdit);
-      base = new Map((r.base || []).map(([x, z, top, bot, low, own, cut]) => [`${x} ${z}`, { x, z, top, bot, low, own, cut }]));
+      base = new Map((r.base || []).map(([x, z, top, bot, low, own, cut, deep]) => [`${x} ${z}`, { x, z, top, bot, low, own, cut, deep: deep ?? null }]));
       drawCuts();
       showsAt = new Map();
       for (const e of shows) if (e && !showsAt.has(tileKey(e))) showsAt.set(tileKey(e), e);
@@ -618,11 +623,11 @@ async function save() {
 // ---- undo ----
 
 const undoStack = [], redoStack = [];
-const snapshot = () => [...[...edits.values()].map(formatEdit), ...[...cuts].map(([key, k]) => formatCut(key, k))].sort().join('\n');
+const snapshot = () => [...[...edits.values()].map(formatEdit), ...[...cuts].map(([key, c]) => formatCut(key, c))].sort().join('\n');
 function restore(text) {
   const lines = text.split('\n').filter(Boolean);
   edits = new Map(lines.filter((l) => !parseCut(l)).map(parseEdit).map((e) => [tileKey(e), e]));
-  cuts = new Map(lines.map(parseCut).filter(Boolean).map((c) => [c.key, c.k]));
+  cuts = new Map(lines.map(parseCut).filter(Boolean).map((c) => [c.key, { k: c.k, kind: c.kind }]));
   preview();
   drawPainted();
   setDirty(true);
@@ -1030,12 +1035,17 @@ function startPaste() {
 // whatever a cut opens. Click a top: the block as thin as it may be. Click a side or the underside:
 // the block ends above that step. Dragging goes on over more cells at the same level (from a top:
 // each as thin as it may be). Shift: the blocks go back to the generator's base.
+// Ticket 60, on the twelve sky maps (footMap): the cuts go through the game's own sides too (turned
+// views only), and Ctrl deepens: Ctrl+click a side or an underside takes the block one step deeper,
+// Ctrl+click a top takes it down to the game's own side's foot (as the Default View shows it). A drag
+// goes on at the same level (from a top: each cell to its own foot). Never below the map's lowest point.
 const cutLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff50d0 }));
+const deepLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x40e0ff }));
 const cutAim = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffff00, depthTest: false }));
 cutAim.renderOrder = 3;
 cutAim.visible = false;
-scene.add(cutLines, cutAim);
-let baseStroke = null; // while dragging: {thin, k, restore}
+scene.add(cutLines, deepLines, cutAim);
+let baseStroke = null; // while dragging: {mode: 'cut' | 'deep' | 'restore', thin, own, k}
 
 // The edges of a cell's box from height step lo to hi, as line pairs (a square when lo == hi).
 function boxEdges(x, z, lo, hi, inset) {
@@ -1047,54 +1057,84 @@ function boxEdges(x, z, lo, hi, inset) {
   return out;
 }
 
-// The cut blocks outlined (with G): a square at each one's new underside.
+// The cut blocks outlined (with G): a square at each one's new underside, pink where it was cut,
+// light blue where it was deepened (ticket 60).
 function drawCuts() {
-  const pts = [];
+  const pts = [], deep = [];
   for (const key of cuts.keys()) {
     const c = base.get(key);
     if (c && c.cut > c.bot + 1e-3) pts.push(...boxEdges(c.x, c.z, c.cut - 0.02, c.cut - 0.02, 0.03));
+    if (c && c.cut < c.bot - 1e-3) deep.push(...boxEdges(c.x, c.z, c.cut - 0.02, c.cut - 0.02, 0.03));
   }
-  cutLines.geometry.dispose();
-  cutLines.geometry = new THREE.BufferGeometry().setFromPoints(pts);
-  cutLines.visible = ui.painted.checked && ui.hs.checked;
+  for (const [l, p] of [[cutLines, pts], [deepLines, deep]]) {
+    l.geometry.dispose();
+    l.geometry = new THREE.BufferGeometry().setFromPoints(p);
+    l.visible = ui.painted.checked && ui.hs.checked;
+  }
   render();
 }
 
+// Where a cell's block ends now, in steps, with the cuts as the page holds them (a base line below the
+// generator's underside changes nothing, ticket 48; a foot line sets it, ticket 60).
+function endOf(c, key) {
+  const e = cuts.get(key);
+  if (!e) return c.bot;
+  return e.kind === 'base' ? Math.max(c.bot, Math.min(e.k, c.low)) : Math.max(c.deep ?? -Infinity, Math.min(e.k, Math.max(c.low, c.bot)));
+}
+
 // What the base tool would do under the pointer: the cell, and the step its block would end at
-// (null: give it back). stroke: the drag going on, if any.
+// (null: give it back; undefined: nothing changes). stroke: the drag going on, if any.
 function baseTarget(ev, stroke) {
   const hit = hitAt(ev);
   if (!hit) return null;
   const n = new THREE.Vector3().fromBufferAttribute(hit.object.geometry.attributes.normal, 3 * hit.faceIndex);
   const q = hit.point.clone().addScaledVector(n, -0.01); // into the block the face belongs to
-  const c = base.get(`${Math.floor(q.x)} ${Math.floor(q.z)}`);
+  const key = `${Math.floor(q.x)} ${Math.floor(q.z)}`, c = base.get(key);
   if (!c) return null;
-  const thinnest = Math.floor(c.low + 1e-3);
+  const feet = footMap(), end = endOf(c, key), thin = n.y > 0.5;
+  const mode = stroke ? stroke.mode : ev.shiftKey ? 'restore' : ev.ctrlKey && feet ? 'deep' : 'cut';
+  const thinnest = Math.floor(c.low + 1e-3), deepest = feet ? Math.ceil(c.deep - 1e-3) : null;
+  const own = c.own !== null && c.own !== undefined ? Math.floor(c.own + 1e-3) : null;
+  const same = (k) => Math.abs(k - c.bot) < 1e-3;
   let k;
-  if (stroke) k = stroke.restore ? null : stroke.thin ? thinnest : Math.min(stroke.k, thinnest);
-  else if (ev.shiftKey) k = null;
-  else k = n.y > 0.5 ? thinnest : Math.min(Math.floor(hit.point.y / STEP + 1e-4) + 1, thinnest);
-  if (k !== null && k <= c.bot + 1e-3) k = null;
-  return { c, key: `${c.x} ${c.z}`, k, thin: n.y > 0.5 };
+  if (mode === 'restore') k = null;
+  else if (mode === 'deep') { // ticket 60: deeper only
+    if (stroke) k = stroke.own ? own : stroke.k;
+    else k = thin && own !== null && own < end - 1e-3 ? own : Math.ceil(end - 1e-3) - 1;
+    if (k !== null && k !== undefined) k = Math.max(k, deepest);
+    k = k === null || k === undefined || k >= end - 1e-3 ? undefined : same(k) ? null : k;
+  } else {
+    if (stroke) k = stroke.thin ? thinnest : Math.min(stroke.k, thinnest);
+    else k = thin ? thinnest : Math.min(Math.floor(hit.point.y / STEP + 1e-4) + 1, thinnest);
+    if (!feet) { if (k <= c.bot + 1e-3) k = null; } // ticket 48, as before
+    else if (same(k)) k = null;
+    else if (k < c.bot) k = k > end + 1e-3 ? k : undefined; // a cut takes a deepened block back up, never down
+  }
+  return { c, key, k, thin, mode, own: mode === 'deep' && thin && own !== null && own < end - 1e-3 };
 }
 
 function baseNote(t) {
-  const c = t.c, now = cuts.get(t.key);
-  const where = `cell ${c.x},${c.z}: top at step ${num(c.top)}, block from step ${num(now ?? c.bot)}` +
-    (now !== undefined ? ` (cut; the generator's base: ${num(c.bot)})` : '');
-  if (t.k === null) return `${where}\n${now !== undefined ? 'click gives the block back to the generator\'s base' : 'nothing to cut here'}`;
-  return `${where}\nclick: the block ends at step ${t.k}` + (t.k >= Math.floor(c.low + 1e-3) ? ' (as thin as it may be)' : '') +
-    `; Shift+click gives it back`;
+  const c = t.c, now = cuts.get(t.key), end = endOf(c, t.key);
+  const where = `cell ${c.x},${c.z}: top at step ${num(c.top)}, block from step ${num(end)}` +
+    (now !== undefined ? ` (${end > c.bot + 1e-3 ? 'cut' : end < c.bot - 1e-3 ? 'deepened' : 'edited'}; the generator's base: ${num(c.bot)})` : '') +
+    (c.own !== null && c.own !== undefined ? `; the game's own side to step ${num(c.own)}` : '');
+  const more = footMap() ? '; Ctrl+click deepens it' : '';
+  if (t.k === null) return `${where}\n${now !== undefined ? 'click gives the block back to the generator\'s base' : 'nothing to change here'}`;
+  if (t.k === undefined) return `${where}\n${t.mode === 'deep' ? 'it goes no deeper (the map\'s lowest point, or the drag\'s level)' : 'nothing to cut here' + more}`;
+  const how = t.k >= Math.floor(c.low + 1e-3) ? ' (as thin as it may be)' : t.k <= Math.ceil((c.deep ?? -1e9) - 1e-3) ? ' (as deep as it may go)'
+    : c.own !== null && c.own !== undefined && t.k === Math.floor(c.own + 1e-3) && t.mode === 'deep' ? ' (the game\'s own foot)' : '';
+  return `${where}\nclick: the block ends at step ${t.k}${how}; Shift+click gives it back` + (t.mode === 'cut' ? more : '');
 }
 
 function baseHover(ev) {
   const t = baseTarget(ev, baseStroke);
   cutAim.visible = false;
   if (t) {
-    const from = cuts.get(t.key) ?? t.c.bot, to = t.k ?? t.c.bot;
+    const from = endOf(t.c, t.key), to = t.k === null ? t.c.bot : t.k === undefined ? from : t.k;
     if (to !== from) {
       cutAim.geometry.dispose();
       cutAim.geometry = new THREE.BufferGeometry().setFromPoints(boxEdges(t.c.x, t.c.z, Math.min(from, to), Math.max(from, to), 0.01));
+      cutAim.material.color.set(to > from ? 0xffff00 : 0x40e0ff); // yellow: taken away; light blue: added (ticket 60)
       cutAim.visible = true;
     }
     ui.pick.textContent = baseNote(t);
@@ -1102,17 +1142,18 @@ function baseHover(ev) {
   render();
 }
 
-// One cell under the pointer cut (or given back); returns whether anything changed.
+// One cell under the pointer cut, deepened or given back; returns whether anything changed.
 function baseAt(ev) {
   const t = baseTarget(ev, baseStroke);
-  if (!t) return false;
+  if (!t || t.k === undefined) return false;
   const now = cuts.get(t.key);
   if (t.k === null) {
     if (now === undefined) return false;
     cuts.delete(t.key);
   } else {
-    if (now === t.k) return false;
-    cuts.set(t.key, t.k);
+    const kind = footMap() ? 'foot' : 'base'; // ticket 60: a foot line on the sky maps
+    if (now && now.k === t.k && now.kind === kind) return false;
+    cuts.set(t.key, { k: t.k, kind });
   }
   preview();
   drawCuts();
@@ -1121,9 +1162,10 @@ function baseAt(ev) {
 
 function baseDown(ev) {
   if (!base.size) { status('This map doesn\'t float: it has no base to cut (only floating maps do, ticket 34).'); return; }
+  if (ev.ctrlKey && !footMap()) { status('Ctrl+click deepens a block on the twelve sky maps only (bg111_01 to bg111_12, ticket 60).'); return; }
   const t = baseTarget(ev, null);
   if (!t) { status('Click a block of the base: a top, a side or an underside of a cell the base is under.'); return; }
-  baseStroke = { thin: t.thin, k: t.k, restore: ev.shiftKey || t.k === null };
+  baseStroke = { mode: t.mode === 'cut' && t.k === null ? 'restore' : t.mode, thin: t.thin, own: t.own, k: t.k };
   beginStroke();
   painting = true;
   renderer.domElement.setPointerCapture(ev.pointerId);
@@ -1141,7 +1183,9 @@ function setTool(t) {
   }
   if (t === 'select' && tool !== 'select') status('Select: drag a rectangle of tiles on any wall, the map\'s own or new faces, to copy it.');
   if (t === 'base' && tool !== 'base') status(base.size ? 'Base: click a top to make its block as thin as it may be, or a side or the underside to end ' +
-    'the block above that step; drag to go on over more cells; Shift+click gives blocks back. Turn the view (Q / E) to see the base.'
+    'the block above that step; drag to go on over more cells; Shift+click gives blocks back. ' +
+    (footMap() ? 'Ctrl+click a side or the underside deepens it a step, Ctrl+click a top takes it down to the game\'s own foot. ' : '') +
+    'Turn the view (Q / E) to see the base.'
     : 'Base: this map doesn\'t float, so it has no base to cut.');
   if (t !== 'base') { cutAim.visible = false; baseStroke = null; }
   tool = t;

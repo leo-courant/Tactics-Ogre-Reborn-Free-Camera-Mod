@@ -11,8 +11,9 @@
  *   -H HIDE.txt    write the mesh's triangles a turned view leaves out, one number a line
  *   -T TURNED.bin  write one byte per new triangle: 1 if only a turned view draws it
  *   -B BASE.txt    ticket 48: write each cell of the base, one line each (with SHOWS only, as the
- *                  editor runs it): x z top bottom low own cut, heights in steps (own: nan if none;
- *                  see hs_base_cell in mod/src/hidden_sides.h)
+ *                  editor runs it): x z top bottom low own cut deep, heights in steps (own: nan if
+ *                  none; deep, ticket 60: nan where foot lines don't apply; see hs_base_cell in
+ *                  mod/src/hidden_sides.h)
  * NEW.bin holds what a turned view draws.
  *
  * MODE: on (default) as the mod draws them; t16 with ticket 16's structure backs
@@ -189,7 +190,7 @@ int main(int argc, char **argv)
         }
         for (int i = 0; i < out.base_cells; i++) {
             const hs_base_cell *b = &out.base[i];
-            fprintf(o, "%d %d %.3f %.3f %.3f %.3f %.3f\n", b->x, b->z, b->top, b->bot, b->low, b->own, b->cut);
+            fprintf(o, "%d %d %.3f %.3f %.3f %.3f %.3f %.3f\n", b->x, b->z, b->top, b->bot, b->low, b->own, b->cut, b->deep);
         }
         fclose(o);
     }

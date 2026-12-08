@@ -64,8 +64,15 @@ typedef struct {
  * raised, never lowered, and never thinner than the least thickness the
  * generator keeps (one cell); whatever the cut opens gets its faces. */
 #define HS_BASE 4
+/* Ticket 60: on the twelve sky maps that hang as a floating staircase (ADR 0006), the user's foot of a
+ * column, made in the editor's Base tool: the block under the cell x = s, z = k ends at height step src_k,
+ * above the generator's underside (a cut, never thinner than HS_BASE's least thickness) or below it (a
+ * deepened column, never below the mesh's lowest point). A cut goes through the game's own sides on turned
+ * views, and the new last row takes the crumbling tile, as ticket 59's depth clamp does. Elsewhere it is
+ * counted as missed. For one cell the later of its base and foot lines wins. */
+#define HS_FOOT 5
 typedef struct {
-    int axis;     /* 0 = x, 2 = z: the new face points -axis (+axis with front); 1 for HS_BASE */
+    int axis;     /* 0 = x, 2 = z: the new face points -axis (+axis with front); 1 for HS_BASE and HS_FOOT */
     int front;    /* ticket 48: a front face of a floating map's base, pointing +axis */
     float plane;  /* its a-value */
     int s, k;     /* the tile: cell along the other axis, height step */
@@ -105,7 +112,7 @@ typedef struct {
     int cutout_used;      /* ticket 34: the atlas's cut-out mask was given and used */
     hs_stats stats;
     int edited, missed;   /* ticket 19: edits applied, and edits whose tile has no new face */
-    int cuts;             /* ticket 48: of the edits applied, cuts of the base (HS_BASE) */
+    int cuts;             /* ticket 48: of the edits applied, cuts of the base (HS_BASE, and ticket 60's HS_FOOT) */
     /* Ticket 48, with HS_RECORD_TILES on a floating map: each cell of the base, for the editor. */
     struct hs_base_cell *base;
     int base_cells;
@@ -119,6 +126,8 @@ typedef struct hs_base_cell {
     float low;    /* the highest a cut can raise it to: the least thickness under its lowest top */
     float own;    /* the lowest foot of the game's own sides that hang on nothing round it, or NaN */
     float cut;    /* where it ends with the cuts applied (bot if none) */
+    float deep;   /* ticket 60: the lowest a foot line can bring it to (the mesh's lowest point), NaN where
+                     foot lines don't apply (maps other than the twelve sky maps) */
 } hs_base_cell;
 
 /* Ticket 34: which texels of the map's colour atlas the game cuts out (alpha 0;
