@@ -255,6 +255,7 @@ function sharedNote(o) {
 const rightSign = (axis, sign) => (axis === 0 ? -sign : sign);
 let brush = null; // {kind, src_*, rect, ms, turns, label}
 let tool = 'view';
+let deepTool = false; // the Deepen button: the base tool with every click a Ctrl+click (sky maps only)
 
 function brushFromEdit(e) { // what a painted or generated new tile shows
   const b = { kind: e.kind, ms: (e.mirror ? 1 : 0) ^ (rightSign(e.axis, signOf(e)) < 0 ? 1 : 0), turns: e.turns & 3 };
@@ -1092,7 +1093,7 @@ function baseTarget(ev, stroke) {
   const key = `${Math.floor(q.x)} ${Math.floor(q.z)}`, c = base.get(key);
   if (!c) return null;
   const feet = footMap(), end = endOf(c, key), thin = n.y > 0.5;
-  const mode = stroke ? stroke.mode : ev.shiftKey ? 'restore' : ev.ctrlKey && feet ? 'deep' : 'cut';
+  const mode = stroke ? stroke.mode : ev.shiftKey ? 'restore' : (ev.ctrlKey || deepTool) && feet ? 'deep' : 'cut';
   const thinnest = Math.floor(c.low + 1e-3), deepest = feet ? Math.ceil(c.deep - 1e-3) : null;
   const own = c.own !== null && c.own !== undefined ? Math.floor(c.own + 1e-3) : null;
   const same = (k) => Math.abs(k - c.bot) < 1e-3;
@@ -1162,7 +1163,7 @@ function baseAt(ev) {
 
 function baseDown(ev) {
   if (!base.size) { status('This map doesn\'t float: it has no base to cut (only floating maps do, ticket 34).'); return; }
-  if (ev.ctrlKey && !footMap()) { status('Ctrl+click deepens a block on the twelve sky maps only (bg111_01 to bg111_12, ticket 60).'); return; }
+  if ((ev.ctrlKey || deepTool) && !footMap()) { status('Deepen works on the twelve sky maps only (bg111_01 to bg111_12, ticket 60).'); return; }
   const t = baseTarget(ev, null);
   if (!t) { status('Click a block of the base: a top, a side or an underside of a cell the base is under.'); return; }
   baseStroke = { mode: t.mode === 'cut' && t.k === null ? 'restore' : t.mode, thin: t.thin, own: t.own, k: t.k };
@@ -1173,6 +1174,11 @@ function baseDown(ev) {
 }
 
 function setTool(t) {
+  const deep = t === 'deepen'; // the Deepen button is the base tool with Ctrl held
+  if (deep) {
+    if (!footMap()) { status('Deepen works on the twelve sky maps only (bg111_01 to bg111_12, ticket 60).'); return; }
+    t = 'base';
+  }
   if (t === 'paste' && !clip) {
     status('Nothing copied yet: drag a rectangle with Select (S) first.');
     t = 'select';
@@ -1182,16 +1188,20 @@ function setTool(t) {
     t = 'view';
   }
   if (t === 'select' && tool !== 'select') status('Select: drag a rectangle of tiles on any wall, the map\'s own or new faces, to copy it.');
-  if (t === 'base' && tool !== 'base') status(base.size ? 'Base: click a top to make its block as thin as it may be, or a side or the underside to end ' +
+  if (t === 'base' && deep && !(tool === 'base' && deepTool)) status('Deepen: click a top to take its block down to the game\'s own foot, ' +
+    'or a side or the underside to deepen it a step; drag for more cells; Shift+click gives blocks back. Turn the view (Q / E) to see the base.');
+  else if (t === 'base' && (tool !== 'base' || deepTool)) status(base.size ? 'Base: click a top to make its block as thin as it may be, or a side or the underside to end ' +
     'the block above that step; drag to go on over more cells; Shift+click gives blocks back. ' +
     (footMap() ? 'Ctrl+click a side or the underside deepens it a step, Ctrl+click a top takes it down to the game\'s own foot. ' : '') +
     'Turn the view (Q / E) to see the base.'
     : 'Base: this map doesn\'t float, so it has no base to cut.');
   if (t !== 'base') { cutAim.visible = false; baseStroke = null; }
   tool = t;
+  deepTool = deep && t === 'base';
   drawSelection();
   drawPaste();
-  for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
+  const on = deepTool ? 'deepen' : t;
+  for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === on);
   // painting tools take the left button; then the right button turns (Shift+right pans)
   controls.mouseButtons = t === 'view' ? { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
     : { LEFT: -1, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
@@ -1660,7 +1670,7 @@ async function init() {
       p: () => toggle(ui.persp), g: () => toggle(ui.painted), q: () => quarterTurn(-1), e: () => quarterTurn(1),
       0: () => gameView(0), '[': () => step(-1), ']': () => step(1),
       v: () => setTool('view'), b: () => setTool('brush'), f: () => setTool('fill'), i: () => setTool('pick'),
-      x: () => setTool('erase'), s: () => setTool('select'), u: () => setTool('base'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
+      x: () => setTool('erase'), s: () => setTool('select'), u: () => setTool('base'), j: () => setTool('deepen'), m: mirror, r: turn, k: block, a: atlas, l: () => showMaps(ui.mapsPane.hidden),
       d: () => { if (!ui.done.disabled) toggle(ui.done); },
       o: () => { e.preventDefault(); if (!ui.holes.disabled) toggle(ui.holes); }, // the o isn't typed into the note it focuses
     };

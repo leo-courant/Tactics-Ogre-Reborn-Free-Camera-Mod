@@ -82,6 +82,7 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
     - **On the twelve sky maps** (`bg111_01` to `bg111_12`, ticket 60, [ADR 0006](../../docs/adr/0006-sky-maps-floating-staircase-shaped-by-hand.md)) the tool also **deepens** a column:
       - **Ctrl+click a side or an underside**: the block goes one step deeper. Each Ctrl+click takes one step more.
       - **Ctrl+click a top**: the block goes down to where the game's own side under it ends, as the Default View shows it (the readout says "the game's own side to step N"). A cell with no side of the game's own goes one step deeper.
+      - The **Deepen** button (J) is the Base tool with every click a Ctrl+click: plain clicks and drags deepen, Shift+click still gives blocks back. Other maps refuse it.
       - **Ctrl+drag** goes on over more cells at the same level; a Ctrl+drag that starts on a top takes each cell down to its own game side's foot. A cell already deeper is left as it is.
       - Never below the map's lowest point; the readout says "as deep as it may go" there.
       - The yellow box under the pointer shows what a click takes away, a light blue one what it adds. Deepened blocks are outlined in light blue at their new underside, cut ones in pink (with G).
