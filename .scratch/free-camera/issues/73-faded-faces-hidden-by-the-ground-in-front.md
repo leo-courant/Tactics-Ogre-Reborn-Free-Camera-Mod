@@ -6,7 +6,7 @@ Found by ticket 71's offline work, 2026-12-08: the plateau isn't a piece at all.
 
 **Blocked by:** 72 (game lane).
 
-**Status:** done (2026-12-08), awaiting the user's review
+**Status:** done (2026-12-08), accepted by the user
 
 ## Acceptance
 
@@ -45,3 +45,5 @@ Fading, triangles and Figures match ticket 67's rows for the same scenes. Two ca
 Preview page: `analysis/ticket73/page/index.html` (5 pictures: the town before, after, a close-up pair, Almorica 180° after, the depth-writes pair; the rest as numbers).
 
 ## Comments
+
+- 2026-12-08, the user: "73 accepted" (page https://claude.ai/artifact/Xm2m1kbiB7SWZFzX1GP1Tq). The 11.3 ms decision spike is noted in ticket 78.
