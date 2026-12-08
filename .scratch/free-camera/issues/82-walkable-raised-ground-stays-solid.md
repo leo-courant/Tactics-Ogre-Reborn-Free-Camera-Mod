@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q48, "yes"). The ground test's defin
 
 **Blocked by:** none (offline first, then the game lane).
 
-**Status:** done (2026-12-08), awaiting the user's review
+**Status:** done (2026-12-08), accepted by the user
 
 ## What to do
 
@@ -129,3 +129,5 @@ test it stays solid like the rest of the wall, and units behind it show as Figur
 - 2026-12-08, agent: steps 2 to 4 done (Findings above). Ported, 0 differences offline on all 266 maps, the game matches the offline sets on four maps at 60 fps, and the game folder is restored. Page for the user's review: `analysis/ticket82/page/index.html` (4 pairs from the game, before left, after right).
 
 - 2026-12-08, dispatcher: checked offline that no castle wall the user wanted gone stays solid: the walled yard `bg019_04_c4_t00` 180° (its wall still one Piece and fades; the 3 → 1 drop is two stair ledges) and `bg020_11_c2_t00` 180° (no change). Pictures in `analysis/ticket82/check-walls/`.
+
+- 2026-12-08, the user: "82 accepted" (page https://claude.ai/artifact/DgRePiJ2ngm8WjGaAeU5rY).
