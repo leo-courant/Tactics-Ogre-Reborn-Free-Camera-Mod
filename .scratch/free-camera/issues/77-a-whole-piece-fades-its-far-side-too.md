@@ -6,7 +6,7 @@ Found by ticket 74 (offline, all 266 battle maps). A Piece is every raised cell 
 
 **Blocked by:** none for the offline previews (offline lane).
 
-**Status:** needs-info (2026-12-08): samples ready, waiting for the user's pick
+**Status:** wontfix (2026-12-08): the user keeps whole Pieces fading (Q44)
 
 ## Numbers (ticket 74)
 
@@ -93,3 +93,5 @@ not by the Figure count (faces only).
 
 - 2026-12-08, the user: "yes to Q41, Q42 and Q43". Q41: side caps and the 10-degree hold, both ported in ticket 76 after 73. Q42: ticket 77 explored now, offline samples for the user to pick from, one aspect at a time. Q43: ticket 79 left for now (hidden units already show as Figures); looked at again in the game after 73.
 - 2026-12-08, agent: offline samples built (A sides, B straight runs, C the near part; today for reference), numbers on all 266 maps, page `analysis/ticket77/page/index.html`. Recommended C. Question for the user: which way of limiting the fade (today, A, B or C)?
+
+- 2026-12-08, the user (Q44, page https://claude.ai/artifact/BdbAKwPb6Z5rJgT8ZJgpX8): none of A, B or C. "No, it's too much over-engineering when we try to determine, hey, is this all really blocking something? I just like the idea of just hiding things, honestly. As opposed to always calculating what should be transparent or not. I like the fact that, for example, in BG 2011 C2 T00 [bg020_11_c2_t00], the entire corner wall just goes transparent. That's not a bad thing, because it's not just about seeing the characters, but also the rest of the map to be able to plot. You're hiding a wall where maybe that could be a strategic push, or maybe there's a tactics ogre droppable card item you have to collect, but you don't see it because of that wall. We want maximum visibility without making the map look odd, so we just remove those elements that tend to block." The far side fading is wanted, not a fault. Whole Pieces stay (ADR 0008).
