@@ -24,7 +24,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q48, "yes"). The ground test's defin
 
 - [x] Offline numbers over all 266 maps; no wall or house turned into ground among the largest cases.
 - [x] Ported, offline match 0 differences, in-game checks as above.
-- [ ] ADR 0008, ticket 69's spec, `docs/mod.md` and `GLOSSARY.md` updated. The first three are done. `GLOSSARY.md` is not yet: another session has edits open in it, so its Piece line went to the dispatcher to add.
+- [x] ADR 0008, ticket 69's spec, `docs/mod.md` and `GLOSSARY.md` updated (the GLOSSARY line added by the dispatcher).
 
 ## Findings (step 1, offline, 2026-12-08)
 
@@ -127,3 +127,5 @@ test it stays solid like the rest of the wall, and units behind it show as Figur
 - 2026-12-08, the user (Q50, page https://claude.ai/artifact/JQfZ7SmGFeMddm1xyxcPc3): "yes". The ground test stays as it is: wall and tower stretches whose top is a walkway stay solid with the rest of their wall.
 
 - 2026-12-08, agent: steps 2 to 4 done (Findings above). Ported, 0 differences offline on all 266 maps, the game matches the offline sets on four maps at 60 fps, and the game folder is restored. Page for the user's review: `analysis/ticket82/page/index.html` (4 pairs from the game, before left, after right).
+
+- 2026-12-08, dispatcher: checked offline that no castle wall the user wanted gone stays solid: the walled yard `bg019_04_c4_t00` 180° (its wall still one Piece and fades; the 3 → 1 drop is two stair ledges) and `bg020_11_c2_t00` 180° (no change). Pictures in `analysis/ticket82/check-walls/`.
