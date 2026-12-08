@@ -1063,20 +1063,28 @@ static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
         }
     /* Attached: where the game's side on a cell's +x or +z edge goes down to the
      * top of the lower cell in front (a cliff between two levels), the block
-     * reaches down to that top, else the cliff would be cut off when turned. */
+     * reaches down to that top, else the cliff would be cut off when turned.
+     * Ticket 75: on a staircase map, the cliffs on a cell's -x and -z edges too,
+     * which only new walls close: a block ending above the lower top there left
+     * a slot of sky between that top and its foot (bg111_09 9,14 at 270). */
     for (int cz = 0; cz < d; cz++)
         for (int cx = 0; cx < w; cx++) {
             size_t i = (size_t)cz * (size_t)w + (size_t)cx;
             if (top[i] != top[i])
                 continue;
             float a = top[i] - STEP;
-            for (int dir = 0; dir < 2; dir++) {
-                int x = dir ? cx : cx + 1, z = dir ? cz + 1 : cz, axis = dir ? 2 : 0;
-                if (x >= w || z >= d)
+            for (int dir = 0; dir < (c->stair ? 4 : 2); dir++) {
+                int x = dir == 0 ? cx + 1 : dir == 2 ? cx - 1 : cx, z = dir == 1 ? cz + 1 : dir == 3 ? cz - 1 : cz;
+                int axis = dir & 1 ? 2 : 0;
+                if (x < 0 || z < 0 || x >= w || z >= d)
                     continue;
                 size_t j = (size_t)z * (size_t)w + (size_t)x;
                 if (top[j] != top[j] || top[j] > top[i] - MIN_DROP)
                     continue;
+                if (dir >= 2) { /* a new wall's cliff: the game draws no side there */
+                    a = fminf(a, top[j]);
+                    continue;
+                }
                 float edge = axis ? g->z0 + (float)cz + 1 : g->x0 + (float)cx + 1;
                 float s0 = axis ? g->x0 + (float)cx : g->z0 + (float)cz;
                 if (stock_floor(c, axis, edge, s0, top[i]) <= top[j] + MIN_DROP)
@@ -1100,6 +1108,8 @@ static void r5_bottoms(ctx *c, const float *own, const float *top, float typ)
         if (cap && c->stair_cut) {
             stair_floors(c, top, cap);
             stair_clamp(c, top, att, cap);
+            for (size_t i = 0; i < n; i++) /* ticket 75: the pillar rule never ends a column above a cliff it holds either */
+                cap[i] = fminf(cap[i], att[i]);
             stair_shave(c, top, cap);
         } else
             c->oom = 1;

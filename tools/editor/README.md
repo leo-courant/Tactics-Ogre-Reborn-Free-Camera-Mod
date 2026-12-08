@@ -46,6 +46,7 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
 - It builds `tools/hstest` and `tools/hstest/render.c` into `analysis/editor/` whenever their sources change. The new faces are always built by the mod's own generator, `mod/src/hidden_sides.c`.
 - The page loads three.js from jsDelivr, so it needs internet. Game data never leaves the machine.
 - Texels the game cuts out (alpha 0 in the atlas: a fringe's gaps, windows) are cut out here too, on the map's own faces and the new ones, so a see-through tile shows as it does in the game (ticket 46; before, they were drawn in their colour).
+- The texture repeats past the atlas's edge, as the game samples it: `bg111_01`'s faces with texture coordinates above 1 (its tiles on the atlas's right half) showed as holes and stretched edge texels before (ticket 75).
 
 ## Using it
 

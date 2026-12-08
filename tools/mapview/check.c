@@ -646,6 +646,8 @@ static void raster(int draw_img)
                     zgeo[i] = z;
                 float tu = b0 * a[0].uv[0] + b1 * a[1].uv[0] + b2 * a[2].uv[0];
                 float tv = b0 * a[0].uv[1] + b1 * a[1].uv[1] + b2 * a[2].uv[1];
+                /* ticket 75, as ticket 59's checker: the game's sampler wraps (bg111_01's own sides carry u up to 1.9) */
+                tu -= floorf(tu), tv -= floorf(tv);
                 int ux = (int)floorf(tu * AW), vy = (int)floorf(tv * AH);
                 ux = ux < 0 ? 0 : ux >= AW ? AW - 1 : ux, vy = vy < 0 ? 0 : vy >= AH ? AH - 1 : vy;
                 const uint8_t *tx = &atlas[4 * ((size_t)vy * AW + ux)];
