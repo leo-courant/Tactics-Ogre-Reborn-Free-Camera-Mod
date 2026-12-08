@@ -6,7 +6,7 @@ Decided by the user on 2026-12-07, in ticket 58's interview.
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-07): round 4 accepted by the user; porting into `mod/src/hidden_sides.c`, then one look in the game
+**Status:** done (2026-12-08): merged in dc1923b (port 5a055ad); in-game check passed
 
 ## The rule (variant C of ticket 58's pictures)
 
@@ -168,3 +168,4 @@ Offline only: the game was not run, and `mod/src/` was not touched. The work is 
 ## Comments
 - 2026-12-07, dispatcher: previews checked and published (unlabelled renders; labelled copies linked under each map): https://claude.ai/artifact/SG3bkbgmH4n2MNfqoe3RG2. Waiting for the user's review. The port into `mod/src/` also waits for ticket 64 to leave the game lane.
 - 2026-12-07, the user: "ok approved" (round 4 page, https://claude.ai/artifact/SG3bkbgmH4n2MNfqoe3RG2). The depth clamp and the pillar rule go in, both on. Next: the port, then ticket 63's on top, one look in the game, and step 12 of `docs/hidden-sides-build.md`.
+- 2026-12-08, dispatcher: ported with ticket 63 (59) / ticket 59 (63) in `5a055ad`, merged as `dc1923b`. In-game check (muted, save 001, maps swapped in for Almorica): `bg111_05` (0/90/135/180/270), `bg111_09` 90°, `bg014_11` 180/270: no crash, no v0 fallback. `bg111_05` turned: 5.6 MB of new faces, frame allocator 7.3–7.7 MB of 17 (11.1–11.5 before ticket 59); build 867 ms during the fade-in. Page: https://claude.ai/artifact/PKxAjWMZBxwCFyqxtF27MS (`analysis/ticket59/game/`). Known: the square panes under sky-map rounds are ticket 70.

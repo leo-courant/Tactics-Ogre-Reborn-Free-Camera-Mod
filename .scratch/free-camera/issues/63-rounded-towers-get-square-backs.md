@@ -6,7 +6,7 @@ Found on 2026-12-07 by ticket 58's offline pictures (an agent's finding; the use
 
 **Blocked by:** none
 
-**Status:** accepted (2026-12-07): previews approved by the user; the port into `mod/src/` waits for ticket 59's port, then goes right after it
+**Status:** done (2026-12-08): merged in dc1923b (port 5a055ad); in-game check passed
 
 ## Notes
 
@@ -92,3 +92,4 @@ Found on 2026-12-07 by ticket 58's offline pictures (an agent's finding; the use
 - 2026-12-07, an agent: previews ready at `analysis/ticket63/fix/page/index.html` (offline renders at 45° to 315°, 0° as reference; bg014_12, _10, _0C, _11, _04 with tower close-ups, plus bg105_06 and bg111_05). Findings above.
 - 2026-12-07, an agent: round 2 after the user's review is at the same page, `analysis/ticket63/fix/page/index.html`. A section at its top, "What changed since your review", has before/after crops at the arrowed spots. The square edges are rounded (one rule: the map's outside counts as open air), the painted tiles are carried onto the rounds, and the listed faults are fixed or explained. Findings above.
 - 2026-12-07, the user: "ticket 63 is approved" (round 2 page, https://claude.ai/artifact/7d7zZMVukQGRq2LyXMuBEc). Next: port `analysis/ticket63/fix/src.diff` into `mod/src/hidden_sides.c` after ticket 59's, one look in the game, then commit.
+- 2026-12-08, dispatcher: ported with ticket 63 (59) / ticket 59 (63) in `5a055ad`, merged as `dc1923b`. In-game check (muted, save 001, maps swapped in for Almorica): `bg111_05` (0/90/135/180/270), `bg111_09` 90°, `bg014_11` 180/270: no crash, no v0 fallback. `bg111_05` turned: 5.6 MB of new faces, frame allocator 7.3–7.7 MB of 17 (11.1–11.5 before ticket 59); build 867 ms during the fade-in. Page: https://claude.ai/artifact/PKxAjWMZBxwCFyqxtF27MS (`analysis/ticket59/game/`). Known: the square panes under sky-map rounds are ticket 70.
