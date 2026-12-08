@@ -1,8 +1,7 @@
 #!/bin/sh
 # Build the release zip:  tools/package.sh  ->  build/tor-free-camera-<version>.zip
 #
-# Contents, at the zip's root: dinput8.dll, tor-free-camera.ini (the defaults,
-# the same file the DLL embeds), README.txt, LICENSE.txt, and the folder
+# Contents, at the zip's root: dinput8.dll, README.txt, LICENSE.txt, and the folder
 # tor-free-camera-edits/ with the user's painted tiles from tools/editor
 # (mod/edits/*.txt, coordinates only: ticket 19), the story rooms' left out,
 # story-rooms.txt (ticket 40), and the cut-out masks of the meshes that need
@@ -12,6 +11,8 @@
 # Fails if anything shipped names a path on the build machine, or if
 # tools/editor/meshes.py check finds a problem with the edits (it reads the
 # game's map files, so it needs the game installed; --bg in MESHES_ARGS).
+# No tor-free-camera.ini: unzipping over an install would replace the player's
+# settings; the mod writes the file when it's missing (ADR 0011, ticket 85).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -22,7 +23,6 @@ STAGE=build/package
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp build/dinput8.dll "$STAGE/"
-cp mod/tor-free-camera.ini "$STAGE/"
 crlf() { sed -e 's/\r$//' -e 's/$/\r/' "$1" > "$2"; }
 sed "s/@VERSION@/$VERSION/" mod/dist/README.txt > "$STAGE/README.tmp"
 crlf "$STAGE/README.tmp" "$STAGE/README.txt"
@@ -44,7 +44,7 @@ fi
 ZIP="build/tor-free-camera-$VERSION.zip"
 rm -f "$ZIP"
 find "$STAGE" -exec touch -d "2000-01-01 00:00:00" {} +  # same bytes in, same zip out
-(cd "$STAGE" && zip -X -q "../$(basename "$ZIP")" dinput8.dll tor-free-camera.ini README.txt LICENSE.txt "$EDITS/" \
+(cd "$STAGE" && zip -X -q "../$(basename "$ZIP")" dinput8.dll README.txt LICENSE.txt "$EDITS/" \
     $(find "$EDITS" -name '*.txt' -o -name 'cutout-*.bin' | LC_ALL=C sort))
 echo "packaged $ZIP:"
 unzip -l "$ZIP"

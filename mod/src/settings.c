@@ -6,7 +6,13 @@
  * gone in ticket 38 and not back with the Free Turn in ticket 64, is skipped
  * without a word: a player's older file may still have it. So is
  * invert_stick_zoom, read as invert_dpad_zoom since the zoom moved to the
- * D-pad (ticket 65). */
+ * D-pad (ticket 65).
+ *
+ * The file is the player's: the release zip doesn't ship it and the mod never
+ * rewrites it (ADR 0011). It's written with the defaults when missing. On
+ * start, an existing file that lacks entries this version knows gains them, with
+ * their comments, at its end under "; added by <version>" (ticket 85): see
+ * add_missing. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +22,10 @@
 
 #include "log.h"
 #include "settings.h"
+
+#ifndef MOD_VERSION
+#define MOD_VERSION "dev" /* mod/build.sh passes mod/VERSION */
+#endif
 
 static const settings DEFAULTS = {
     .stick_turn_speed = 120.0f,
@@ -39,8 +49,9 @@ const settings *settings_get(void)
     return loaded ? &current : &DEFAULTS;
 }
 
-/* The default file: mod/tor-free-camera.ini, the same file the release zip
- * ships (tools/package.sh). */
+/* The default file: mod/tor-free-camera.ini, written when the player has none
+ * (the release zip doesn't ship it: ADR 0011). Its entries and their comments
+ * are also what add_missing appends. */
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
 static const char DEFAULT_FILE[] = {
@@ -146,6 +157,45 @@ static char *trim(char *s)
     return s;
 }
 
+enum { LINE_BLANK, LINE_SECTION, LINE_ENTRY, LINE_NO_BRACKET, LINE_NO_EQUALS };
+
+/* Splits one line in place, its comment cut off: a section's name, or an
+ * entry's name and value, trimmed. *a is the trimmed line for the bad kinds. */
+static int split_line(char *l, char **a, char **b)
+{
+    char *c = strpbrk(l, ";#");
+    if (c)
+        *c = 0;
+    *a = l = trim(l);
+    if (!*l)
+        return LINE_BLANK;
+    if (*l == '[') {
+        char *e = strchr(l, ']');
+        if (!e)
+            return LINE_NO_BRACKET;
+        *e = 0;
+        *a = trim(l + 1);
+        return LINE_SECTION;
+    }
+    char *eq = strchr(l, '=');
+    if (!eq)
+        return LINE_NO_EQUALS;
+    *eq = 0;
+    *a = trim(l);
+    *b = trim(eq + 1);
+    return LINE_ENTRY;
+}
+
+/* Cuts the line at *next off (nul in place of its \n) and moves *next on. */
+static char *take_line(char **next)
+{
+    char *l = *next, *nl = strchr(l, '\n');
+    if (nl)
+        *nl++ = 0;
+    *next = nl ? nl : l + strlen(l);
+    return l;
+}
+
 static int problems;
 
 static void problem(int line, const char *fmt, const char *a, const char *b)
@@ -156,10 +206,19 @@ static void problem(int line, const char *fmt, const char *a, const char *b)
     problems++;
 }
 
+/* An old name that is still read stands for its new one. */
+static const char *current_name(const char *section, const char *name)
+{
+    if (!lstrcmpiA(section, "camera") && !lstrcmpiA(name, "invert_stick_zoom"))
+        return "invert_dpad_zoom"; /* its name until ticket 65 */
+    return name;
+}
+
 /* Applies one name = value; returns 0 if the name is unknown. */
 static int apply(settings *s, const char *section, const char *name, const char *v, int line)
 {
-#define IS(sec, n) (!lstrcmpiA(section, sec) && !lstrcmpiA(name, n))
+    const char *now = current_name(section, name);
+#define IS(sec, n) (!lstrcmpiA(section, sec) && !lstrcmpiA(now, n))
 #define BAD(what) (problem(line, "%s: \"%s\" isn't " what "; keeping the default", name, v), 1)
     int i;
     if (IS("camera", "settle_degrees"))
@@ -182,7 +241,7 @@ static int apply(settings *s, const char *section, const char *name, const char 
         return parse_bool(v, &s->invert_stick_tilt) || BAD("true or false");
     if (IS("camera", "invert_mouse_tilt"))
         return parse_bool(v, &s->invert_mouse_tilt) || BAD("true or false");
-    if (IS("camera", "invert_dpad_zoom") || IS("camera", "invert_stick_zoom")) /* its name until ticket 65 */
+    if (IS("camera", "invert_dpad_zoom"))
         return parse_bool(v, &s->invert_dpad_zoom) || BAD("true or false");
     if (IS("camera", "invert_wheel_zoom"))
         return parse_bool(v, &s->invert_wheel_zoom) || BAD("true or false");
@@ -242,37 +301,24 @@ static void read_file(const wchar_t *path)
 
     char section[32] = "";
     int line = 0;
-    for (char *next = buf; next && *next;) {
-        char *l = next;
-        next = strchr(l, '\n');
-        if (next)
-            *next++ = 0;
+    for (char *next = buf; *next;) {
+        char *a, *b;
         line++;
-        char *c = strpbrk(l, ";#");
-        if (c)
-            *c = 0;
-        l = trim(l);
-        if (!*l)
-            continue;
-        if (*l == '[') {
-            char *e = strchr(l, ']');
-            if (!e) {
-                problem(line, "\"%s\" has no closing ]%s", l, "");
-                continue;
-            }
-            *e = 0;
-            lstrcpynA(section, trim(l + 1), sizeof section);
-            continue;
+        switch (split_line(take_line(&next), &a, &b)) {
+        case LINE_SECTION:
+            lstrcpynA(section, a, sizeof section);
+            break;
+        case LINE_NO_BRACKET:
+            problem(line, "\"%s\" has no closing ]%s", a, "");
+            break;
+        case LINE_NO_EQUALS:
+            problem(line, "\"%s\" isn't name = value%s", a, "");
+            break;
+        case LINE_ENTRY:
+            if (!apply(&s, section, a, b, line))
+                problem(line, "unknown setting \"%s\" in [%s]; ignored", a, section);
+            break;
         }
-        char *eq = strchr(l, '=');
-        if (!eq) {
-            problem(line, "\"%s\" isn't name = value%s", l, "");
-            continue;
-        }
-        *eq = 0;
-        char *name = trim(l), *value = trim(eq + 1);
-        if (!apply(&s, section, name, value, line))
-            problem(line, "unknown setting \"%s\" in [%s]; ignored", name, section);
     }
 
     int keys[4] = {s.key_camera_mode, s.key_turn_left, s.key_turn_right, s.key_reset_camera};
@@ -304,6 +350,183 @@ static void read_file(const wchar_t *path)
              s.key_turn_left, s.key_turn_right, s.key_reset_camera);
 }
 
+/* One entry of the default file, as offsets into DEFAULT_FILE. A group is a
+ * run of comment lines and the entries right under them; add_missing writes a
+ * group's comments once, above the first of its entries it appends. */
+typedef struct {
+    char section[32], name[40];
+    int group, group_end; /* the group's comment lines (empty if it has none) */
+    int start, end;       /* the entry's own line, its line ending included */
+} default_entry;
+
+#define MAX_DEFAULTS 48
+
+static int default_entries(default_entry *out)
+{
+    static char copy[sizeof DEFAULT_FILE];
+    memcpy(copy, DEFAULT_FILE, sizeof DEFAULT_FILE);
+    char section[32] = "";
+    int n = 0, group = -1, group_end = -1, in_entries = 0;
+    for (char *next = copy; *next;) {
+        int start = (int)(next - copy);
+        char *l = take_line(&next), *a, *b, *t = l;
+        while (*t == ' ' || *t == '\t')
+            t++;
+        if (*t == ';' || *t == '#') {
+            if (group < 0 || in_entries)
+                group = start, in_entries = 0;
+            continue;
+        }
+        switch (split_line(l, &a, &b)) {
+        case LINE_ENTRY:
+            if (!in_entries) {
+                if (group < 0)
+                    group = start;
+                group_end = start, in_entries = 1;
+            }
+            if (n < MAX_DEFAULTS) {
+                default_entry *e = &out[n++];
+                lstrcpynA(e->section, section, sizeof e->section);
+                lstrcpynA(e->name, a, sizeof e->name);
+                e->group = group, e->group_end = group_end;
+                e->start = start, e->end = (int)(next - copy);
+            }
+            break;
+        case LINE_SECTION:
+            lstrcpynA(section, a, sizeof section);
+            /* fall through */
+        default:
+            group = -1, in_entries = 0;
+        }
+    }
+    return n;
+}
+
+/* Appends DEFAULT_FILE[from, to) to out, each line ending as eol. */
+static size_t put_lines(char *out, size_t len, int from, int to, const char *eol)
+{
+    for (int i = from; i < to; i++)
+        if (DEFAULT_FILE[i] == '\n') {
+            memcpy(out + len, eol, strlen(eol));
+            len += strlen(eol);
+        } else if (DEFAULT_FILE[i] != '\r') {
+            out[len++] = DEFAULT_FILE[i];
+        }
+    return len;
+}
+
+static size_t put(char *out, size_t len, const char *s)
+{
+    memcpy(out + len, s, strlen(s));
+    return len + strlen(s);
+}
+
+/* Ticket 85 (ADR 0011): an existing file that lacks entries this version knows
+ * gains them at its end, after a blank line and "; added by <version>", each
+ * with the comments above it in the default file and under its section's
+ * header (written again unless the file already ends in that section; the
+ * reader takes a section that appears twice). The player's bytes stay as they
+ * are, in front; the new lines take the file's line endings. An entry counts as
+ * present under its old name too (invert_stick_zoom); settle_degrees is in no
+ * default, so it's never added. The new file is written beside the old one and
+ * renamed over it, so a crash leaves one or the other, never half a file. A
+ * complete file is left alone: not even opened for writing. Runs once, on
+ * start, before the stamp the reload watcher compares against is taken. */
+static void add_missing(const wchar_t *path)
+{
+    static char old[16384], scan[sizeof old], out[sizeof old + sizeof DEFAULT_FILE + 128];
+    DWORD got = 0;
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return; /* read_file says why */
+    DWORD size = GetFileSize(h, NULL);
+    int whole = size < sizeof old && ReadFile(h, old, size, &got, NULL) && got == size;
+    CloseHandle(h);
+    if (!whole) {
+        log_line("settings: couldn't read all of tor-free-camera.ini; no new entries added to it");
+        return;
+    }
+    old[got] = 0;
+    memcpy(scan, old, got + 1);
+    if (got >= 3 && (uint8_t)scan[0] == 0xEF && (uint8_t)scan[1] == 0xBB && (uint8_t)scan[2] == 0xBF)
+        memset(scan, ' ', 3);
+
+    static default_entry e[MAX_DEFAULTS];
+    int n = default_entries(e);
+    char present[MAX_DEFAULTS] = {0}, section[32] = "";
+    for (char *next = scan; *next;) {
+        char *a, *b;
+        int kind = split_line(take_line(&next), &a, &b);
+        if (kind == LINE_SECTION)
+            lstrcpynA(section, a, sizeof section);
+        if (kind == LINE_ENTRY)
+            for (int i = 0; i < n; i++)
+                if (!lstrcmpiA(e[i].section, section) && !lstrcmpiA(e[i].name, current_name(section, a)))
+                    present[i] = 1;
+    }
+    int missing = 0;
+    for (int i = 0; i < n; i++)
+        missing += !present[i];
+    if (!missing)
+        return;
+
+    const char *eol = memchr(old, '\n', got) && !strstr(old, "\r\n") ? "\n" : "\r\n";
+    char names[512] = "";
+    size_t len = got;
+    memcpy(out, old, got);
+    if (got && old[got - 1] != '\n')
+        len = put(out, len, eol);
+    if (got)
+        len = put(out, len, eol);
+    len = put(out, len, "; added by " MOD_VERSION);
+    len = put(out, len, eol);
+    const char *in = section; /* the section the file ends in */
+    int group = -1, added = 0;
+    for (int i = 0; i < n; i++) {
+        if (present[i])
+            continue;
+        if (lstrcmpiA(e[i].section, in)) {
+            if (added)
+                len = put(out, len, eol);
+            len = put(out, len, "[");
+            len = put(out, len, e[i].section);
+            len = put(out, len, "]");
+            len = put(out, len, eol);
+            in = e[i].section, group = -1;
+        }
+        if (e[i].group != group)
+            len = put_lines(out, len, e[i].group, e[i].group_end, eol);
+        group = e[i].group;
+        len = put_lines(out, len, e[i].start, e[i].end, eol);
+        if (DEFAULT_FILE[e[i].end - 1] != '\n')
+            len = put(out, len, eol);
+        snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", added++ ? ", " : "", e[i].name);
+    }
+
+    wchar_t tmp[MAX_PATH];
+    if (!mod_file_path(L"tor-free-camera.ini.new", tmp, MAX_PATH))
+        return;
+    h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    int ok = h != INVALID_HANDLE_VALUE && WriteFile(h, out, (DWORD)len, &written, NULL) && written == len &&
+             FlushFileBuffers(h);
+    DWORD err = GetLastError();
+    if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+    if (ok && !MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        ok = 0, err = GetLastError();
+    if (ok) {
+        log_line("settings: tor-free-camera.ini lacked %d entr%s this version knows; added at its end: %s", added,
+                 added == 1 ? "y" : "ies", names);
+    } else {
+        log_line("settings: couldn't add the %d new entr%s to tor-free-camera.ini (error %lu); it's left as it "
+                 "was, and they keep their defaults",
+                 added, added == 1 ? "y" : "ies", err);
+        DeleteFileW(tmp);
+    }
+}
+
 void settings_load(void)
 {
     wchar_t path[MAX_PATH];
@@ -323,6 +546,8 @@ void settings_load(void)
         } else {
             log_line("settings: tor-free-camera.ini is missing and can't be written (error %lu)", GetLastError());
         }
+    } else {
+        add_missing(path);
     }
     seen = stamp(path);
     read_file(path);
