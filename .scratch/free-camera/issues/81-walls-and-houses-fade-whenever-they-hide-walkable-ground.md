@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q45, "yes"), after ticket 77: "I jus
 
 **Blocked by:** none for the offline check (offline lane). The port and the game check use the game lane.
 
-**Status:** needs-info (2026-12-08): offline check done, waiting for the user's pick (new rule, with or without 11 × 11)
+**Status:** in progress (2026-12-08): the user picked the new rule without 11 × 11 (Q47); port and game check
 
 ## What to do
 
@@ -147,3 +147,5 @@ Then the numbers, the flagged maps, and every map in a closed table.
   - Recommended: the new rule without 11 × 11.
   - Question for the user: the new rule, with or without the 11 × 11 opening? The port and the game check (step 4) wait
     for the pick.
+
+- 2026-12-08, the user (Q47, page https://claude.ai/artifact/6WsRZNThn5nszNu5cwqCzJ): "new rule without wide buildings, go ahead". The 7 × 7 opening stays; port with the faster decision (rays tested against Pieces only, Pieces already fading skipped).
