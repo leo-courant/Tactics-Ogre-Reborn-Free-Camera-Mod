@@ -6815,6 +6815,23 @@ int hs_build_edited(const hs_vertex *mesh, int count, int flags, const hs_edit *
 
 static int split_views(ctx *c, hs_faces *out);
 
+/* Ticket 95: the game draws nothing at x <= 0. Measured on Golyat: a cut along
+ * the world plane x = 0, per pixel, at every angle and zoom, whatever the
+ * face's normal, colour, texture or winding. Every map's grid starts at x = 0,
+ * so a wall on the map's x = 0 edge vanished whole on a turned view. Those
+ * walls sit a 256th of a cell inside the edge instead, where the game draws
+ * them; nothing else moves. */
+#define X_EDGE_INSET (1.0f / 256)
+
+static void inset_x_edge(hs_vertex *v, int n)
+{
+    for (int t = 0; t < n / 3; t++) {
+        hs_vertex *p = v + 3 * t;
+        if (fabsf(p[0].pos[0]) < 1e-4f && fabsf(p[1].pos[0]) < 1e-4f && fabsf(p[2].pos[0]) < 1e-4f)
+            p[0].pos[0] = p[1].pos[0] = p[2].pos[0] = X_EDGE_INSET;
+    }
+}
+
 int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *edits, int nedits,
                   const uint8_t *cutout, hs_faces *out)
 {
@@ -6939,6 +6956,7 @@ int hs_build_full(const hs_vertex *mesh, int count, int flags, const hs_edit *ed
     level_light(&c);
     if (sort_output(&c) < 0)
         goto done;
+    inset_x_edge(c.ov, c.on);
     out->v = c.ov, out->cs = c.ocs, out->src_first = c.osrc, out->shows = c.oshow, out->count = c.on;
     c.ov = NULL, c.ocs = NULL, c.osrc = NULL, c.oshow = NULL;
     rc = split_views(&c, out);

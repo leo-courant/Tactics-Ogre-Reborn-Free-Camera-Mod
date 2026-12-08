@@ -8,7 +8,7 @@ Reported by the user, 2026-12-08 ("character turn order missing, only glow left"
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-08): this session
+**Status:** needs-info (2026-12-08): not reproduced; the user's steps before the bar emptied would help
 
 ## What to do
 
@@ -21,3 +21,7 @@ Reported by the user, 2026-12-08 ("character turn order missing, only glow left"
 - [ ] Nothing else changes.
 
 ## Comments
+
+- 2026-12-08: not reproduced. On Golyat (New Game) over about 70 captures the icons stayed: fade and Hidden Sides switched on and off, every turned angle, zoom, LB/RB through all units, cursor moves, the command ring and Move, back at 0°. A load of test save 001 to try Almorica was stopped at the world map, so as not to risk the autosave (the user: "do not override my saves").
+- What the old captures show (by eye; the earlier pixel scan was wrong): once the icons go they stay gone for the rest of the session, at every angle, 0° included. The bar was fine in every capture up to ticket 15 (2026-11-27 23:49) and empty from the ticket 07 session on (23:59, Almorica from save 001, yaw.c only changed). In ticket 21's session they vanished on the frame the whole 3D scene failed to draw (sky only, `t21-180e.png`), so the icons belong to the 3D sprite pass. In ticket 66's they went when the cursor first hovered Lanselot (11/15, `t66-move1.png`). Checked and ruled out: View build takes only rcx and rdx (so the yaw hook clobbers no argument); placement.c only acts on a turned view.
+- Next: the user's steps (map, what was done just before). Reaching Almorica's battle from save 001 again needs the user's OK first: entering a battle may write the autosave.
