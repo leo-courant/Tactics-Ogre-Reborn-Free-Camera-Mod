@@ -78,7 +78,15 @@ To see your painted tiles in the game, `make install` copies the mod and your pa
     - **Drag** to go on over more cells at the same level; a drag that starts on a top makes each cell as thin as it may be.
     - **Shift+click** (or Shift+drag) gives blocks back to the generator's base.
     - The yellow box under the pointer shows what a click takes away; the readout gives the cell, its top and where its block ends now. Cut blocks are outlined in pink at their new underside (with G).
-    - A cut only ever takes the bottom of a block away: the tops and the game's own sides stay, and the generator closes whatever a cut opens, with faces textured like the rest of the base (and paintable). The Default View (0°) still draws the game's picture.
+    - A cut only ever takes the bottom of a block away: the tops stay, and the generator closes whatever a cut opens, with faces textured like the rest of the base (and paintable). A cut goes through the game's own sides too, on turned views only: the Default View (0°) still draws the game's picture.
+    - **On the twelve sky maps** (`bg111_01` to `bg111_12`, ticket 60, [ADR 0006](../../docs/adr/0006-sky-maps-floating-staircase-shaped-by-hand.md)) the tool also **deepens** a column:
+      - **Ctrl+click a side or an underside**: the block goes one step deeper. Each Ctrl+click takes one step more.
+      - **Ctrl+click a top**: the block goes down to where the game's own side under it ends, as the Default View shows it (the readout says "the game's own side to step N"). A cell with no side of the game's own goes one step deeper.
+      - **Ctrl+drag** goes on over more cells at the same level; a Ctrl+drag that starts on a top takes each cell down to its own game side's foot. A cell already deeper is left as it is.
+      - Never below the map's lowest point; the readout says "as deep as it may go" there.
+      - The yellow box under the pointer shows what a click takes away, a light blue one what it adds. Deepened blocks are outlined in light blue at their new underside, cut ones in pink (with G).
+      - A plain click on a deepened block's side brings its foot back up to that step; Shift+click gives back the starting shape.
+      - Whatever ends at a new foot, cut or deepened, ends in the game's crumbling tile, with no face behind its rock points, as everywhere on these maps (ticket 59). The rows above it take a solid tile. Every new face is paintable.
     - Only floating maps have a base; on other maps the tool says so. Cuts go into the same undo, redo and save as tiles.
   - With a painting tool, the left button is the tool, right-drag turns, and Shift+right-drag pans.
 - **Map tiles** (right pane): every whole tile of the map (one cell by one height step), sides and tops, one per distinct texture, most used first. Click one to paint with it.
@@ -113,6 +121,7 @@ mesh 9810 cc27940e                  the mesh it was painted on: vertex count, hs
 -z 3 2 4 rect 0.5 0.25 0.52 0.29 m
 +z 9 10 16 side +z 9 10 17           a front face of a floating map's base (ticket 48)
 base 10 7 16                        a cut of a floating map's base (ticket 48)
+foot 8 4 -5                         where a sky map's column ends, cut or deepened (ticket 60)
 done                                the user marked this mesh finished (the mod ignores it)
 holes roof back open at the -x edge  the user marked holes or missing pieces, with an optional note (the mod ignores it)
 ```
@@ -130,11 +139,14 @@ holes roof back open at the -x edge  the user marked holes or missing pieces, wi
   - The editor writes these so that a tile looks as it did where it was picked.
 - A later line for the same tile wins.
 - **`base X Z K`** (ticket 48): the block of a floating map's base under the cell whose corner is (X, Z) ends at height step K instead of further down. It only raises the underside, never above the least thickness under the cell's top (a higher K is taken as that), and is skipped on a cell with no base (counted as missed). The editor writes these after the tiles, one per cut cell; a later line for the same cell wins. Why in this file and not a file of its own: a cut belongs to its map's mesh like the tiles, so the `mesh` lines, the export, merging and the mod's lookup all serve it as they are, and a file without `base` lines reads and builds exactly as before.
+- **`foot X Z K`** (ticket 60): on the twelve sky maps only, the column under the cell whose corner is (X, Z) ends at height step K, above the generator's underside (a cut, as `base`) or below it (deepened). It never goes above the least thickness under the cell's top, nor below the map's lowest point (a K past either is taken as that). On other maps it is counted as missed.
+  - Why a new kind of line: a `base` line below the generator's underside changes nothing, and ticket 59's staircase raised many undersides, so an older `base` line read as a foot would deepen a column the user never deepened. Files without `foot` lines build exactly as before.
+  - The editor writes a `foot` line for every cell edited on a sky map, after the tiles and the `base` lines. A cell keeps the `base` line it was read with until it is edited again; then that line becomes a `foot` line. For one cell the later of its `base` and `foot` lines wins.
 - **How it is applied:** the generator builds its faces, then cuts each edited tile's triangles again along the triangles of the chosen source tile, and textures each part through the one it lies on.
   - They keep the near light (ticket 16) and take their draw group from the source.
   - A rectangle only changes the UVs.
   - An edit whose tile has no new face is counted as missed and skipped.
-  - Cuts come first: the generator raises those blocks' undersides before it builds anything, so every wall, front face, lid and hidden game triangle follows from them, and a tile edit can name a face a cut opened.
+  - Cuts and feet come first: the generator moves those blocks' undersides before it builds anything, so every wall, front face, lid and hidden game triangle follows from them, and a tile edit can name a face a cut or a deepening opened.
   - Without edits the generator's output is unchanged byte for byte.
 
 ## Which maps are battles

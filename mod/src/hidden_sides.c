@@ -740,6 +740,17 @@ static void r8_flat_base(ctx *c, const float *top)
     free(comp), free(stack);
 }
 
+/* Ticket 60: a foot line below the generator's underside deepens the column, down to the mesh's lowest
+ * point at most. Everything under the old foot is then built as under any block that hangs deeper than
+ * the game's side above it: the game's rock points left out turned where the block now stands behind
+ * them (r5_hide), front faces and walls down to the new underside with the crumbling tile on their last
+ * row (stair_fringe). A foot line above it is a cut, applied below as a base line is. */
+static void r60_deepen(ctx *c, size_t j, float want)
+{
+    if (want == want && want < c->bot[j] - 1e-4f)
+        c->bot[j] = fmaxf(want, c->ground);
+}
+
 /* ---- ticket 48: the user's cuts of the base ----
  * A cut (an HS_BASE edit, made in the editor) raises one cell's block so that it
  * ends at the step the cut names: the blocks under it are deleted. It only takes
@@ -755,9 +766,10 @@ static void r48_cuts(ctx *c, const float *own, const float *top, float mt)
     const grid *g = &c->tops;
     size_t n = (size_t)g->w * (size_t)g->d;
     float *want = NULL;
+    unsigned char *foot = NULL; /* ticket 60: per cell, 1 where its last line is a foot line (HS_FOOT) */
     for (int i = 0; i < c->nedits; i++) {
         const hs_edit *e = &c->edits[i];
-        if (e->kind != HS_BASE)
+        if (e->kind != HS_BASE && !(e->kind == HS_FOOT && c->stair))
             continue;
         int cx = e->s - (int)g->x0, cz = e->k - (int)g->z0;
         if (cx < 0 || cz < 0 || cx >= g->w || cz >= g->d)
@@ -773,6 +785,13 @@ static void r48_cuts(ctx *c, const float *own, const float *top, float mt)
             for (size_t k = 0; k < n; k++)
                 want[k] = NAN;
         }
+        if (e->kind == HS_FOOT && !foot && !(foot = calloc(n + 1, 1))) {
+            free(want);
+            c->oom = 1;
+            return;
+        }
+        if (foot)
+            foot[j] = e->kind == HS_FOOT;
         want[j] = (float)e->src_k * STEP;
         c->cut_used[i] = 1;
     }
@@ -798,8 +817,12 @@ static void r48_cuts(ctx *c, const float *own, const float *top, float mt)
                        g->z0 + (float)(j / (size_t)g->w) + 0.02f + 0.24f * (float)(q / 5), &y))
                 lowest = fminf(lowest, y);
         float low = fmaxf(c->bot[j], whole_below(lowest - mt)), gen = c->bot[j];
+        if (foot && foot[j])
+            r60_deepen(c, j, want[j]);
         if (want && want[j] == want[j] && want[j] > c->bot[j] + 1e-4f && low > c->bot[j] + 1e-4f) {
             c->bot[j] = fminf(want[j], low);
+            if (foot && foot[j] && c->stair_cut) /* ticket 60: its new last row takes the crumbling tile */
+                c->stair_cut[j] = 1;
             if (!c->cut_cell && (!(c->cut_cell = calloc(n + 1, 1)) || !(c->cut_top = malloc(sizeof(float) * (n + 1))))) {
                 free(want);
                 c->oom = 1;
@@ -814,9 +837,10 @@ static void r48_cuts(ctx *c, const float *own, const float *top, float mt)
             r->x = (int)g->x0 + (int)(j % (size_t)g->w), r->z = (int)g->z0 + (int)(j / (size_t)g->w);
             r->top = top[j] / STEP, r->bot = gen / STEP, r->low = low / STEP, r->cut = c->bot[j] / STEP;
             r->own = isfinite(own[j]) ? own[j] / STEP : NAN;
+            r->deep = c->stair ? c->ground / STEP : NAN;
         }
     }
-    free(want);
+    free(want), free(foot);
 }
 
 /* Ticket 59, the pillar rule: on a staircase map, a group of at most STAIR_PILLAR_CELLS cells side by
@@ -5459,7 +5483,7 @@ static int apply_edits(ctx *c, const hs_edit *edits, int n, hs_faces *out)
     }
     c->on = 3 * w;
     for (int i = 0; i < n; i++) {
-        if (edits[i].kind == HS_BASE) /* ticket 48: a cut, applied with the base (r48_cuts) */
+        if (edits[i].kind == HS_BASE || edits[i].kind == HS_FOOT) /* tickets 48, 60: applied with the base (r48_cuts) */
             used[i] = c->cut_used && c->cut_used[i], out->cuts += used[i];
         out->edited += used[i], out->missed += !used[i];
     }
@@ -7133,8 +7157,9 @@ static int parse_edit(char **tok, int nt, hs_edit *e)
 {
     int sign;
     memset(e, 0, sizeof *e);
-    if (!strcmp(tok[0], "base")) { /* ticket 48: base X Z STEP, a cut of a floating map's base */
-        e->kind = HS_BASE, e->axis = 1;
+    if (!strcmp(tok[0], "base") || !strcmp(tok[0], "foot")) { /* ticket 48: base X Z STEP, a cut of a floating
+                                                                    map's base; ticket 60: foot X Z STEP */
+        e->kind = tok[0][0] == 'b' ? HS_BASE : HS_FOOT, e->axis = 1;
         return nt == 4 && read_int(tok[1], &e->s) && read_int(tok[2], &e->k) && read_int(tok[3], &e->src_k);
     }
     if (nt < 5 || !read_face(tok[0], &e->axis, &sign) || !read_num(tok[1], &e->plane) ||
@@ -7277,8 +7302,8 @@ int hs_format_edit(const hs_edit *e, char *buf, int size)
     int n;
     if (e->kind == 0) /* a face with no tile of its own (a board's other side, ticket 33): a comment line */
         return snprintf(buf, (size_t)size, "#");
-    if (e->kind == HS_BASE) /* ticket 48 */
-        return snprintf(buf, (size_t)size, "base %d %d %d", e->s, e->k, e->src_k);
+    if (e->kind == HS_BASE || e->kind == HS_FOOT) /* tickets 48, 60 */
+        return snprintf(buf, (size_t)size, "%s %d %d %d", e->kind == HS_BASE ? "base" : "foot", e->s, e->k, e->src_k);
     char f = e->front ? '+' : '-';
     if (e->kind == HS_SRC_SIDE) {
         put_num(b, sizeof b, e->src_plane);
