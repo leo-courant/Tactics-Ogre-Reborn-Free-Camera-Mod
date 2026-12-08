@@ -7,7 +7,7 @@
 
 **Blocked by:** 73 (same file, game lane)
 
-**Status:** done (2026-12-08), awaiting the user's review
+**Status:** done (2026-12-08), accepted by the user
 
 ## Ticket 74's offline numbers (all 266 maps, 45 to 315 degrees, a unit on every cell, depth test on)
 
@@ -63,3 +63,5 @@ Preview page: `analysis/ticket76/page/index.html` (4 pictures: side caps before/
 
 - 2026-12-08, the user: "yes to Q41, Q42 and Q43". Q41: side caps and the 10-degree hold, both ported in ticket 76 after 73. Q42: ticket 77 explored now, offline samples for the user to pick from, one aspect at a time. Q43: ticket 79 left for now (hidden units already show as Figures); looked at again in the game after 73.
 - 2026-12-08, agent: built and checked (sections above). Waiting on the user's review of the page.
+
+- 2026-12-08, the user: "yes to Q45 and Q46, 76 accepted" (page https://claude.ai/artifact/Grz2GT64nKMDzpeTdedihr). Q46: a Piece left faded when a turn stops within 10 degrees of where it last hid is fine.

@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08: "your tests are running on these few selected map
 
 **Blocked by:** none for the offline sweep (offline lane). Its in-game spot checks wait for 73.
 
-**Status:** needs-info (2026-12-08): offline sweep done, preview page built; in-game spot checks wait for 73
+**Status:** done (2026-12-08): offline sweep done; the in-game spot checks moved to ticket 81
 
 ## What to do
 
@@ -101,3 +101,5 @@ standable cells are approximated by every cell with a top (no jump rules); the f
 
 
 - 2026-12-08, the user: "yes to Q41, Q42 and Q43". Q41: side caps and the 10-degree hold, both ported in ticket 76 after 73. Q42: ticket 77 explored now, offline samples for the user to pick from, one aspect at a time. Q43: ticket 79 left for now (hidden units already show as Figures); looked at again in the game after 73.
+
+- 2026-12-08, dispatcher: step 5 (in-game spot checks) moves into ticket 81, which changes the rule first (the user's yes to Q45). This ticket's offline sweep stays as the baseline.
