@@ -9,7 +9,7 @@ Find the cells, find the cause, and fix both with general rules (ADR 0006: no pe
 
 **Blocked by:** none
 
-**Status:** ready-for-agent (2026-12-08)
+**Status:** in progress (2026-12-08)
 
 ## The user's rules (tickets 59 and 70)
 
