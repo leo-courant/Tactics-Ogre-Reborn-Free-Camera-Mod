@@ -9,7 +9,7 @@ Find the cells, find the cause, and fix both with general rules (ADR 0006: no pe
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-08): previews ready, awaiting the user's review
+**Status:** in progress (2026-12-08): approved by the user; merge of branch ticket-75 (f1015e0) waits for the other session's go-ahead
 
 ## The user's rules (tickets 59 and 70)
 
@@ -68,3 +68,5 @@ Find the cells, find the cause, and fix both with general rules (ADR 0006: no pe
 - **Preview:** `analysis/ticket75/page/index.html` has 8 before/after editor pictures and the tables. Tools are in `analysis/ticket75/tools/` and `build.sh`.
 
 ## Comments
+- 2026-12-08, dispatcher: previews checked and published (https://claude.ai/artifact/JqWESPskq1qzQ9G2eGgVht).
+- 2026-12-08, the user: "ticket 75 approved".
