@@ -6,7 +6,7 @@ Asked by the user in ticket 57's interview (Q3, Q10, Q11), changed after ticket 
 
 **Blocked by:** 64, 66, 69 (all done).
 
-**Status:** done (2026-12-08), awaiting the user's review
+**Status:** done (2026-12-08), accepted by the user
 
 ## The spec in short (ticket 69 has the details)
 
@@ -91,3 +91,5 @@ Preview page: https://claude.ai/artifact/XtBZ2HqQ5hcv91ANZ6G95A (local copy `ana
 - 2026-12-07, the user, on ticket 66's probe (a small window faded around one cell): "that little window is not enough, and it's a bit confusing … primarily because it's a small selection and it's not really clear what we're seeing. I'm wondering if we can make that entire castle wall, for example, just disappear … So we just see the map through it entirely … Let's say you want to see that soldier across the wall and you wanted to target or attack a soldier that's on the other side of the map, but at that angle. You wouldn't be able to do this."
   The dispatcher proposed rules (whole walls 6+ steps above what they hide, a faint ghost, the cursor window kept for terraces, tops kept solid, the same rule at every angle). The user: "Question 21 might be too simplified to address the real problem … what happens when you go back to freeform camera? When does the wall rematerialize? What happens if there are no walls, but this time we're on a slope where there's many houses? Do all the houses count as walls? … how do you define something that is hidden? … If it's not faded enough, then we won't see anything … anything that isn't completely faded will just add confusion … the best way to deal with this is to provide samples via HTML and for me to pick a method … rather than proposing entire combinations, we provide small aspects one after another." So the "Decided" section above is replaced by the user's picks in ticket 69; build 67 from those.
 - 2026-12-08, agent: built and checked in the game (sections above). The first in-game Figures were cut by whatever hid them: a unit's draw sets its own depth compare (record `0x1f`), now edited for the second draw. The probe's deletion was swept into commit 4e5cabd (ticket 70) by the other session; this ticket's commit is the code that replaces it. Waiting on the user's review of the page.
+
+- 2026-12-08, the user: "67 accepted", and yes to the dispatcher's three questions: (Q36) the hillside town's cluttered fade (a whole raised grass block faded as one piece, its sides crossing the grass as see-through slabs) becomes ticket 71, a stricter piece test; (Q37) the faint figures stay at 0°; (Q38) the free turn swinging the view off the map when the cursor is off-centre becomes ticket 72.
