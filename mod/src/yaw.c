@@ -644,7 +644,8 @@ static void frame_view_started(const uint8_t *cam)
         }
     }
     if (battle_camera[CAM_ACTIVE]) /* in a Battle: its map is the one loaded */
-        ground_frame(battle_camera, turn_for(battle_camera), tilt_for(battle_camera), dt);
+        ground_frame((uint8_t *)battle_camera, turn_for(battle_camera), tilt_for(battle_camera), dt,
+                     slot == 0 && context >= 1.0f);
     else
         ground_reset();
     facing_update(last_view_turn);

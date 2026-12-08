@@ -2,7 +2,15 @@
 
 #include <stdint.h>
 
-/* The point a turned view turns about (ground.c, ticket 37). */
+#include "scan.h"
+
+/* The point a turned view turns about (ground.c, ticket 37), and the turn
+ * about the cursor (ticket 72). */
+
+/* Finds the battle object, where the game keeps the cursor's cell (ticket
+ * 72). Call once, after decryption. Without it every turn is about the
+ * middle of the screen, as before ticket 72. */
+void ground_install(uint8_t *exe_base, code_range text);
 
 /* What ground_pivot found. */
 enum {
@@ -12,9 +20,11 @@ enum {
 };
 
 /* Once a frame, with the battle camera, how far its view is turned and tilted
- * now (degrees; both 0: the game's own view), and the seconds since the last
- * frame: keeps the pivot's state. */
-void ground_frame(const uint8_t *cam, float turn, float tilt, float dt);
+ * now (degrees; both 0: the game's own view), the seconds since the last
+ * frame, and whether the frame's view is the battle camera's, wholly turned
+ * (no ease between cameras): keeps the pivot's state. During a player's turn
+ * it moves the battle camera itself, as a pan would (ticket 72). */
+void ground_frame(uint8_t *cam, float turn, float tilt, float dt, int settled);
 
 /* Out of a Battle: back to the target, so the next map starts afresh. */
 void ground_reset(void);
@@ -24,6 +34,11 @@ void ground_note_pan(void);
 
 /* The player changed the Tilt (camera_mode.c, kbm.c; ticket 65). */
 void ground_note_tilt(void);
+
+/* The player turns the view (about_cursor 1: a Free Turn's step, a Quarter
+ * Turn, a flick) or Reset Camera starts (0). Call before the turn is made
+ * (camera_mode.c; ticket 72). */
+void ground_note_turn(int about_cursor);
 
 /* The point a turned view of the battle camera turns about, in out, and which
  * kind it is. PIVOT_TARGET (out unset) when the view turns about the target:

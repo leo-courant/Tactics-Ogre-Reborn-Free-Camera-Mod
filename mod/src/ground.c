@@ -1,4 +1,5 @@
-/* After a pan, a turned view turns about a point on the ground (ticket 37).
+/* After a pan, a turned view turns about a point on the ground (ticket 37);
+ * a player's turn turns it about the cursor (ticket 72).
  *
  * The game keeps its camera's target on a plane square to the stock forward
  * (docs/camera-code.md, "The left stick's pan"), so its own moves slide the
@@ -44,6 +45,19 @@
  * search) turns about its own target (ground_pivot). Only the battle camera
  * (slot 0) has a pivot of its own; the action camera turns about its target.
  *
+ * A player's turn is about the cursor (ticket 72): during a Free Turn, a
+ * Quarter Turn, a flick or R / T, the view turns about the vertical through
+ * the cursor's cell, so the cursor keeps its place on screen. The pivot can't
+ * simply be the cursor: at 0 degrees the view must be the game's own, so the
+ * cursor's place at 0 is where the game's camera puts it, and a turn that
+ * starts elsewhere (after a pan, a cursor move) would jump to it. So each
+ * frame of the turn is the turn about the middle as above plus a slide of
+ * the game's own camera that carries the middle round the cursor, the slide
+ * a left-stick pan makes (orbit_step). The pivot is then a ground pivot after
+ * a pan; ticket 68's outline limit cuts the slide where the middle would
+ * leave the map. Reset Camera, the game's moves and the Tilt are as above.
+ * This is the one place the mod writes the game's camera (ADR 0002).
+ *
  * The Tilt (ticket 65) turns the view about the same pivot, so "turned" here
  * means a yaw or a tilt. The game's cursor following leaves the target off
  * the ground (it slides on the stock plane), and a view tilted about a target
@@ -56,14 +70,22 @@
 
 #include <math.h>
 #include <string.h>
+#include <windows.h>
 
 #include "ground.h"
 #include "hidden_sides_hook.h"
+#include "hook.h"
+#include "keep_view.h"
 #include "log.h"
+#include "yaw.h"
 
 #define CAM_EYE 0x00
+#define CAM_EYE_DEST 0x10  /* the eye a chase moves toward */
+#define CAM_EYE_START 0x20 /* the eye at the start of a move */
 #define CAM_TARGET 0x90
+#define CAM_TARGET_DEST 0xb0 /* the target a chase moves toward */
 #define CAM_TARGET_OFFSET 0xc0
+#define CAM_MODE 0x18d /* 0: at rest */
 #define CAM_FORWARD 0x1a0
 #define CAM_DISTANCE 0x1b0
 
@@ -93,6 +115,76 @@ static float last_target[3], last_f[3];
 static int have_last;
 static volatile long pans, pans_seen, tilts, tilts_seen;
 static int was_turned; /* the view on the frame before wasn't the game's own */
+
+/* The player's turns (ticket 72): ground_note_turn's count and kind, read
+ * once a frame. A Free Turn's steps come between frames (the mouse's a few
+ * frames apart), so a step counts for TURN_FRAMES frames, about a quarter
+ * second: one turn about one cursor until the player stops. A Quarter Turn
+ * counts for as long as it eases (and the frame its last step lands on). */
+#define TURN_FRAMES 15
+static volatile long turn_seq;
+static volatile int turn_kind; /* 1: the player's turn, 0: Reset Camera */
+static long turn_seq_seen;
+static int turn_recent, anim_before;
+static float last_turn;
+static int have_turn;
+/* The turn about the cursor in progress. */
+static struct {
+    int on, cell[2], frames, held;
+    float c[3];      /* the cursor's cell, at its height */
+    float from;      /* the turn it started at */
+    float moved[3];  /* how far it has moved the battle camera */
+    int no_cursor_logged;
+} orbit;
+
+/* The battle object (fade.c's, ADR 0008): the getter 0x345180's lea rcx,
+ * [global]; the battle at +0x1b0 of the global, the cursor's cell at battle
+ * +0x1cc0 (x, z as shorts). A cell's middle is at x + 0.5, z + 0.5. */
+static const char BATTLE_PATTERN[] =
+    "48 8D 0D ?? ?? ?? ?? E9 ?? ?? ?? ?? CC CC CC CC 48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 40 48 63 DA 48 8B "
+    "F9 48 8D 54 24 20";
+#define BATTLE_AT 0x1b0
+#define BATTLE_CURSOR 0x1cc0
+static const uint8_t *battle_global;
+
+void ground_install(uint8_t *exe_base, code_range text)
+{
+    uint8_t *g;
+    int n = scan(text, BATTLE_PATTERN, &g);
+    if (n != 1) {
+        log_line("ground: battle pattern: %d matches; turns are about the middle of the screen", n);
+        return;
+    }
+    battle_global = hook_rip_target(g, 3, 7);
+    log_line("ground: battle global at RVA %#llx (analysis copy: 0xd6ab80): a player's turn is about the cursor",
+             (unsigned long long)(battle_global - exe_base));
+}
+
+static int readable(const void *p, size_t n)
+{
+    MEMORY_BASIC_INFORMATION mi;
+    if (!p || !VirtualQuery(p, &mi, sizeof mi) || mi.State != MEM_COMMIT || (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+        return 0;
+    return (const uint8_t *)p + n <= (const uint8_t *)mi.BaseAddress + mi.RegionSize;
+}
+
+/* The cursor's cell and its middle at the height of the map's top there, or 0
+ * if there is no cursor on the map. */
+static int cursor_point(int cell[2], float c[3])
+{
+    if (!battle_global)
+        return 0;
+    const uint8_t *battle = *(const uint8_t *const *)(battle_global + BATTLE_AT);
+    if (!readable(battle, BATTLE_CURSOR + 4))
+        return 0;
+    cell[0] = *(const int16_t *)(battle + BATTLE_CURSOR);
+    cell[1] = *(const int16_t *)(battle + BATTLE_CURSOR + 2);
+    float p[3] = {(float)cell[0] + 0.5f, 1000.0f, (float)cell[1] + 0.5f}, down[3] = {0.0f, -1.0f, 0.0f}, t;
+    if (!hidden_sides_ray_nearest(p, down, &t))
+        return 0;
+    c[0] = p[0], c[1] = p[1] - t, c[2] = p[2];
+    return 1;
+}
 
 static float dot3(const float *a, const float *b)
 {
@@ -151,6 +243,13 @@ void ground_reset(void)
     state = PIVOT_TARGET;
     battle_logged = 0;
     have_last = 0;
+    orbit.on = 0;
+}
+
+void ground_note_turn(int about_cursor)
+{
+    turn_kind = about_cursor;
+    turn_seq++;
 }
 
 void ground_note_pan(void)
@@ -169,16 +268,123 @@ static void ease(float *v, float to, float dt, float seconds)
     *v += (to - *v) * (k > 1.0f ? 1.0f : k);
 }
 
-void ground_frame(const uint8_t *cam, float turn, float tilt, float dt)
+/* The turn about the cursor ends: logged, and the height a later pan eases
+ * to is the map's under the middle. */
+static void orbit_end(const float target[3], const float f[3], float turn)
+{
+    float h;
+    if (!orbit.on)
+        return;
+    orbit.on = 0;
+    if (state == PIVOT_GROUND && target && map_height(target, f, &h))
+        goal = h;
+    log_line("ground: turn about the cursor (%d, %d) ended at %.1f degrees (from %.1f): %d frames, the battle camera "
+             "moved (%.2f, %.2f, %.2f)%s",
+             orbit.cell[0], orbit.cell[1], (double)turn, (double)orbit.from, orbit.frames, (double)orbit.moved[0],
+             (double)orbit.moved[1], (double)orbit.moved[2], orbit.held ? ", held at the map's outline" : "");
+}
+
+/* One frame of a player's turn by dturn degrees (ticket 72): the view turns
+ * about the vertical through the cursor's cell. In the mod's terms that is a
+ * turn about the middle of the screen (the pivot, on the stock line of
+ * sight) together with a move of the middle round the cursor: the middle q
+ * goes to c + Y(dturn) (q - c). The move is made by the battle camera itself,
+ * the way a pan moves it (eye and target along the plane square to the
+ * forward, which an orthographic view sees as a plain shift), and the pivot
+ * becomes a ground pivot at q's height, so the pivot is the new middle. The
+ * composition is the old turned view turned about the cursor's vertical, so
+ * the cursor keeps its place on screen exactly, the view at 0 degrees is the
+ * game's own view of its own camera, and after the turn everything (pans,
+ * cursor following, Reset Camera) goes on from a state ticket 37 knows: a
+ * ground pivot after a pan. */
+static void orbit_step(uint8_t *cam, float target[3], const float f[3], float dturn, int turned_before)
+{
+    float h;
+    if (orbit.on && battle_global) { /* the cursor moved on: turn about its new cell */
+        const uint8_t *battle = *(const uint8_t *const *)(battle_global + BATTLE_AT);
+        if (readable(battle, BATTLE_CURSOR + 4) && (*(const int16_t *)(battle + BATTLE_CURSOR) != orbit.cell[0] ||
+                                                    *(const int16_t *)(battle + BATTLE_CURSOR + 2) != orbit.cell[1]))
+            orbit_end(target, f, fmodf(last_turn - dturn + 360.0f, 360.0f));
+    }
+    if (!orbit.on) {
+        if (!cursor_point(orbit.cell, orbit.c)) {
+            if (!orbit.no_cursor_logged) {
+                orbit.no_cursor_logged = 1;
+                log_line("ground: a player's turn with no cursor on the map: about the middle of the screen");
+            }
+            return;
+        }
+        orbit.on = 1;
+        orbit.frames = orbit.held = 0;
+        orbit.from = fmodf(last_turn - dturn + 360.0f, 360.0f);
+        orbit.moved[0] = orbit.moved[1] = orbit.moved[2] = 0.0f;
+        log_line("ground: turn about the cursor (%d, %d), its top at %.2f, from %.1f degrees (pivot %s)", orbit.cell[0],
+                 orbit.cell[1], (double)orbit.c[1], (double)orbit.from,
+                 state == PIVOT_GROUND ? "on the ground" : state == PIVOT_EASING ? "easing back" : "the target");
+    }
+    /* The middle now: the pivot. From the game's own view (nothing showed)
+     * it goes onto the ground at once. */
+    float along = along_now(target, f);
+    if (!turned_before && map_height(target, f, &h))
+        along = (h - target[1]) / f[1];
+    float q[3], nq[3], m[9];
+    for (int i = 0; i < 3; i++)
+        q[i] = target[i] + along * f[i];
+    float a = dturn * (3.14159265358979f / 180.0f), c = cosf(a), s = sinf(a);
+    float dx = q[0] - orbit.c[0], dz = q[2] - orbit.c[2];
+    nq[0] = orbit.c[0] + dx * c + dz * s;
+    nq[1] = q[1];
+    nq[2] = orbit.c[2] - dx * s + dz * c;
+    if (yaw_camera_rotation(cam, m) && keep_view_turn_outline(cam, m, q, nq))
+        orbit.held++;
+    /* The move: q to nq, along the plane square to f. */
+    float d[3] = {nq[0] - q[0], nq[1] - q[1], nq[2] - q[2]}, df = d[0] * f[0] + d[1] * f[1] + d[2] * f[2], p[3];
+    for (int i = 0; i < 3; i++)
+        p[i] = d[i] - df * f[i];
+    static const int at[] = {CAM_EYE, CAM_EYE_DEST, CAM_EYE_START, CAM_TARGET, CAM_TARGET_DEST};
+    for (int k = 0; k < 5; k++) {
+        float *v = (float *)(cam + at[k]);
+        for (int i = 0; i < 3; i++)
+            v[i] += p[i];
+    }
+    for (int i = 0; i < 3; i++) {
+        target[i] += p[i];
+        orbit.moved[i] += p[i];
+    }
+    memcpy(last_target, target, sizeof last_target);
+    if (state != PIVOT_GROUND)
+        goal = q[1];
+    height = q[1];
+    state = PIVOT_GROUND;
+    orbit.frames++;
+}
+
+void ground_frame(uint8_t *cam, float turn, float tilt, float dt, int settled)
 {
     float target[3], f[3], h;
-    long p = pans, tl = tilts;
+    long p = pans, tl = tilts, ts = turn_seq;
     int panned = p != pans_seen, tilted = tl != tilts_seen;
     pans_seen = p, tilts_seen = tl;
     int turned = turn != 0.0f || tilt != 0.0f, turned_before = was_turned;
     was_turned = turned;
-    if (!line_of_sight(cam, target, f))
+    /* The player's turn this frame (ticket 72). */
+    if (ts != turn_seq_seen) {
+        turn_seq_seen = ts;
+        turn_recent = TURN_FRAMES;
+    }
+    int anim = yaw_animating(), player = turn_kind == 1 && (turn_recent > 0 || anim || anim_before);
+    anim_before = anim;
+    if (turn_recent > 0)
+        turn_recent--;
+    float dturn = have_turn ? fmodf(turn - last_turn + 540.0f, 360.0f) - 180.0f : 0.0f;
+    if (fabsf(dturn) < 1e-4f)
+        dturn = 0.0f;
+    last_turn = turn, have_turn = 1;
+    if (!line_of_sight(cam, target, f)) {
+        orbit_end(NULL, NULL, turn);
         return;
+    }
+    int same_f = have_last && fabsf(f[0] - last_f[0]) + fabsf(f[1] - last_f[1]) + fabsf(f[2] - last_f[2]) < 1e-5f;
     float dx = target[0] - last_target[0], dy = target[1] - last_target[1], dz = target[2] - last_target[2];
     int moved = have_last && dx * dx + dy * dy + dz * dz > 1e-8f;
     /* The pivot as last shown, before this frame's move. */
@@ -190,8 +396,17 @@ void ground_frame(const uint8_t *cam, float turn, float tilt, float dt)
     if (!battle_logged && map_height(target, f, &h)) {
         battle_logged = 1;
         log_line("ground: the map is at height %.2f under the target (%.2f, %.2f, %.2f) at the Battle's start; "
-                 "a turned view turns about the target until a pan",
+                 "a turned view turns about the target until a pan or a player's turn",
                  (double)h, (double)target[0], (double)target[1], (double)target[2]);
+    }
+
+    /* A player's turn, the game leaving the camera be: about the cursor. */
+    if (!player || !settled || moved || panned || tilted)
+        orbit_end(target, f, turn);
+    else if (dturn != 0.0f && same_f && cam[CAM_MODE] == 0) {
+        orbit_step(cam, target, f, dturn, turned_before);
+        if (orbit.on)
+            return;
     }
 
     /* A pan, or the player tilting while the game leaves the camera be. */

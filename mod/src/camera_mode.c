@@ -187,6 +187,7 @@ static float next_quarter(float base, int dir)
 static void quarter_turn_from(float base, int right, const char *by)
 {
     float q = next_quarter(base, right ? RIGHT_TURN : -RIGHT_TURN);
+    ground_note_turn(1); /* about the cursor (ticket 72) */
     yaw_animate_to(q);
     log_line("camera mode: Quarter Turn to %.0f degrees (%s)", (double)q, by);
 }
@@ -199,6 +200,7 @@ void camera_quarter_turn(int right, const char *by)
 
 void camera_free_turn(float degrees_right)
 {
+    ground_note_turn(1);
     yaw_turn_by((float)RIGHT_TURN * degrees_right);
 }
 
@@ -209,6 +211,7 @@ void camera_free_turn_end(const char *by)
 
 void camera_reset(const char *by)
 {
+    ground_note_turn(0); /* about the middle of the screen, as before ticket 72 */
     yaw_animate_to(0.0f);
     yaw_tilt_animate_to(30.0f);
     log_line("camera mode: Reset Camera (%s)", by);

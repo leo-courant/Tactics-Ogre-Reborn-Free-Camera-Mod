@@ -33,6 +33,10 @@
  *     the cursor ended further out and the next push was twice as big: the
  *     camera ran off the map after a few presses.
  *
+ * Ticket 72 adds no move of the game's: a player's turn slides the battle
+ * camera round the cursor (ground.c), and keep_view_turn_outline holds that
+ * slide at the map's outline as outline_cut holds a pan.
+ *
  * In both we replace the push along the stock axes with the push that gives
  * the same shift on the turned screen. The game keeps its target on a plane
  * square to the stock forward, so the push has to lie in that plane.
@@ -689,6 +693,66 @@ static int outline_cut(const uint8_t *cam, const float m[9], const float r[3], c
     }
     outline_held = 1;
     *x = nx, *y = ny;
+    return 1;
+}
+
+/* A turn about the cursor (ticket 72, ground.c) slides the middle of the
+ * screen round the cursor: the same outline rule as a pan's, in the same
+ * plane (square to the turned line of sight, axes the turned screen's right
+ * and up), with the middle's move given as a point rather than a shift. The
+ * point the cut gives is taken back along the turned line of sight to the
+ * pivot's height. */
+static int turn_held;
+
+int keep_view_turn_outline(const uint8_t *cam, const float m[9], const float from[3], float to[3])
+{
+    int was_held = turn_held;
+    turn_held = 0;
+    const float *fw = (const float *)(cam + CAM_FORWARD), *up = (const float *)(cam + CAM_UP);
+    float f[3], u[3], r[3], a[3], b[3], F[3], n = sqrtf(dot3(fw, fw));
+    if (n < 1e-6f)
+        return 0;
+    for (int i = 0; i < 3; i++)
+        f[i] = fw[i] / n;
+    float fu = dot3(f, up);
+    for (int i = 0; i < 3; i++)
+        u[i] = up[i] - fu * f[i];
+    n = sqrtf(dot3(u, u));
+    if (n < 1e-6f)
+        return 0;
+    for (int i = 0; i < 3; i++)
+        u[i] /= n;
+    r[0] = f[1] * u[2] - f[2] * u[1];
+    r[1] = f[2] * u[0] - f[0] * u[2];
+    r[2] = f[0] * u[1] - f[1] * u[0];
+    rotate(a, m, r);
+    rotate(b, m, u);
+    rotate(F, m, f);
+    if (fabsf(F[1]) < 1e-3f)
+        return 0;
+    int count = outline_project(a, b);
+    if (count == 0)
+        return 0;
+    float c[2] = {dot3(from, a), dot3(from, b)}, p[2] = {dot3(to, a), dot3(to, b)}, qc[2], q[2];
+    float dc = outline_distance(count, c, qc), dp = outline_distance(count, p, q);
+    if (dp <= fmaxf(dc, OUTLINE_ON))
+        return 0;
+    float keep = dc > OUTLINE_ON ? dc / dp : 0.0f;
+    float s = q[0] + (p[0] - q[0]) * keep, t = q[1] + (p[1] - q[1]) * keep, h = to[1];
+    float lambda = (h - s * a[1] - t * b[1]) / F[1];
+    float cut[3];
+    for (int i = 0; i < 3; i++)
+        cut[i] = s * a[i] + t * b[i] + lambda * F[i];
+    static int logged;
+    if (!was_held && logged < 60) {
+        logged++;
+        log_line("keep view: turn about the cursor held at the map's outline at %.0f degrees, tilted %.1f more: the "
+                 "middle %.2f from the map, would go %.2f off: (%.2f, %.2f) -> (%.2f, %.2f)%s",
+                 (double)yaw_camera_turn(cam), (double)yaw_camera_tilt(cam), (double)dc, (double)dp, (double)to[0],
+                 (double)to[2], (double)cut[0], (double)cut[2], logged == 60 ? "; no more of these lines" : "");
+    }
+    turn_held = 1;
+    memcpy(to, cut, sizeof cut);
     return 1;
 }
 
