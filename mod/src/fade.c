@@ -1393,21 +1393,21 @@ static void list_draw_hook(void *cmd, uint8_t *entry)
         }
 }
 
-void fade_install(uint8_t *exe_base, code_range text)
+int fade_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *g, *ctor, *cb;
     int a = scan(text, BATTLE_PATTERN, &g), b = scan(text, UNIT_CTOR_PATTERN, &ctor), c = scan(text, LIST_DRAW_PATTERN, &cb);
     if (a != 1 || b != 1 || c != 1) {
         log_line("fade: battle getter, unit constructor and draw-list callback patterns: %d, %d and %d matches; "
-                 "nothing fades",
+                 "no Figures (walls and houses still fade)",
                  a, b, c);
-        return;
+        return 0;
     }
     const char *why = NULL;
     void *gateway = hook_entry(cb, LIST_DRAW_STOLEN, (const void *)list_draw_hook, &why);
     if (!gateway) {
-        log_line("fade: draw-list callback: %s; nothing fades", why);
-        return;
+        log_line("fade: draw-list callback: %s; no Figures (walls and houses still fade)", why);
+        return 0;
     }
     list_draw = (list_draw_fn)gateway;
     battle_global = hook_rip_target(g, 3, 7);
@@ -1416,4 +1416,5 @@ void fade_install(uint8_t *exe_base, code_range text)
              "draw-list callback RVA %#llx (0x3a25f0) hooked; switch at %p",
              (unsigned long long)(battle_global - exe_base), (unsigned long long)(unit_vtable - exe_base),
              (unsigned long long)(cb - exe_base), (void *)&sw.on);
+    return 1;
 }

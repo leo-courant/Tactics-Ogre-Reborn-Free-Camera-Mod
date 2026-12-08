@@ -39,6 +39,7 @@
 #include "keep_view.h"
 #include "log.h"
 #include "map_objects.h"
+#include "parts.h"
 #include "placement.h"
 #include "scan.h"
 #include "settings.h"
@@ -104,7 +105,14 @@ static uint8_t *find_pad_poll(const char *when)
 }
 
 /* Runs once, on the game's main thread, at the first instruction-level moment
- * the decrypted game code runs. Later tickets install their hooks here. */
+ * the decrypted game code runs. Later tickets install their hooks here.
+ *
+ * Turning is all or nothing (ADR 0009, parts.c): the parts a turned view needs
+ * start first, each saying in the log whether it did. If one didn't, Camera
+ * Mode stays off for the session (camera_mode.c passes the pad through), the
+ * Yaw Offset stays 0, so the needed parts that did start change nothing, and
+ * the extras are left out: the game plays as stock. Otherwise the extras
+ * start, each on its own. */
 static void on_game_code_running(void *caller)
 {
     log_line("game code running: first " WAIT_FUNC " call from .text, return RVA %#llx "
@@ -112,21 +120,28 @@ static void on_game_code_running(void *caller)
              (unsigned long long)((uint8_t *)caller - exe_base), calls_before);
     uint8_t *pad_poll = find_pad_poll("after decryption");
     settings_load();
-    hidden_sides_install(exe_base, exe_text);
-    fade_install(exe_base, exe_text);
-    facing_install(exe_base, exe_text);
-    map_objects_install(exe_base, exe_text);
-    placement_install(exe_base, exe_text);
-    yaw_install(exe_base, exe_text);
-    keep_view_install(exe_base, exe_text);
-    ground_install(exe_base, exe_text);
-    cursor_install(exe_base, exe_text);
-    glow_install(exe_base, exe_text);
-    kbm_install(exe_base);
+    part_started(PART_HIDDEN_SIDES, hidden_sides_install(exe_base, exe_text));
+    part_started(PART_FACING, facing_install(exe_base, exe_text));
+    part_started(PART_PLACEMENT, placement_install(exe_base, exe_text));
+    part_started(PART_YAW, yaw_install(exe_base, exe_text));
+    part_started(PART_KEEP_VIEW, keep_view_install(exe_base, exe_text));
+    part_started(PART_CURSOR, cursor_install(exe_base, exe_text));
+    part_started(PART_KBM, kbm_install(exe_base));
     if (pad_poll)
-        camera_mode_install(exe_base, exe_text, pad_poll);
-    else
+        part_started(PART_CAMERA_MODE, camera_mode_install(exe_base, exe_text, pad_poll));
+    else {
         log_line("camera mode: no pad poll; Camera Mode off");
+        part_started(PART_CAMERA_MODE, 0);
+    }
+    parts_log_turning();
+    if (parts_turning()) {
+        part_started(PART_FIGURES, fade_install(exe_base, exe_text));
+        part_started(PART_CURSOR_HAND, facing_hand_found());
+        part_started(PART_MAP_OBJECTS, map_objects_install(exe_base, exe_text));
+        part_started(PART_GROUND, ground_install(exe_base, exe_text));
+        part_started(PART_GLOW, glow_install(exe_base, exe_text));
+    }
+    parts_log_summary();
 }
 
 static int __cdecl hook_initterm_e(void *first, void *last)

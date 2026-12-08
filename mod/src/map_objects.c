@@ -98,7 +98,7 @@ static void queue_hook(uint8_t *manager, void *a, void *b)
     queue(manager, a, b);
 }
 
-void map_objects_install(uint8_t *exe_base, code_range text)
+int map_objects_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *q, *ctor, *setdir;
     int a = scan(text, QUEUE_PATTERN, &q), b = scan(text, CTOR_PATTERN, &ctor),
@@ -106,7 +106,7 @@ void map_objects_install(uint8_t *exe_base, code_range text)
     if (a != 1 || b != 1 || c != 1) {
         log_line("map objects: queue, constructor and set-direction patterns: %d, %d and %d matches; "
                  "map objects as stock", a, b, c);
-        return;
+        return 0;
     }
     map_object_vtable = hook_rip_target(ctor + CTOR_VTABLE_LEA, 3, 7);
     set_direction = (set_direction_fn)setdir;
@@ -115,11 +115,12 @@ void map_objects_install(uint8_t *exe_base, code_range text)
     void *gateway = hook_entry(q, QUEUE_STOLEN, (const void *)queue_hook, &why);
     if (!gateway) {
         log_line("map objects: draw-list queue: %s; map objects as stock", why);
-        return;
+        return 0;
     }
     queue = (queue_fn)gateway;
     log_line("map objects: draw-list queue at RVA %#llx (analysis copy: 0x3a2610) hooked; vtable RVA %#llx "
              "(0x688ce0), set-direction RVA %#llx (0x2e0cd0)",
              (unsigned long long)(q - exe_base), (unsigned long long)(map_object_vtable - exe_base),
              (unsigned long long)(setdir - exe_base));
+    return 1;
 }

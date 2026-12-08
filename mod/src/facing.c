@@ -180,19 +180,24 @@ unsigned facing_table_writes(void)
     return table_writes;
 }
 
-void facing_install(uint8_t *exe_base, code_range text)
+int facing_hand_found(void)
+{
+    return hand != NULL;
+}
+
+int facing_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *user, *loader;
     int n = scan(text, BANK_USER_PATTERN, &user);
     int m = scan(text, BANK_LOADER_PATTERN, &loader);
     if (n != 1 || m != 1) {
         log_line("facing: sprite bank patterns: %d and %d matches; unit facing stays stock", n, m);
-        return;
+        return 0;
     }
     int count = loader[BANK_LOADER_COUNT];
     if (count <= 0 || count > MAX_SLOTS) {
         log_line("facing: sprite bank of %d slots; unit facing stays stock", count);
-        return;
+        return 0;
     }
     bank = (uint8_t *const *)hook_rip_target(user + BANK_USER_LEA, 3, 7);
     bank_slots = count;
@@ -206,4 +211,5 @@ void facing_install(uint8_t *exe_base, code_range text)
     } else {
         log_line("facing: cursor hand pattern not found once; the hand turns with the units");
     }
+    return 1;
 }

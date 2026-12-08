@@ -143,14 +143,14 @@ static int facing_choice_hook(void *self)
     return r;
 }
 
-void cursor_install(uint8_t *exe_base, code_range text)
+int cursor_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *move, *facing;
     int n = scan(text, CURSOR_MOVE_PATTERN, &move);
     int m = scan(text, FACING_CHOICE_PATTERN, &facing);
     if (n != 1 || m != 1) {
         log_line("cursor: patterns: cursor move %d, facing choice %d matches; Camera-relative Input off", n, m);
-        return;
+        return 0;
     }
     view_index = (const int *)hook_rip_target(facing + FACING_CTL_LEA, 3, 7);
     settings = (uint8_t *const *)hook_rip_target(facing + FACING_SETTINGS_MOV, 3, 7);
@@ -160,13 +160,13 @@ void cursor_install(uint8_t *exe_base, code_range text)
     void *g1 = hook_entry(facing, FACING_CHOICE_STOLEN, (const void *)facing_choice_hook, &why);
     if (!g1) {
         log_line("cursor: facing choice: %s; Camera-relative Input off", why);
-        return;
+        return 0;
     }
     facing_choice = (facing_choice_fn)g1;
     void *g2 = hook_entry(move, CURSOR_MOVE_STOLEN, (const void *)cursor_move_hook, &why);
     if (!g2) {
         log_line("cursor: cursor move: %s; Camera-relative Input off for the cursor", why);
-        return; /* the facing choice alone still works */
+        return 0; /* the facing choice alone still works, but the part is off (ticket 84) */
     }
     cursor_move = (cursor_move_fn)g2;
     log_line("cursor: cursor move at RVA %#llx (analysis copy: 0x35f110) and facing choice at RVA %#llx "
@@ -174,4 +174,5 @@ void cursor_install(uint8_t *exe_base, code_range text)
              (unsigned long long)(move - exe_base), (unsigned long long)(facing - exe_base),
              (unsigned long long)((const uint8_t *)dirs - exe_base),
              (unsigned long long)((const uint8_t *)view_index - exe_base));
+    return 1;
 }

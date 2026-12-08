@@ -7,8 +7,8 @@
 /* Finds the left stick's pan, the game's keep-a-point-on-screen code, the
  * cursor following and the view step's clamp by pattern and makes the camera
  * moves they make follow the turned screen (keep_view.c, tickets 22, 41 and
- * 43). Call once, after decryption. */
-void keep_view_install(uint8_t *exe_base, code_range text);
+ * 43). Call once, after decryption. Returns 0 if any of them is off (ticket 84). */
+int keep_view_install(uint8_t *exe_base, code_range text);
 
 /* Ticket 72: a turn about the cursor moves the middle of the screen of the
  * battle camera's view (turned by the rotation m) from `from` to `to`, both at
