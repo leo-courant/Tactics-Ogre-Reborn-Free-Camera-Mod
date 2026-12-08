@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q36, "yes"): on the hillside town `b
 
 **Blocked by:** none. Previews first, the user decides; then the port into the mod.
 
-**Status:** needs-info (2026-12-08): preview page built (steps 1 and 2); waiting on the user's answer before the port
+**Status:** done (2026-12-08), accepted by the user: the cause was a drawing bug (ticket 73); the ground test is left out
 
 ## Today's rule (ticket 69, pick 1)
 
@@ -76,3 +76,5 @@ Preview page: `analysis/ticket71/page/index.html` (6 pictures, the town before/a
 
 - 2026-12-08, agent: steps 1 and 2 done. The question for the user: accept both changes (faded faces hidden by
   what stands in front, and the ground test), or the drawing fix alone? Nothing in `mod/src/` yet.
+
+- 2026-12-08, the user (dispatcher's Q39, page https://claude.ai/artifact/3y7dmcDKoJzk1D2Zch5VLG): "yes". The drawing bug (faded faces drawn over the solid map in front of them) becomes ticket 73, built and checked in the game after 72. The ground test is left out; it comes back only if the hillside town still looks cluttered after 73. Step 3 (the port) is not done. The user added: "your tests are running on these few selected maps, which is a good selection, but we will also later have to figure out how to apply this logic to every single map." That is ticket 74.
