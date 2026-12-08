@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q45, "yes"), after ticket 77: "I jus
 
 **Blocked by:** none for the offline check (offline lane). The port and the game check use the game lane.
 
-**Status:** done (2026-12-08), awaiting the user's review
+**Status:** done (2026-12-08), accepted by the user
 
 ## What to do
 
@@ -210,3 +210,5 @@ Almorica's two map files restored and hash-checked against `found/state.txt`, sa
   - Question for the user: raised ground (blocks of ground 2+ steps high) counts as a Piece and now fades at every
     turned angle (`bg320_64_c4_t00`: 5 of 9 fading Pieces at 45°). Keep it in the fade, or keep it solid using ticket
     71's ground test (those blocks would hide some ground again)?
+
+- 2026-12-08, the user: "yes to Q48 and Q49, 81 accepted" (page https://claude.ai/artifact/KjjacXEsorw2aLMQVEeaWY). Q49: a map where every Piece fades at some angle (bg019_01_c1_t00 at 315°) is accepted. Q48: walkable raised ground stays solid, using ticket 71's ground test: ticket 82.
