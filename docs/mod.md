@@ -20,6 +20,15 @@ mod/build.sh        # -> build/dinput8.dll
 
 `ZIG=/path/to/zig mod/build.sh` uses another Zig.
 
+## Cut a version (ticket 88)
+
+`mod/VERSION` is the only place the number is written. It feeds the zip's name, the first log line, `README.txt`'s title, the Version Notice, the git tag `vX.Y.Z` and Nexus's version field.
+
+1. Pick the number by the rule at the top of `CHANGELOG.md`: fixes only, the last part; new features or settings, the middle one; anything that makes an older ini or older edits stop working, the first.
+2. Write it in `mod/VERSION`, and add its entry at the top of `CHANGELOG.md`: `## X.Y.Z`, then what changed, in player words.
+3. `make package` builds `build/tor-free-camera-X.Y.Z.zip`, with the changelog as `CHANGELOG.txt` (Windows line endings). It stops at once if the changelog's newest `## ` line doesn't name `mod/VERSION`. It needs Zig, the game installed (the edits' check and export read its `Data/bg`; `MESHES_ARGS="--bg DIR"` points elsewhere), and the editor's Python (`analysis/editor/venv`, made on first use with Pillow from pip; in a git worktree, a symlink to the main tree's works).
+4. Commit, then `git tag vX.Y.Z`, and upload the zip with version X.Y.Z.
+
 ## Install and remove (Proton)
 
 - **Install:** copy `build/dinput8.dll` into the game folder, next to `Tactics Ogre Reborn.exe`.
