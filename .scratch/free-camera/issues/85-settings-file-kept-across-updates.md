@@ -8,7 +8,7 @@ Decided by the user, 2026-12-08 (release grilling, Q6 and Q7).
 
 **Blocked by:** none
 
-**Status:** ready-for-agent (2026-12-08)
+**Status:** in progress (2026-12-08): an agent, for the 0.9.0 beta (ticket 94)
 
 ## Notes
 

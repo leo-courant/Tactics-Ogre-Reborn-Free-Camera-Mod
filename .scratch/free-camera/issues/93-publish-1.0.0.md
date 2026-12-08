@@ -9,7 +9,7 @@
 
 The agent prepares steps 2 and 3 and the upload's text; the user does everything that needs their accounts (making the repo public, the Nexus upload, Discord).
 
-**Blocked by:** 89, 91, 92
+**Blocked by:** 89, 91, 92, 94
 
 **Status:** ready-for-human (2026-12-08): once 89, 91 and 92 are done; needs the user's GitHub and Nexus accounts
 
@@ -17,3 +17,6 @@ The agent prepares steps 2 and 3 and the upload's text; the user does everything
 
 - [ ] The zip on Nexus and on GitHub are the same bytes (same SHA-256), and Nexus's virus scan has passed.
 - [ ] The README's front page (ticket 56) links to the Nexus page.
+
+## Comments
+- 2026-12-08, the user: a 0.9.0 beta goes on Nexus first (ticket 94); 1.0.0 follows it.

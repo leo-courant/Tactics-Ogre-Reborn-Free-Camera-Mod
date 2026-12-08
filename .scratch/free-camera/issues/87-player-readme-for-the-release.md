@@ -13,7 +13,7 @@
 
 Write for players, in plain words. The mod page (ticket 91) is built from the same facts.
 
-**Blocked by:** 83, 84, 85, 86
+**Blocked by:** 83, 84, 85 (for the 0.9.0 beta, ticket 94: the TO:R Editor section waits for 86 and is left out until then)
 
 **Status:** ready-for-agent (2026-12-08)
 
