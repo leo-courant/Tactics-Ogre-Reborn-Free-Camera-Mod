@@ -7,7 +7,7 @@
 
 **Blocked by:** 73 (same file, game lane)
 
-**Status:** ready-for-agent (2026-12-08): the user said yes to both (Q41)
+**Status:** in progress (2026-12-08)
 
 ## Ticket 74's offline numbers (all 266 maps, 45 to 315 degrees, a unit on every cell, depth test on)
 
