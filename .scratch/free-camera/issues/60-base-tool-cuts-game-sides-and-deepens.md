@@ -11,7 +11,7 @@ Decided by the user on 2026-12-07, in ticket 58's interview. No pink overlay: th
 
 **Blocked by:** 59
 
-**Status:** ready-for-agent (2026-12-07)
+**Status:** in progress (2026-12-08)
 
 ## Notes
 
