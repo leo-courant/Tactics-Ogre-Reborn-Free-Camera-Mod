@@ -91,3 +91,13 @@ _Avoid_: Fight, combat, stage
 **Awaiting Input**:
 The moments in a Battle when the game is waiting on the player: moving the cursor, choosing a destination or target, browsing menus. Not the enemy turn, actions playing out, or dialogue.
 _Avoid_: Player turn, player phase (the player's turn also contains moments that are not Awaiting Input)
+
+### Release
+
+**Version Notice**:
+The small line the mod draws in a screen corner from the game's first frame until the title screen is left, naming the mod and its version (`Free Camera 1.0.0`), so a player sees at once that the mod is loaded. When a game update has left part of the mod unable to start, it says so and stays up until the first Battle (decided 2026-12-08).
+_Avoid_: Splash, banner, watermark, overlay
+
+**Tested Game Build**:
+The Steam build number of the game a release was checked on, named in its readme and on its mod page.
+_Avoid_: Game version, supported version
