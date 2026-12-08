@@ -6,7 +6,7 @@ Asked by the user, 2026-12-08 (dispatcher's Q48, "yes"). The ground test's defin
 
 **Blocked by:** none (offline first, then the game lane).
 
-**Status:** in progress (2026-12-08): step 1 done offline; waiting for the user: the ground test also keeps some wall and tower sections solid. Not ported
+**Status:** in progress (2026-12-08): the user said yes (Q50); steps 2 to 4
 
 ## What to do
 
@@ -91,3 +91,5 @@ test it stays solid like the rest of the wall, and units behind it show as Figur
   - Question for the user: keep the ground test as it is, so those wall and tower sections stay solid with the rest of their
     walls? Or should walls keep fading even where their top is walkable? Recommended: keep the test as it is (one rule,
     whole Pieces; the rest of each wall is already solid).
+
+- 2026-12-08, the user (Q50, page https://claude.ai/artifact/JQfZ7SmGFeMddm1xyxcPc3): "yes". The ground test stays as it is: wall and tower stretches whose top is a walkway stay solid with the rest of their wall.
