@@ -11,7 +11,7 @@ Decided by the user on 2026-12-07, in ticket 58's interview. No pink overlay: th
 
 **Blocked by:** 59
 
-**Status:** in progress (2026-12-08): merged in 4526a03 and tried by the user in the editor ("everything else is good"); one look in the game left, when the other session frees the game
+**Status:** done (2026-12-08): merged in 4526a03, tried by the user, in-game check passed
 
 ## Notes
 
@@ -83,3 +83,4 @@ Offline only: the game was not run. Branch `ticket-60` (worktree `../tor-60`, co
 
 ## Comments
 - 2026-12-08, the user, after trying the tool in `make editor`: "everything else is good". The faults they found are in the generator, not the tool: ticket 75. They want the water column in their first screenshot to go down to the base map's level (`analysis/ticket61/user/1-water-column-down-green.png`). That is a deepen in the editor, which is theirs to do (ADR 0006).
+- 2026-12-08, dispatcher: in-game check on `bg111_10` with the user's own file (40 `base` lines, 2 `foot` lines, 143 painted tiles): the game draws what the editor draws at 0° (the game's own picture), 90°, 135°, 180° and 270°. The water column 18,4 reaches the user's foot. 3.0 MB of new faces turned, no v0 fallback, build 1.4 s on the worker thread. A small water-coloured triangle shows on the slanted tile above the column at 90°, in the editor too. Page: `analysis/ticket60/game/page/`. Also: a Deepen button (J) added to the editor at the user's request.
