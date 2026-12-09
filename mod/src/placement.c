@@ -30,6 +30,7 @@
 
 #include "hook.h"
 #include "log.h"
+#include "parts.h"
 #include "placement.h"
 
 /* Unit sprite offset (RVA 0x35fcc0): movaps xmm0, [reference] at +0x1f. */
@@ -66,6 +67,7 @@ void placement_install(uint8_t *exe_base, code_range text)
     int n = scan(text, SPRITE_OFFSET_PATTERN, &hit);
     if (n != 1) {
         log_line("placement: unit sprite offset pattern: %d matches; units drawn as stock", n);
+        part_off("placement");
         return;
     }
     uint8_t *load = hit + REFERENCE_LOAD;
@@ -75,6 +77,7 @@ void placement_install(uint8_t *exe_base, code_range text)
     uint8_t *page = hook_alloc_near(load);
     if (!page) {
         log_line("placement: no memory near the exe; units drawn as stock");
+        part_off("placement");
         return;
     }
     float *copy = (float *)page; /* the page start is 16-byte aligned, as movaps needs */
@@ -88,6 +91,7 @@ void placement_install(uint8_t *exe_base, code_range text)
     if (!hook_patch(load + 3, &disp32, 4)) {
         log_line("placement: could not unprotect the reference load (error %lu); units drawn as stock",
                  GetLastError());
+        part_off("placement");
         return;
     }
     ref = copy;

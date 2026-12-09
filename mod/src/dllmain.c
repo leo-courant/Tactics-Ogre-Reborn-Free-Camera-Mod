@@ -39,6 +39,8 @@
 #include "keep_view.h"
 #include "log.h"
 #include "map_objects.h"
+#include "notice.h"
+#include "parts.h"
 #include "placement.h"
 #include "scan.h"
 #include "settings.h"
@@ -123,10 +125,13 @@ static void on_game_code_running(void *caller)
     cursor_install(exe_base, exe_text);
     glow_install(exe_base, exe_text);
     kbm_install(exe_base);
-    if (pad_poll)
+    if (pad_poll) {
         camera_mode_install(exe_base, exe_text, pad_poll);
-    else
+    } else {
         log_line("camera mode: no pad poll; Camera Mode off");
+        part_off("camera mode");
+    }
+    notice_install(exe_base, exe_text); /* last: it shows the other parts that are off */
 }
 
 static int __cdecl hook_initterm_e(void *first, void *last)

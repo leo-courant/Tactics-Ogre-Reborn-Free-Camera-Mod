@@ -25,6 +25,7 @@
 #include "hidden_sides_hook.h"
 #include "hook.h"
 #include "log.h"
+#include "parts.h"
 #include "yaw.h"
 
 /* The effect renderer's quad call: the five arguments, then the call at
@@ -123,6 +124,7 @@ void glow_install(uint8_t *exe_base, code_range text)
     if (n != 1 || wn != 1) {
         log_line("glow: effect quad pattern %d matches, world matrix pattern %d; effects not hidden behind walls", n,
                  wn);
+        part_off("glow");
         return;
     }
     uint8_t *call = hit + QUAD_CALL;
@@ -132,6 +134,7 @@ void glow_install(uint8_t *exe_base, code_range text)
     uint8_t *tramp = hook_alloc_near(call);
     if (!tramp) {
         log_line("glow: no memory near the exe for the jump; effects not hidden behind walls");
+        part_off("glow");
         return;
     }
     hook_write_jmp_abs(tramp, (const void *)quad_hook);
@@ -139,6 +142,7 @@ void glow_install(uint8_t *exe_base, code_range text)
     int32_t rel32 = (int32_t)rel;
     if (rel != rel32 || !hook_patch(call + 1, &rel32, 4)) {
         log_line("glow: could not redirect the effect quad call; effects not hidden behind walls");
+        part_off("glow");
         return;
     }
     log_line("glow: effect quad call at RVA %#llx (analysis copy: 0x50c94f) hooked; quad RVA %#llx (0x4aa270), "

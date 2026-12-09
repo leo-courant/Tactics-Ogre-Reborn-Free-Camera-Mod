@@ -92,6 +92,7 @@
 #include "fade.h"
 #include "hook.h"
 #include "log.h"
+#include "parts.h"
 #include "yaw.h"
 
 #define STEP 0.40824829f /* one height step, world units */
@@ -1401,12 +1402,14 @@ void fade_install(uint8_t *exe_base, code_range text)
         log_line("fade: battle getter, unit constructor and draw-list callback patterns: %d, %d and %d matches; "
                  "nothing fades",
                  a, b, c);
+        part_off("fade");
         return;
     }
     const char *why = NULL;
     void *gateway = hook_entry(cb, LIST_DRAW_STOLEN, (const void *)list_draw_hook, &why);
     if (!gateway) {
         log_line("fade: draw-list callback: %s; nothing fades", why);
+        part_off("fade");
         return;
     }
     list_draw = (list_draw_fn)gateway;

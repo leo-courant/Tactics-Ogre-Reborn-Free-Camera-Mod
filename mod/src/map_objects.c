@@ -33,6 +33,7 @@
 #include "hook.h"
 #include "log.h"
 #include "map_objects.h"
+#include "parts.h"
 
 /* The draw-list queue 0x3a2610: its first 5 bytes (mov [rsp+10], rbx) move
  * to the gateway. Unique in .text. */
@@ -106,6 +107,7 @@ void map_objects_install(uint8_t *exe_base, code_range text)
     if (a != 1 || b != 1 || c != 1) {
         log_line("map objects: queue, constructor and set-direction patterns: %d, %d and %d matches; "
                  "map objects as stock", a, b, c);
+        part_off("map objects");
         return;
     }
     map_object_vtable = hook_rip_target(ctor + CTOR_VTABLE_LEA, 3, 7);

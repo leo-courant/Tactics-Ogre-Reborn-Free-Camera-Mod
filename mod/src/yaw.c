@@ -65,6 +65,7 @@
 #include "ground.h"
 #include "hook.h"
 #include "log.h"
+#include "parts.h"
 #include "placement.h"
 #include "yaw.h"
 
@@ -664,6 +665,11 @@ const uint8_t *yaw_battle_camera(void)
     return battle_camera;
 }
 
+int yaw_battle_on(void)
+{
+    return battle_camera ? battle_camera[CAM_ACTIVE] != 0 : -1;
+}
+
 static void *view_build_hook(float *out, const uint8_t *cam)
 {
     note_camera(cam);
@@ -687,26 +693,31 @@ void yaw_install(uint8_t *exe_base, code_range text)
     int n = scan(text, FRAME_CAMERA_PATTERN, &frame);
     if (n != 1) {
         log_line("yaw: frame camera pattern: %d matches; Yaw Offset off", n);
+        part_off("yaw");
         return;
     }
     n = scan(text, VIEW_BUILD_PATTERN, &entry);
     if (n != 1) {
         log_line("yaw: View build pattern: %d matches; Yaw Offset off", n);
+        part_off("yaw");
         return;
     }
     battle_camera = hook_rip_target(frame + FRAME_CAMERA_LEA, 3, 7);
     uint8_t *view_call = frame + FRAME_CAMERA_VIEW_CALL;
     if (view_call[0] == 0xE8 && hook_rel32_target(view_call) == entry)
         frame_view_return = view_call + 5;
-    else
+    else {
         log_line("yaw: the frame camera's View build call isn't at +%#x; units drawn as stock when turned",
                  FRAME_CAMERA_VIEW_CALL);
+        part_off("yaw");
+    }
 
     /* Page near the exe: [0] jump to the hook; [16] the gateway, which runs
      * the stolen bytes and jumps back into View build after them. */
     uint8_t *page = hook_alloc_near(entry);
     if (!page) {
         log_line("yaw: no memory near the exe for the jump; Yaw Offset off");
+        part_off("yaw");
         return;
     }
     hook_write_jmp_abs(page, (const void *)view_build_hook);
@@ -718,6 +729,7 @@ void yaw_install(uint8_t *exe_base, code_range text)
     int64_t rel = (int64_t)(page - (entry + 5));
     if (rel != (int32_t)rel) {
         log_line("yaw: jump out of reach; Yaw Offset off");
+        part_off("yaw");
         return;
     }
     uint8_t patch[VIEW_BUILD_STOLEN];
@@ -727,6 +739,7 @@ void yaw_install(uint8_t *exe_base, code_range text)
     memcpy(patch + 1, &rel32, 4);
     if (!hook_patch(entry, patch, sizeof patch)) {
         log_line("yaw: could not unprotect View build (error %lu); Yaw Offset off", GetLastError());
+        part_off("yaw");
         return;
     }
     log_line("yaw: View build at RVA %#llx (analysis copy: 0x28b200) hooked; battle camera at RVA %#llx "

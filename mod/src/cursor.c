@@ -42,6 +42,7 @@
 #include "cursor.h"
 #include "hook.h"
 #include "log.h"
+#include "parts.h"
 #include "yaw.h"
 
 /* The cursor move (RVA 0x35f110). Its first 7 bytes (mov rax,rsp; mov
@@ -150,6 +151,7 @@ void cursor_install(uint8_t *exe_base, code_range text)
     int m = scan(text, FACING_CHOICE_PATTERN, &facing);
     if (n != 1 || m != 1) {
         log_line("cursor: patterns: cursor move %d, facing choice %d matches; Camera-relative Input off", n, m);
+        part_off("cursor");
         return;
     }
     view_index = (const int *)hook_rip_target(facing + FACING_CTL_LEA, 3, 7);
@@ -160,12 +162,14 @@ void cursor_install(uint8_t *exe_base, code_range text)
     void *g1 = hook_entry(facing, FACING_CHOICE_STOLEN, (const void *)facing_choice_hook, &why);
     if (!g1) {
         log_line("cursor: facing choice: %s; Camera-relative Input off", why);
+        part_off("cursor");
         return;
     }
     facing_choice = (facing_choice_fn)g1;
     void *g2 = hook_entry(move, CURSOR_MOVE_STOLEN, (const void *)cursor_move_hook, &why);
     if (!g2) {
         log_line("cursor: cursor move: %s; Camera-relative Input off for the cursor", why);
+        part_off("cursor");
         return; /* the facing choice alone still works */
     }
     cursor_move = (cursor_move_fn)g2;

@@ -36,6 +36,7 @@
 #include "facing.h"
 #include "hook.h"
 #include "log.h"
+#include "parts.h"
 
 static const char BANK_USER_PATTERN[] =
     "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 63 C2 48 8D 0D ?? ?? ?? ?? 45 33 C0 33 D2 48 8D 04 C1 "
@@ -187,6 +188,7 @@ void facing_install(uint8_t *exe_base, code_range text)
     int m = scan(text, BANK_LOADER_PATTERN, &loader);
     if (n != 1 || m != 1) {
         log_line("facing: sprite bank patterns: %d and %d matches; unit facing stays stock", n, m);
+        part_off("facing");
         return;
     }
     int count = loader[BANK_LOADER_COUNT];
@@ -205,5 +207,6 @@ void facing_install(uint8_t *exe_base, code_range text)
                  (unsigned long long)((const uint8_t *)hand - exe_base));
     } else {
         log_line("facing: cursor hand pattern not found once; the hand turns with the units");
+        part_off("cursor hand");
     }
 }

@@ -60,6 +60,7 @@
 #include "hook.h"
 #include "kbm.h"
 #include "log.h"
+#include "parts.h"
 #include "settings.h"
 #include "yaw.h"
 
@@ -540,11 +541,13 @@ void camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
     int n = scan(text, CAMERA_INPUT_PATTERN, &entry);
     if (n != 1) {
         log_line("camera mode: camera input pattern: %d matches; Camera Mode off", n);
+        part_off("camera mode");
         return;
     }
     uint8_t *call = pad_poll + PAD_POLL_CALL;
     if (call[0] != 0xFF || call[1] != 0x15) {
         log_line("camera mode: the pad poll's XInputGetState call isn't at +%#x; Camera Mode off", PAD_POLL_CALL);
+        part_off("camera mode");
         return;
     }
     void **slot = (void **)hook_rip_target(call, 2, 6);
@@ -554,6 +557,7 @@ void camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
     void *gateway = hook_entry(entry, CAMERA_INPUT_STOLEN, (const void *)camera_input_hook, &why);
     if (!gateway) {
         log_line("camera mode: camera input: %s; Camera Mode off", why);
+        part_off("camera mode");
         return;
     }
     camera_input = (camera_input_fn)gateway;
@@ -562,6 +566,7 @@ void camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
     if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) {
         log_line("camera mode: could not unprotect the XInputGetState import (error %lu); Camera Mode off",
                  GetLastError());
+        part_off("camera mode");
         return;
     }
     real_get_state = (get_state_fn)*slot;

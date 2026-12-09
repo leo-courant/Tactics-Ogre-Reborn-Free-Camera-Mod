@@ -77,6 +77,7 @@
 #include "hook.h"
 #include "keep_view.h"
 #include "log.h"
+#include "parts.h"
 #include "yaw.h"
 
 #define CAM_EYE 0x00
@@ -153,6 +154,7 @@ void ground_install(uint8_t *exe_base, code_range text)
     int n = scan(text, BATTLE_PATTERN, &g);
     if (n != 1) {
         log_line("ground: battle pattern: %d matches; turns are about the middle of the screen", n);
+        part_off("ground");
         return;
     }
     battle_global = hook_rip_target(g, 3, 7);
