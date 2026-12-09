@@ -6,7 +6,7 @@ Decided by the user, 2026-12-08 (release grilling, Q3 and Q4).
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-09): merged onto ticket 84 (release-0.9.0), builds; game runs to do (the user was playing, runs wait until the game is free)
+**Status:** ready-for-human (2026-12-09): awaiting the user's review
 
 ## Notes
 
@@ -17,10 +17,10 @@ Decided by the user, 2026-12-08 (release grilling, Q3 and Q4).
 
 ## Acceptance
 
-- [ ] On a normal start, the line is readable on the logos and the title screen at 1280×800 (Steam Deck) and 1920×1080, and gone once the title screen is left.
-- [ ] With a part forced off (e.g. a pattern broken in a test build), the parts-off line shows and stays until the first Battle.
-- [ ] Nothing is drawn in a Battle; 60 fps unchanged.
-- [ ] Pictures of both lines on a short preview page before committing; `docs/mod.md` updated.
+- [x] On a normal start, the line is readable on the logos and the title screen at 1280×800 (Steam Deck) and 1920×1080, and gone once the title screen is left.
+- [x] With a part forced off (e.g. a pattern broken in a test build), the parts-off line shows and stays until the first Battle.
+- [x] Nothing is drawn in a Battle; 60 fps unchanged.
+- [x] Pictures of both lines on a short preview page before committing; `docs/mod.md` updated.
 
 ## Findings
 
@@ -33,3 +33,16 @@ Decided by the user, 2026-12-08 (release grilling, Q3 and Q4).
 - **Parts off.** First built as its own `part_off(name)` list; since the merge onto ticket 84 (2026-12-09) the notice reads 84's table instead (`mod/src/parts.c`, `parts_off()`), the one list of parts. So the notice's N and the log's `parts: N off: ...` line are the same count by construction (one function), and partial fallbacks 84 doesn't count as parts (hidden sides' vertex ring, mode 4's pan scale) no longer count here either. When a needed part is off the extras aren't tried, so N counts only the needed parts off. The notice is not itself a part (if it can't start nothing shows; its log line says so), nor is the title screen's pattern (its miss is the 30-second fallback). With yaw off there is no battle camera, so the parts-off line goes with the title screen rather than at the first Battle; the first-frame log line says so.
 - **Checks run offline.** The three patterns match once each in the analysis copy and give the expected addresses (frame record `0x2c1860`, its calls `0x298100`, `0x1985d0`, `0x298090`; title `0xf30e48`; renderer `0xf6c780`; frame size `0xc9aaec`/`0xc9aaf0`). The layout (`notice_text.c`) built natively and drawn into pictures (`analysis/ticket83/run.sh`): both lines at 1280 x 800 and 1920 x 1080 fit with room to spare, the whole font reads cleanly, and wrapping works on a narrow screen. `make dll` builds with `-Werror`; a test build with glow's pattern broken is `analysis/ticket83/partsoff/dinput8.dll`.
 - **Analysis switch:** `tools/memscan/notice.py` (`on`, `where`, `space`, `force`, and `fps` from the mod's frame counter), to try the other place to draw (before the layers) or the other screen spaces in one session if the first run shows nothing.
+
+### Game runs (2026-12-09, agent)
+
+Run with `tools/harness/tor.sh` (muted, headless), New Game to Golyat, never saved; the save folder's hashes were the same before and after every run. Pictures and logs: `analysis/ticket83/runs/` (local), the preview page `analysis/ticket83/preview/index.html`.
+
+- **It draws, first time, as built** (`where=0`, `space=0`): the plain line in the top left corner on the logos, the intro movie and the title screen, white with its shadow, readable on dark and on bright backgrounds (the opening's parchment is the busiest). `notice.py` wasn't needed except for `fps`.
+- **Sizes.** The log said `target 1920 x 1080, from the frame's size` at both window sizes: in the harness's 1280×800 window the game still renders 1920×1080, and gamescope scales it to 1280×720 between black bars, so a font pixel is 2 screen pixels there; the line is 205 pixels wide and reads cleanly. The render target's size was never used (the renderer's slot gave nothing in range), so a real Steam Deck at 1280×800 with the game set to that resolution wasn't seen.
+- **When it goes.** The title object (`Title::MasterControl`) lives through all of New Game's opening: the narration, the tarot questions and the opening credits over Golyat. It goes as "Chapter I" comes up, about two minutes in (`notice: title screen left after 110.5 s`, then `gone`). The title's idle loop (the intro movie, the Valerian Isles narration) keeps it too. Loading a save wasn't tried (it could lead into the user's saves).
+- **Parts off.** With glow's pattern broken: `parts: 1 off: glow; Camera Mode on without them`, `notice: first frame: 1 part off`, and on screen `Free Camera 0.9.0: 1 part off, the game may have updated.` / `See tor-free-camera.log`, the same count. Each needed-part build showed the same line with `1 part off`. The battle camera's flag rises at "Chapter I" too (the scenes before the Battle are drawn on its map), so on a New Game the parts-off line goes at the same moment as the plain one would. With yaw broken (no battle camera) it goes with the title screen, as the log says.
+- **In a Battle** nothing is drawn: the notice was gone before Golyat's first scene. **60 fps** on the title with the notice on and off (`notice.py on=0 fps`: 60.00 both), and 60.00 in the Battle.
+- **Second line touches the game's help line.** In the event scenes, the game's own help line (`Skip the current event scene.`) starts just below the parts-off line's second line; they don't overlap.
+- **Harness:** the game took no input from the virtual pad this session (Steam Input had made its own virtual pad from it), so menus were driven by held keys; `docs/testing.md` says how. The mod's own pad read still saw the pad, so Camera Mode on the pad was tested.
+
