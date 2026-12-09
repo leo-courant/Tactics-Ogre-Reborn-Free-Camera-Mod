@@ -6,6 +6,10 @@
 /* The exe's import table slot for dll!func, or NULL. */
 void **hook_import_slot(uint8_t *base, const char *dll, const char *func)
 {
+#ifdef TORFC_BREAK
+    if (strstr(func, TORFC_BREAK)) /* test builds only, as scan() (ticket 84) */
+        return NULL;
+#endif
     IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
     IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
     if (!dir.VirtualAddress)

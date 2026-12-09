@@ -64,6 +64,12 @@ int scan(code_range range, const char *pattern, uint8_t **first)
     *first = NULL;
     if (n < 0)
         return -1;
+#ifdef TORFC_BREAK
+    /* Test builds only (ticket 84, tools/break-builds.sh): a pattern holding
+     * this text finds nothing, as after a game update that moved its code. */
+    if (strstr(pattern, TORFC_BREAK))
+        return 0;
+#endif
     if (range.size < (size_t)n)
         return 0;
     int count = 0;

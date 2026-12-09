@@ -79,7 +79,6 @@
 #include "hook.h"
 #include "keep_view.h"
 #include "log.h"
-#include "parts.h"
 #include "yaw.h"
 
 /* The tail of the keep-on-screen function: push + eye, eye from point
@@ -270,14 +269,13 @@ static float *cursor_eye_hook(float *out, const float *point, int view)
     return eye_from_view(out, moved, view);
 }
 
-static void install_cursor(uint8_t *exe_base, code_range text)
+static int install_cursor(uint8_t *exe_base, code_range text)
 {
     uint8_t *hit;
     int n = scan(text, CURSOR_EYE_CALL_PATTERN, &hit);
     if (n != 1) {
         log_line("keep view: cursor following pattern: %d matches; the cursor following is stock", n);
-        part_off("cursor following");
-        return;
+        return 0;
     }
     uint8_t *call = hit + CURSOR_EYE_CALL;
     cursor_camera = hook_rip_target(hit + CURSOR_EYE_CAMERA_LEA, 3, 7);
@@ -285,21 +283,20 @@ static void install_cursor(uint8_t *exe_base, code_range text)
     uint8_t *tramp = hook_alloc_near(call);
     if (!tramp) {
         log_line("keep view: no memory near the exe for the jump; the cursor following is stock");
-        part_off("cursor following");
-        return;
+        return 0;
     }
     hook_write_jmp_abs(tramp, (const void *)cursor_eye_hook);
     int64_t rel = (int64_t)(tramp - (call + 5));
     int32_t rel32 = (int32_t)rel;
     if (rel != rel32 || !hook_patch(call + 1, &rel32, 4)) {
         log_line("keep view: could not redirect the cursor move's eye-from-view call; the cursor following is stock");
-        part_off("cursor following");
-        return;
+        return 0;
     }
     log_line("keep view: the cursor move's eye-from-view call at RVA %#llx (analysis copy: 0x35f3a4) hooked; "
              "eye from view RVA %#llx (0x290e20), camera RVA %#llx (0xce1c30)",
              (unsigned long long)(call - exe_base), (unsigned long long)((uint8_t *)eye_from_view - exe_base),
              (unsigned long long)(cursor_camera - exe_base));
+    return 1;
 }
 
 /* The view step's clamp (ticket 43).
@@ -443,41 +440,36 @@ static int redirect_call(uint8_t *call, const void *hook, void **old)
     return rel == rel32 && hook_patch(call + 1, &rel32, 4);
 }
 
-static void install_step(uint8_t *exe_base, code_range text)
+static int install_step(uint8_t *exe_base, code_range text)
 {
     uint8_t *hit, *box_hit;
     int n = scan(text, STEP_CLAMP_CALL_PATTERN, &hit), nb = scan(text, STEP_BOX_CALL_PATTERN, &box_hit);
     if (n != 1 || nb != 1) {
         log_line("keep view: view step clamp pattern: %d matches, its box call %d; view steps are stock", n, nb);
-        part_off("view steps");
-        return;
+        return 0;
     }
     uint8_t *copy_back = hit + STEP_COPY_BACK;
     if (memcmp(copy_back, STEP_COPY_BACK_BYTES, sizeof STEP_COPY_BACK_BYTES) != 0 ||
         hook_rel32_target(copy_back + 8) != hook_rel32_target(hit + STEP_FIRST_COPY_CALL)) {
         log_line("keep view: ChangeView's copy of the clamped target isn't at +%#x; view steps are stock",
                  STEP_COPY_BACK);
-        part_off("view steps");
-        return;
+        return 0;
     }
     void *old;
     /* The copy first: until the other two are in, it only copies. */
     if (!redirect_call(copy_back + 8, (const void *)step_copy_hook, &old)) {
         log_line("keep view: could not redirect ChangeView's copy; view steps are stock");
-        part_off("view steps");
-        return;
+        return 0;
     }
     copy4 = (copy4_fn)old;
     if (!redirect_call(box_hit + STEP_BOX_CALL, (const void *)step_box_hook, &old)) {
         log_line("keep view: could not redirect the clamp's box call; view steps are stock");
-        part_off("view steps");
-        return;
+        return 0;
     }
     map_box = (map_box_fn)old;
     if (!redirect_call(hit + STEP_CLAMP_CALL, (const void *)step_clamp_hook, &old)) {
         log_line("keep view: could not redirect ChangeView's clamp call; view steps are stock");
-        part_off("view steps");
-        return;
+        return 0;
     }
     step_clamp = (step_clamp_fn)old;
     log_line("keep view: view step clamp call at RVA %#llx (analysis copy: 0x398b99), its box call at RVA %#llx "
@@ -485,6 +477,7 @@ static void install_step(uint8_t *exe_base, code_range text)
              (unsigned long long)(hit + STEP_CLAMP_CALL - exe_base),
              (unsigned long long)(box_hit + STEP_BOX_CALL - exe_base),
              (unsigned long long)(copy_back + 8 - exe_base));
+    return 1;
 }
 
 typedef void (*camera_update_fn)(uint8_t *cam, float t);
@@ -994,7 +987,7 @@ static void screen_box_hook(float *out, const float *min, const float *max, char
     memcpy(trace_box, box, sizeof box);
 }
 
-static void install_pan(uint8_t *exe_base, code_range text)
+static int install_pan(uint8_t *exe_base, code_range text)
 {
     uint8_t *entry, *box;
     const char *why;
@@ -1002,19 +995,18 @@ static void install_pan(uint8_t *exe_base, code_range text)
     if (n != 1 || nb != 1) {
         log_line("keep view: camera update pattern: %d matches, screen box pattern %d; the left stick pans as stock",
                  n, nb);
-        part_off("pan");
-        return;
+        return 0;
     }
     void *gb = hook_entry(box, SCREEN_BOX_STOLEN, (const void *)screen_box_hook, &why);
     if (!gb) {
         log_line("keep view: screen box: %s; the left stick pans as stock", why);
-        return;
+        return 0;
     }
     screen_box = (screen_box_fn)gb;
     void *g = hook_entry(entry, CAMERA_UPDATE_STOLEN, (const void *)camera_update_hook, &why);
     if (!g) {
         log_line("keep view: camera update: %s; the left stick pans as stock", why);
-        return;
+        return 0;
     }
     camera_update = (camera_update_fn)g;
     trace_pan = GetEnvironmentVariableW(L"TORFC_TRACE_PAN", NULL, 0) != 0;
@@ -1026,24 +1018,20 @@ static void install_pan(uint8_t *exe_base, code_range text)
     } else {
         log_line("keep view: mode 4's scale isn't at +%#x; a turned view's pan stops at the map's box as before",
                  CAMERA_UPDATE_PAN_SCALE);
-        part_off("pan outline");
     }
     log_line("keep view: camera update at RVA %#llx (analysis copy: 0x2914a0) and screen box at RVA %#llx "
              "(0x28a740) hooked",
              (unsigned long long)(entry - exe_base), (unsigned long long)(box - exe_base));
+    return 1;
 }
 
-void keep_view_install(uint8_t *exe_base, code_range text)
+static int install_keep_point(uint8_t *exe_base, code_range text)
 {
-    install_pan(exe_base, text);
-    install_cursor(exe_base, text);
-    install_step(exe_base, text);
     uint8_t *hit;
     int n = scan(text, EYE_FROM_POINT_CALL_PATTERN, &hit);
     if (n != 1) {
         log_line("keep view: keep-on-screen pattern: %d matches; keeping a point on screen is stock", n);
-        part_off("keep on screen");
-        return;
+        return 0;
     }
     uint8_t *call = hit + EYE_FROM_POINT_CALL;
     eye_from_point = (eye_from_point_fn)hook_rel32_target(call);
@@ -1051,18 +1039,30 @@ void keep_view_install(uint8_t *exe_base, code_range text)
     uint8_t *tramp = hook_alloc_near(call);
     if (!tramp) {
         log_line("keep view: no memory near the exe for the jump; keeping a point on screen is stock");
-        part_off("keep on screen");
-        return;
+        return 0;
     }
     hook_write_jmp_abs(tramp, (const void *)eye_from_point_hook);
     int64_t rel = (int64_t)(tramp - (call + 5));
     int32_t rel32 = (int32_t)rel;
     if (rel != rel32 || !hook_patch(call + 1, &rel32, 4)) {
         log_line("keep view: could not redirect the eye-from-point call; keeping a point on screen is stock");
-        part_off("keep on screen");
-        return;
+        return 0;
     }
     log_line("keep view: keep-on-screen's eye-from-point call at RVA %#llx (analysis copy: 0x3a3a31) hooked; "
              "eye from point RVA %#llx (0x290dc0)",
              (unsigned long long)(call - exe_base), (unsigned long long)((uint8_t *)eye_from_point - exe_base));
+    return 1;
+}
+
+int keep_view_install(uint8_t *exe_base, code_range text)
+{
+    /* All four or the part is off (ticket 84): without any one of them a
+     * turned view's camera moves the wrong way on screen, and where the game
+     * corrects the move it runs off the map. Each is tried, so the log names
+     * every one that is off. */
+    int pan = install_pan(exe_base, text);
+    int cursor = install_cursor(exe_base, text);
+    int step = install_step(exe_base, text);
+    int keep = install_keep_point(exe_base, text);
+    return pan && cursor && step && keep;
 }

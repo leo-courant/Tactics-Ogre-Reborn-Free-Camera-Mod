@@ -36,7 +36,6 @@
 #include "facing.h"
 #include "hook.h"
 #include "log.h"
-#include "parts.h"
 
 static const char BANK_USER_PATTERN[] =
     "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 48 63 C2 48 8D 0D ?? ?? ?? ?? 45 33 C0 33 D2 48 8D 04 C1 "
@@ -181,20 +180,24 @@ unsigned facing_table_writes(void)
     return table_writes;
 }
 
-void facing_install(uint8_t *exe_base, code_range text)
+int facing_hand_found(void)
+{
+    return hand != NULL;
+}
+
+int facing_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *user, *loader;
     int n = scan(text, BANK_USER_PATTERN, &user);
     int m = scan(text, BANK_LOADER_PATTERN, &loader);
     if (n != 1 || m != 1) {
         log_line("facing: sprite bank patterns: %d and %d matches; unit facing stays stock", n, m);
-        part_off("facing");
-        return;
+        return 0;
     }
     int count = loader[BANK_LOADER_COUNT];
     if (count <= 0 || count > MAX_SLOTS) {
         log_line("facing: sprite bank of %d slots; unit facing stays stock", count);
-        return;
+        return 0;
     }
     bank = (uint8_t *const *)hook_rip_target(user + BANK_USER_LEA, 3, 7);
     bank_slots = count;
@@ -207,6 +210,6 @@ void facing_install(uint8_t *exe_base, code_range text)
                  (unsigned long long)((const uint8_t *)hand - exe_base));
     } else {
         log_line("facing: cursor hand pattern not found once; the hand turns with the units");
-        part_off("cursor hand");
     }
+    return 1;
 }

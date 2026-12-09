@@ -9,7 +9,7 @@
 
 /* Finds the battle (its units, for the Figures), the unit vtable and the
  * draw list's callback, which draws each Figure. Call once, after decryption. */
-void fade_install(uint8_t *exe_base, code_range text);
+int fade_install(uint8_t *exe_base, code_range text);
 
 /* Works out a map's Pieces from its shape (once per mesh, on the build worker):
  * the game's mesh (count vertices) and its built Hidden Sides. Returns NULL if

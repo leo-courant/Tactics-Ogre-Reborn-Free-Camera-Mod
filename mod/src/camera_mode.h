@@ -9,7 +9,7 @@
  * so the controller's Camera Mode works (camera_mode.c). pad_poll is the pad
  * poll function's address. Call once, after decryption, yaw_install and
  * settings_load. */
-void camera_mode_install(uint8_t *exe_base, code_range text, uint8_t *pad_poll);
+int camera_mode_install(uint8_t *exe_base, code_range text, uint8_t *pad_poll);
 
 /* Camera actions, shared by the controller and the keyboard and mouse. `by`
  * names the device for the log. "Right" is the way the game's own right-stick

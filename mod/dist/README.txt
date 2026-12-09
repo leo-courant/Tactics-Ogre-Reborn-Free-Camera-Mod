@@ -22,10 +22,11 @@ INSTALL
 2. Copy dinput8.dll and the folder tor-free-camera-edits from this zip into
    that folder. The edits folder holds the hand-painted textures for the
    sides of the maps the game never shows (see KNOWN LIMITS).
-   Copy tor-free-camera.ini too if you like; the mod writes it with the
-   default settings on its first start if it's missing.
+   To update, copy the new zip's files over the old ones: your settings
+   file isn't in the zip, so your settings stay (see SETTINGS).
 3. Start the game. The mod writes tor-free-camera.log into the game folder
-   each time the game starts.
+   each time the game starts, and tor-free-camera.ini, your settings, if
+   it isn't there yet.
 
 Linux and Steam Deck (Proton): that's all with Proton Experimental. If no
 tor-free-camera.log appears after starting the game, set this in Steam >
@@ -100,6 +101,11 @@ reverse each direction. Every entry is explained inside the file. Changes take e
 within a second, even while the game runs. If an entry is wrong, the mod
 keeps its default and tor-free-camera.log says which line and why. Delete
 the file to get the defaults back.
+
+The mod never changes a line of the file. When an update brings new
+settings, it adds them at the end of your file, under "; added by" and the
+version, with their defaults and explanations; the rest of the file stays as
+you left it.
 
 Pick keyboard keys the game doesn't use: keys the mod doesn't take still
 reach the game.

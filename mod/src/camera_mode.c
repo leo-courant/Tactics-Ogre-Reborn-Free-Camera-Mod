@@ -48,6 +48,11 @@
  * Letting go, or the game no longer Awaiting Input, ends Camera Mode and
  * keeps the Yaw Offset. While the keyboard's Camera Mode is on, the pad is
  * neutral too. Speeds, the flick, inverts and bindings come from settings.c.
+ *
+ * If a part a turned view needs didn't start (parts.c, ADR 0009), the hook
+ * passes every pad state through untouched and never runs the keyboard and
+ * mouse's tick: Camera Mode is off for the session, and the settings file is
+ * still read.
  */
 
 #include <math.h>
@@ -521,6 +526,11 @@ static DWORD WINAPI get_state_hook(DWORD index, XINPUT_STATE *state)
     }
     double now = now_seconds();
     int awaiting = awaiting_input(now);
+    if (!parts_turning()) { /* a needed part is off: Camera Mode off for the session (ticket 84) */
+        if (index == 0 && GetCurrentThreadId() == thread)
+            settings_poll();
+        return r;
+    }
     if (index == 0 && GetCurrentThreadId() == thread) {
         settings_poll();
         kbm_tick(now, awaiting);
@@ -534,21 +544,19 @@ static DWORD WINAPI get_state_hook(DWORD index, XINPUT_STATE *state)
     return r;
 }
 
-void camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
+int camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
 {
     exe_base = base;
     uint8_t *entry;
     int n = scan(text, CAMERA_INPUT_PATTERN, &entry);
     if (n != 1) {
         log_line("camera mode: camera input pattern: %d matches; Camera Mode off", n);
-        part_off("camera mode");
-        return;
+        return 0;
     }
     uint8_t *call = pad_poll + PAD_POLL_CALL;
     if (call[0] != 0xFF || call[1] != 0x15) {
         log_line("camera mode: the pad poll's XInputGetState call isn't at +%#x; Camera Mode off", PAD_POLL_CALL);
-        part_off("camera mode");
-        return;
+        return 0;
     }
     void **slot = (void **)hook_rip_target(call, 2, 6);
     input_word = (volatile uint32_t *)hook_rip_target(entry + CAMERA_INPUT_WORD_MOV, 3, 7);
@@ -557,8 +565,7 @@ void camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
     void *gateway = hook_entry(entry, CAMERA_INPUT_STOLEN, (const void *)camera_input_hook, &why);
     if (!gateway) {
         log_line("camera mode: camera input: %s; Camera Mode off", why);
-        part_off("camera mode");
-        return;
+        return 0;
     }
     camera_input = (camera_input_fn)gateway;
 
@@ -566,8 +573,7 @@ void camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
     if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) {
         log_line("camera mode: could not unprotect the XInputGetState import (error %lu); Camera Mode off",
                  GetLastError());
-        part_off("camera mode");
-        return;
+        return 0;
     }
     real_get_state = (get_state_fn)*slot;
     *slot = (void *)get_state_hook;
@@ -576,4 +582,5 @@ void camera_mode_install(uint8_t *base, code_range text, uint8_t *pad_poll)
              "(0xce1a20); XInputGetState import at RVA %#llx (0x65b9a0) redirected",
              (unsigned long long)(entry - base), (unsigned long long)((const uint8_t *)input_word - base),
              (unsigned long long)((uint8_t *)slot - base));
+    return 1;
 }

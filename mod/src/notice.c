@@ -125,9 +125,9 @@ static const char *current_text(void)
         wsprintfA(plain, "Free Camera %s", MOD_VERSION);
         wsprintfA(parts, "Free Camera %s: %d part%s off, the game may have updated.\nSee tor-free-camera.log", MOD_VERSION,
                   n, n == 1 ? "" : "s");
-        if (n)
-            log_line("notice: first frame: %d part%s off (%s); the notice says so until the first Battle", n,
-                     n == 1 ? "" : "s", parts_off_names());
+        if (n) /* the same count as the log's "parts: N off: ..." line (parts.c) */
+            log_line("notice: first frame: %d part%s off; the notice says so until the first Battle%s", n,
+                     n == 1 ? "" : "s", yaw_battle_on() >= 0 ? "" : " (no battle camera: until the title screen is left)");
         else
             log_line("notice: first frame: all parts on; the notice shows until the title screen is left%s",
                      title_slot ? "" : " (not found: for 30 seconds)");
@@ -300,14 +300,12 @@ void notice_install(uint8_t *exe_base, code_range text)
     if (n != 1 || frame[FRAME_LIST_CALL] != 0xE8 || frame[FRAME_LAYERS_CALL] != 0xE8 ||
         frame[FRAME_CLOSE_JMP] != 0xE9) {
         log_line("notice: frame record pattern: %d matches; Version Notice off", n);
-        part_off("version notice");
         return;
     }
     if (scan(text, TITLE_PATTERN, &title) == 1) {
         title_slot = (void *const volatile *)hook_rip_target(title + TITLE_STORE, 3, 7);
     } else {
         log_line("notice: title screen pattern not found once; the notice shows for 30 seconds");
-        part_off("title screen");
     }
     if (scan(text, RENDERER_PATTERN, &renderer) == 1)
         renderer_slot = (uint8_t *const volatile *)hook_rip_target(renderer + RENDERER_LOAD, 3, 7);
@@ -322,12 +320,10 @@ void notice_install(uint8_t *exe_base, code_range text)
     uint8_t *page = hook_alloc_near(frame);
     if (!page) {
         log_line("notice: no memory near the exe for the jump; Version Notice off");
-        part_off("version notice");
         return;
     }
     if (!redirect(frame + FRAME_CLOSE_JMP, page, (const void *)close_hook)) {
         log_line("notice: could not redirect the frame record's jmp; Version Notice off");
-        part_off("version notice");
         return;
     }
     if (!redirect(frame + FRAME_LAYERS_CALL, page + 16, (const void *)layers_hook))

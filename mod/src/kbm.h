@@ -6,7 +6,7 @@
 
 /* Redirects the exe's PeekMessageW and GetCursorPos imports. Call once,
  * after decryption. */
-void kbm_install(uint8_t *exe_base);
+int kbm_install(uint8_t *exe_base);
 
 /* Once a frame, from the pad poll (camera_mode.c): acts on the keys and the
  * mouse. awaiting: whether the game is Awaiting Input. */

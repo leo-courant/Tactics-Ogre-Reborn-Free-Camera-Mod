@@ -46,7 +46,6 @@
 #include "hook.h"
 #include "kbm.h"
 #include "log.h"
-#include "parts.h"
 #include "settings.h"
 
 typedef BOOL(WINAPI *peek_fn)(MSG *, HWND, UINT, UINT, UINT);
@@ -269,28 +268,26 @@ void kbm_tick(double now, int await)
     }
 }
 
-void kbm_install(uint8_t *exe_base)
+int kbm_install(uint8_t *exe_base)
 {
     void **peek = hook_import_slot(exe_base, "USER32.dll", "PeekMessageW");
     void **cursor = hook_import_slot(exe_base, "USER32.dll", "GetCursorPos");
     if (!peek || !cursor) {
         log_line("kbm: PeekMessageW or GetCursorPos import not found; keyboard and mouse Camera Mode off");
-        part_off("keyboard and mouse");
-        return;
+        return 0;
     }
     void *old;
     if (!hook_write_slot(cursor, (void *)cursor_hook, &old)) {
         log_line("kbm: could not redirect GetCursorPos; keyboard and mouse Camera Mode off");
-        part_off("keyboard and mouse");
-        return;
+        return 0;
     }
     real_cursor = (cursor_fn)old;
     if (!hook_write_slot(peek, (void *)peek_hook, &old)) {
         log_line("kbm: could not redirect PeekMessageW; keyboard and mouse Camera Mode off");
-        part_off("keyboard and mouse");
-        return;
+        return 0;
     }
     real_peek = (peek_fn)old;
     log_line("kbm: PeekMessageW import at RVA %#llx and GetCursorPos import at RVA %#llx redirected",
              (unsigned long long)((uint8_t *)peek - exe_base), (unsigned long long)((uint8_t *)cursor - exe_base));
+    return 1;
 }
