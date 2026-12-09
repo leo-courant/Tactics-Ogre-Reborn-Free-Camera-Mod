@@ -12,10 +12,17 @@
 # Fails if anything shipped names a path on the build machine, or if
 # tools/editor/meshes.py check finds a problem with the edits (it reads the
 # game's map files, so it needs the game installed; --bg in MESHES_ARGS).
+# Also ships CHANGELOG.md as CHANGELOG.txt, and fails first if its newest
+# entry (the first "## X.Y.Z" line) isn't mod/VERSION (ticket 88).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 VERSION=$(cat mod/VERSION)
+TOP=$(sed -n 's/^## *\([^ ]*\).*/\1/p' CHANGELOG.md | head -n 1)
+if [ "$TOP" != "$VERSION" ]; then
+    echo "package: CHANGELOG.md's newest entry is '${TOP:-none}', mod/VERSION is '$VERSION': add a '## $VERSION' entry at the top" >&2
+    exit 1
+fi
 python3 tools/editor/meshes.py check ${MESHES_ARGS:-}
 mod/build.sh
 STAGE=build/package
@@ -28,6 +35,7 @@ sed "s/@VERSION@/$VERSION/" mod/dist/README.txt > "$STAGE/README.tmp"
 crlf "$STAGE/README.tmp" "$STAGE/README.txt"
 rm "$STAGE/README.tmp"
 crlf LICENSE "$STAGE/LICENSE.txt"
+crlf CHANGELOG.md "$STAGE/CHANGELOG.txt"
 EDITS=tor-free-camera-edits
 # as the game reads them: a mesh line per mesh of the map (tools/editor/same-maps.txt)
 tools/editor/python.sh tools/editor/meshes.py export "$STAGE/$EDITS" --crlf ${MESHES_ARGS:-}  # Pillow, for the masks
@@ -46,5 +54,6 @@ rm -f "$ZIP"
 find "$STAGE" -exec touch -d "2000-01-01 00:00:00" {} +  # same bytes in, same zip out
 (cd "$STAGE" && zip -X -q "../$(basename "$ZIP")" dinput8.dll tor-free-camera.ini README.txt LICENSE.txt "$EDITS/" \
     $(find "$EDITS" -name '*.txt' -o -name 'cutout-*.bin' | LC_ALL=C sort))
+(cd "$STAGE" && zip -X -q "../$(basename "$ZIP")" CHANGELOG.txt)
 echo "packaged $ZIP:"
 unzip -l "$ZIP"
