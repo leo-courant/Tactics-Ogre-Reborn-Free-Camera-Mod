@@ -60,13 +60,13 @@ void placement_view_turned(float degrees)
     ref[3] = stock_ref[3];
 }
 
-void placement_install(uint8_t *exe_base, code_range text)
+int placement_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *hit;
     int n = scan(text, SPRITE_OFFSET_PATTERN, &hit);
     if (n != 1) {
         log_line("placement: unit sprite offset pattern: %d matches; units drawn as stock", n);
-        return;
+        return 0;
     }
     uint8_t *load = hit + REFERENCE_LOAD;
     const uint8_t *game_ref = hook_rip_target(load, 3, 7);
@@ -75,24 +75,25 @@ void placement_install(uint8_t *exe_base, code_range text)
     uint8_t *page = hook_alloc_near(load);
     if (!page) {
         log_line("placement: no memory near the exe; units drawn as stock");
-        return;
+        return 0;
     }
     float *copy = (float *)page; /* the page start is 16-byte aligned, as movaps needs */
     memcpy(copy, stock_ref, sizeof stock_ref);
     int64_t disp = (int64_t)((uint8_t *)copy - (load + 7));
     if (disp != (int32_t)disp) {
         log_line("placement: copy out of reach; units drawn as stock");
-        return;
+        return 0;
     }
     int32_t disp32 = (int32_t)disp;
     if (!hook_patch(load + 3, &disp32, 4)) {
         log_line("placement: could not unprotect the reference load (error %lu); units drawn as stock",
                  GetLastError());
-        return;
+        return 0;
     }
     ref = copy;
     log_line("placement: unit sprite offset at RVA %#llx (analysis copy: 0x35fcc0); reference "
              "(%g, %g, %g) at RVA %#llx (0x688db0) now read from %p",
              (unsigned long long)(hit - exe_base), (double)stock_ref[0], (double)stock_ref[1],
              (double)stock_ref[2], (unsigned long long)(game_ref - exe_base), (void *)copy);
+    return 1;
 }

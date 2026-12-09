@@ -51,12 +51,17 @@ settings: read tor-free-camera.ini (0 problems): invert stick turn 0, stick zoom
 hidden sides: group draw at RVA 0x37d6aa (analysis copy: 0x37d6aa) hooked; ... switch at ...
 facing: sprite bank at RVA 0xd69dd0 (analysis copy: 0xd69dd0), 25 slots
 facing: cursor hand sprite at RVA 0xd6ad40 (analysis copy: 0xd6ad40)
-map objects: draw-list queue at RVA 0x3a2610 (analysis copy: 0x3a2610) hooked; vtable RVA 0x688ce0 (0x688ce0), set-direction RVA 0x2e0cd0 (0x2e0cd0)
 placement: unit sprite offset at RVA 0x35fcc0 (analysis copy: 0x35fcc0); reference (1, 0, -1) at RVA 0x688db0 (0x688db0) now read from ...
 yaw: View build at RVA 0x28b200 (analysis copy: 0x28b200) hooked; battle camera at RVA 0xce1c30 (0xce1c30); offset at ...
+keep view: ...
 cursor: cursor move at RVA 0x35f110 (analysis copy: 0x35f110) and facing choice at RVA 0x36bf50 (0x36bf50) hooked; directions at RVA 0xce1a2c (0xce1a2c), view controller RVA 0xd6abb0 (0xd6abb0)
 kbm: PeekMessageW import at RVA 0x65b790 and GetCursorPos import at RVA 0x65b6a0 redirected
 camera mode: camera input at RVA 0x3a7cc0 (analysis copy: 0x3a7cc0) hooked, input word at RVA 0xce1a20 (0xce1a20); XInputGetState import at RVA 0x65b9a0 (0x65b9a0) redirected
+fade: battle global at RVA 0xd6ab80 ...
+map objects: draw-list queue at RVA 0x3a2610 (analysis copy: 0x3a2610) hooked; vtable RVA 0x688ce0 (0x688ce0), set-direction RVA 0x2e0cd0 (0x2e0cd0)
+ground: battle global at RVA 0xd6ab80 ...
+glow: effect quad call at RVA 0x50c94f ...
+parts: all 13 started
 proxy: real dinput8.dll loaded ...
 ```
 
@@ -66,7 +71,7 @@ With `TOR_ENV="TORFC_TRACE_PAN=1"` on `tor.sh start` (analysis, ticket 47), each
 
 A player's turn (ticket 72) adds `ground: turn about the cursor (X, Z), its top at H, from N degrees (pivot ...)` when it starts and `ground: turn about the cursor (X, Z) ended at N degrees (from N): N frames, the battle camera moved (dx, dy, dz)[, held at the map's outline]` once the turning has stopped for a quarter second (or a pan, the Tilt or the game's own move ends it); the start adds `ground: battle global at RVA ...: a player's turn is about the cursor`. Each time the turn's slide reaches the map's edge adds `keep view: turn about the cursor held at the map's outline at N degrees ...` (the first 60). `analysis/ticket72/track.py` reads the cursor's place on screen from the running game (the cell, its height from that log line, the frame's matrix `0xce1bf0`) during a turn.
 
-The fade (ticket 67, below) adds `fade: battle global at RVA 0xd6ab80 (analysis copy: 0xd6ab80), unit vtable RVA 0x687e58 (0x687e58), draw-list callback RVA 0x3a25f0 (0x3a25f0) hooked; switch at ...` at start, `fade: N Pieces on N of the map's W x D cells, N more ground (N triangles fade with them, N caps, N side caps); X ms on the worker thread` once per map (N more ground: the Pieces ticket 82's ground test made ground), a `fade: N Pieces fading at X degrees (N units, N Figures)` line each time that set changes, and once `fade: a Figure's draw records (analysis, id(payload)): ...` (the render commands a unit's draw writes). The switch address is for `tools/memscan/fade.py`, which reads the fade's numbers (Pieces fading, those fading only by the hold and the fading set as bits, faded triangles drawn and left out by the one layer, Figures, the decisions made, the frame's and the decision's ms) and sets its fields in the running game, `on=0` for before/after captures, `hold=0` and `side_caps=0` for ticket 76's two; its docstring lists them. It's an analysis aid, not a player setting. Ticket 66's probe (`blend_probe.c`, `blend_probe.py`) is gone: the fade grew out of it.
+The fade (ticket 67, below) adds `fade: battle global at RVA 0xd6ab80 (analysis copy: 0xd6ab80), unit vtable RVA 0x687e58 (0x687e58), draw-list callback RVA 0x3a25f0 (0x3a25f0) hooked; switch at ...` at start (or, if those aren't found, `...; no Figures (walls and houses still fade)`), `fade: N Pieces on N of the map's W x D cells, N more ground (N triangles fade with them, N caps, N side caps); X ms on the worker thread` once per map (N more ground: the Pieces ticket 82's ground test made ground), a `fade: N Pieces fading at X degrees (N units, N Figures)` line each time that set changes, and once `fade: a Figure's draw records (analysis, id(payload)): ...` (the render commands a unit's draw writes). The switch address is for `tools/memscan/fade.py`, which reads the fade's numbers (Pieces fading, those fading only by the hold and the fading set as bits, faded triangles drawn and left out by the one layer, Figures, the decisions made, the frame's and the decision's ms) and sets its fields in the running game, `on=0` for before/after captures, `hold=0` and `side_caps=0` for ticket 76's two; its docstring lists them. It's an analysis aid, not a player setting. Ticket 66's probe (`blend_probe.c`, `blend_probe.py`) is gone: the fade grew out of it.
 
 ## Painted tiles (ticket 19)
 
@@ -137,6 +142,29 @@ How it works: the comments at the top of `mod/src/camera_mode.c` (controller, Aw
 - **Why not an earlier import.** `GetSystemTimeAsFileTime`, from `__security_init_cookie`, comes earlier in the analysis copy. But it never fires at run time, because the loader has already set the cookie through the load config.
 - **Byte patterns, never addresses.** Hook points are found with `scan()` (`mod/src/scan.h`). Each pattern must match exactly once in the decrypted `.text`. Wildcard (`??`) every RIP-relative displacement, since those change when the game is rebuilt. To check a pattern against the analysis copy, scan `analysis/TOR.unwrapped.exe`'s `.text` section: one match is expected there, and none in the still-encrypted `analysis/TOR.exe`.
 - **The RVAs in the log** are relative to the exe's load address, so they can be compared directly with the analysis copy, wherever Wine placed the exe.
+- **Turning is all or nothing (ticket 84, [ADR 0009](adr/0009-turning-is-all-or-nothing.md)).** Each part's install says in the log whether it started. The parts a turned view needs start first. If one of them didn't, the log says `camera mode: off for this session: hidden sides could not start (...)` and a `parts: without hidden sides: ...` line for each: the pad and the keys pass through untouched (the settings file is still read), the Yaw Offset stays 0, so the needed parts that did start change nothing, and the extras are left out: the game plays as stock. Otherwise each extra starts on its own, as before. The last line is `parts: all 13 started` or `parts: N off: ...`. The split is the table in `mod/src/parts.c`; the Version Notice's count (ticket 83) reads it.
+
+| Needed | Its patterns | A turned view without it |
+|---|---|---|
+| yaw | View build, frame camera (and its View build call at `+0x9b`) | no turned view at all; without the call, unit facing and placement aren't told the frame's view |
+| hidden sides | group draw | open backs of walls and cliffs |
+| facing | sprite bank | units face the wrong way |
+| placement | unit sprite offset | units stand off their cells |
+| cursor | cursor move, facing choice | the cursor (and the facing choice) go the wrong way on screen |
+| keep view | camera update and screen box (the pan), the cursor move's eye-from-view call (the cursor following), the view step's clamp, keep-on-screen | the camera's own moves go the wrong way on screen, and where the game corrects them they feed themselves: the pan ran to 1e14 at 180°, the cursor following off the map after a few presses, a view step 23 cells off it (tickets 22, 41, 43). Keep-on-screen hasn't been seen running, but it works as the cursor following does, so it counts too |
+| kbm | `PeekMessageW`, `GetCursorPos` imports | no keyboard and mouse Camera Mode |
+| camera mode | pad poll, camera input, the pad poll's `XInputGetState` call | no controller Camera Mode |
+
+| Extra | Its patterns | A turned view without it |
+|---|---|---|
+| fade (Figures) | battle getter, unit constructor, draw-list callback | no Figures; walls and houses still fade (their Pieces come with Hidden Sides) |
+| cursor hand | cursor hand | the hand is mirrored at 90° and 270° (ticket 45) |
+| map objects | draw-list queue, constructor, set-direction | Map Objects keep their Default View facing |
+| ground | battle getter (the same pattern as the fade's) | a player's turn is about the middle of the screen, not the cursor |
+| glow | effect quad call, world matrix | effects show through walls |
+
+Not counted as parts, since each has a fallback that keeps a turned view whole: the vertex ring (draws not split; the largest, 10.9 MB, fits the 32 MB ring) and mode 4's scale (a turned pan stops at the map's box, as before ticket 68).
+- **Test builds.** `tools/break-builds.sh [names]` builds one DLL per part into `build/break/`, each with that part's pattern broken as a game update would break it (`TORFC_BREAK=text mod/build.sh`: a pattern or import name holding the text finds nothing; nothing in `mod/src` changes). It first checks that each text hits exactly the patterns its line names.
 
 | Hook point | Pattern in | RVA in the analysis copy | What it is |
 |---|---|---|---|

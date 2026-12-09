@@ -10,7 +10,7 @@
 /* Finds the battle object, where the game keeps the cursor's cell (ticket
  * 72). Call once, after decryption. Without it every turn is about the
  * middle of the screen, as before ticket 72. */
-void ground_install(uint8_t *exe_base, code_range text);
+int ground_install(uint8_t *exe_base, code_range text);
 
 /* What ground_pivot found. */
 enum {

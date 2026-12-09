@@ -147,17 +147,18 @@ static const char BATTLE_PATTERN[] =
 #define BATTLE_CURSOR 0x1cc0
 static const uint8_t *battle_global;
 
-void ground_install(uint8_t *exe_base, code_range text)
+int ground_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *g;
     int n = scan(text, BATTLE_PATTERN, &g);
     if (n != 1) {
         log_line("ground: battle pattern: %d matches; turns are about the middle of the screen", n);
-        return;
+        return 0;
     }
     battle_global = hook_rip_target(g, 3, 7);
     log_line("ground: battle global at RVA %#llx (analysis copy: 0xd6ab80): a player's turn is about the cursor",
              (unsigned long long)(battle_global - exe_base));
+    return 1;
 }
 
 static int readable(const void *p, size_t n)

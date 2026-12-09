@@ -4,8 +4,13 @@
 
 #include "scan.h"
 
-/* Finds the sprite bank by pattern (facing.c). Call once, after decryption. */
-void facing_install(uint8_t *exe_base, code_range text);
+/* Finds the sprite bank by pattern (facing.c), and the cursor hand's sprite.
+ * Call once, after decryption. Returns 0 if the bank isn't found. */
+int facing_install(uint8_t *exe_base, code_range text);
+
+/* Whether facing_install found the cursor hand (an extra, ticket 84: without
+ * it the hand is mirrored at 90 and 270 degrees). */
+int facing_hand_found(void);
 
 /* Makes unit sprites show their facing for this Yaw Offset; 0 restores the
  * game's own tables exactly. Call from the game's thread, once or more a frame. */

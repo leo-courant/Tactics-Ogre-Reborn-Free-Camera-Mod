@@ -739,13 +739,13 @@ int hidden_sides_ray_nearest(const float p[3], const float d[3], float *t_out)
     return found;
 }
 
-void hidden_sides_install(uint8_t *exe_base, code_range text)
+int hidden_sides_install(uint8_t *exe_base, code_range text)
 {
     uint8_t *hit;
     int n = scan(text, GROUP_DRAW_PATTERN, &hit);
     if (n != 1) {
         log_line("hidden sides: group draw pattern: %d matches; Hidden Sides off", n);
-        return;
+        return 0;
     }
     uint8_t *call = hit + DRAW_CALL;
     set_vptr = (set_vptr_fn)hook_rel32_target(hit + SET_VPTR_CALL);
@@ -754,19 +754,19 @@ void hidden_sides_install(uint8_t *exe_base, code_range text)
     uint8_t *tramp = hook_alloc_near(call);
     if (!tramp) {
         log_line("hidden sides: no memory near the exe for the jump; Hidden Sides off");
-        return;
+        return 0;
     }
     hook_write_jmp_abs(tramp, (const void *)hs_draw_stub);
 
     int64_t rel = (int64_t)(tramp - (call + 5));
     if (rel != (int32_t)rel) {
         log_line("hidden sides: jump out of reach; Hidden Sides off");
-        return;
+        return 0;
     }
     int32_t rel32 = (int32_t)rel;
     if (!hook_patch(call + 1, &rel32, 4)) {
         log_line("hidden sides: could not unprotect the draw call (error %lu); Hidden Sides off", GetLastError());
-        return;
+        return 0;
     }
     log_line("hidden sides: group draw at RVA %#llx (analysis copy: 0x37d6aa) hooked; set vertex pointer "
              "RVA %#llx (0x1a05d0), draw RVA %#llx (0x1a0ce0); switch at %p",
@@ -782,4 +782,5 @@ void hidden_sides_install(uint8_t *exe_base, code_range text)
     } else {
         log_line("hidden sides: vertex ring pattern: %d matches; draws not split to fit it", n);
     }
+    return 1;
 }
