@@ -6,7 +6,7 @@ Decided by the user, 2026-12-08 (release grilling, Q3 and Q4).
 
 **Blocked by:** none
 
-**Status:** ready-for-human (2026-12-09): awaiting the user's review
+**Status:** done (2026-12-10), accepted by the user
 
 ## Notes
 

@@ -15,9 +15,9 @@ Write for players, in plain words. The mod page (ticket 91) is built from the sa
 
 **Blocked by:** 83, 84, 85 (for the 0.9.0 beta, ticket 94: the TO:R Editor section waits for 86 and is left out until then)
 
-**Status:** ready-for-agent (2026-12-08)
+**Status:** done (2026-12-10), accepted by the user
 
 ## Acceptance
 
-- [ ] Every point above is in the README, and nothing in it contradicts `docs/mod.md`.
-- [ ] Shown to the user before committing (the text itself is the preview).
+- [x] Every point above is in the README (the TO:R Editor section waits for 86), and nothing in it contradicts `docs/mod.md`.
+- [x] Shown to the user before committing (the text itself is the preview).
