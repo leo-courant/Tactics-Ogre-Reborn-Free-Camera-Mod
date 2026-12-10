@@ -8,7 +8,7 @@ The agent captures candidates with the harness; the user picks on a preview page
 
 **Blocked by:** 83 (the Version Notice shot), 84
 
-**Status:** ready-for-agent (2026-12-08)
+**Status:** ready-for-human (2026-12-10): awaiting the user's pick
 
 ## Notes
 
@@ -19,3 +19,14 @@ The agent captures candidates with the harness; the user picks on a preview page
 ## Acceptance
 
 - [ ] The user has picked the set on a preview page; the picked files are in the repo (e.g. `docs/media/`), named by what they show.
+
+## Comments
+
+- 2026-12-10: candidates filmed on Golyat only (a New Game, no save loaded or written), with the 0.9.0 zip plus ticket 96's fix and default settings. They wait for the user's pick on `analysis/ticket90/preview/index.html` in the `tor-90` worktree, and are not committed: the clip `build/media/free-camera-0.9.0.mp4`, and in `docs/media/` four GIFs and six stills. `rec` can now record 1920x1080 at 60 fps (`docs/testing.md`).
+- Golyat has no castle wall, so `behind-a-wall.jpg` shows the map's far sides from behind instead.
+- Suggested main image for Nexus: `same-spot-turned.jpg`.
+- Seen while filming, not fixed:
+  - At 90 degrees, the near house's see-through roof has a few small triangles where the backdrop shows instead of the roof.
+  - At 180 degrees, a sliver of that house's dormer stays solid on its see-through roof; it shows with the Tilt raised.
+  - At 180 degrees, Denam on his start cell is hidden behind a crate, with no Figure (a crate is a Map Object, not a Piece).
+  - A Free Turn that ends a fraction off 0 degrees (359.7) looks like the Default View but keeps the houses see-through: only exactly 0 is solid. Reset Camera or a flick clears it.

@@ -22,6 +22,19 @@ The game runs on the host, but VS Code (and so the agent's shell) runs in a Flat
 | Quit and clean up | `flatpak-spawn --host tools/harness/tor.sh stop` |
 
 - `rec` records the screen for the given number of seconds (default 10) as a 960 px wide MP4. It returns when the clip is done, so run it in the background and drive the pad meanwhile. Give it an absolute path: it runs on the host.
+- For a release clip (ticket 90), start the game with gamescope at 120 Hz, and record 1920x1080 at 60 fps, near lossless; then cut the clip and encode it again:
+
+  ```sh
+  flatpak-spawn --host env TOR_HZ=120 tools/harness/tor.sh start
+  flatpak-spawn --host env TOR_REC_W=1920 TOR_REC_FPS=60 TOR_REC_CRF=10 TOR_REC_PRESET=ultrafast \
+    tools/harness/tor.sh rec "$PWD/analysis/harness/NAME.mp4" 15
+  ```
+
+  - `TOR_REC_W` is the width, `TOR_REC_FPS` the frames a second, `TOR_REC_CRF` and `TOR_REC_PRESET` x264's quality and speed (defaults 960, 30, 24, `medium`).
+  - `TOR_HZ` is gamescope's refresh (default 60). The game still runs at 60 fps. At 60 Hz two of its frames can fall in one refresh, and one is lost: a turn of 381 game frames gave 332 in the clip. At 120 Hz it gave at least 369 (2026-12-10).
+  - At `TOR_REC_FPS=60` every frame gamescope hands over is taken as it comes and shown for 1/60 s. They arrive unevenly, and timing them by the clock (`videorate`, still used at other rates) repeated some and dropped others. A missed frame makes the clip that much shorter.
+  - Don't set `min-buffers` on `pipewiresrc`: 16 killed gamescope's video node until the next start. And never run `pipewiresrc` with an empty `path`: it opens the default camera, the webcam. `rec` stops when the node is missing.
+  - Smooth movement needs an eased stick: many small `stick R X 0` / `wait 16` steps, not one jump. A Free Turn starts past half stick and its speed grows with the square of the lean; 0.8 is an unhurried turn (about 65 degrees a second).
 - `--shot NAME` saves `analysis/harness/NAME.png` scaled to 960 px wide, which is enough to read menus. `--full NAME` keeps it at 1920×1080. Logs, including Proton's `steam-1451090.log`, also go to `analysis/harness/`, which is gitignored.
 - `pad` returns only once every command has been played, so a screenshot taken after it never races the input.
 - Pad commands, listed in full in `tools/harness/vpad.py`:
@@ -47,6 +60,8 @@ The game runs on the host, but VS Code (and so the agent's shell) runs in a Flat
 ## To Golyat's Battle, from a New Game (about 3 minutes)
 
 Golyat (`bg000_01_c1_t00`, Chapter I's first Battle) comes before test save 001, so it is reached from a New Game that is never saved, as tickets 05, 13, 16, 40 and 44 did. No save is loaded or written on the way: the first autosave comes later, on the world map.
+
+`tools/harness/golyat.sh` does it all after `tor.sh start`, by keyboard, and ends with the command ring open on Denam's turn 1 (ticket 96; `BackSpace` gives the free cursor). By hand, on the pad:
 
 1. Title: `up`, `a` (New Game). Then about 45 presses of `a`, 1.5 s apart, through the opening text and the tarot questions.
 2. The opening credits run over Golyat at night: `start`, `a` skips them. "Chapter I" follows.

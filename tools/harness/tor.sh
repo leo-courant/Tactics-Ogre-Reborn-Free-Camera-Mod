@@ -8,7 +8,8 @@
 #   shot OUT.png [WIDTH]  screenshot of the game, optionally scaled down to WIDTH px
 #   key KEY...   keyboard input via xdotool (xdotool key names, e.g. Return Escape w)
 #   xdo ARGS...  any xdotool command in the game's session (mouse: mousemove X Y, click 2)
-#   rec OUT.mp4 [SECS]  record the game's screen for SECS seconds (default 10), 960 px wide
+#   rec OUT.mp4 [SECS]  record the game's screen for SECS seconds (default 10), 960 px wide,
+#                30 fps; TOR_REC_W, _FPS, _CRF and _PRESET change that (docs/testing.md)
 #   status       is it running?
 #   stop         quit the game and remove the pad: stops both systemd user units,
 #                which kills every process they started (gamescope, Proton,
@@ -30,6 +31,7 @@ GAME="$APPS/common/Tactics Ogre Reborn"
 PROTON_DIR="$APPS/common/Proton - Experimental"
 SLR_DIR="$APPS/common/SteamLinuxRuntime_4"
 W=${TOR_W:-1920} H=${TOR_H:-1080}  # TOR_W=1280 TOR_H=800 on start: the Steam Deck's screen (ticket 83)
+HZ=${TOR_HZ:-60}  # gamescope's refresh; TOR_HZ=120 on start for release clips (ticket 90, docs/testing.md)
 UNIT=tor-harness
 PAD_UNIT=tor-vpad
 # gamescope must composite on the GPU the game renders on: on Intel (the default)
@@ -87,7 +89,7 @@ EOF
   systemctl --user reset-failed "$UNIT" 2>/dev/null || true
   systemd-run --user --unit="$UNIT" --collect -p KillMode=control-group -p TimeoutStopSec=10 \
     -E PATH="$PATH" -E HOME="$HOME" \
-    sh -c "exec gamescope --backend headless --prefer-vk-device $GPU -W $W -H $H -w $W -h $H -r 60 -- '$RUN/inner.sh' > '$RUN/gamescope.log' 2>&1 < /dev/null"
+    sh -c "exec gamescope --backend headless --prefer-vk-device $GPU -W $W -H $H -w $W -h $H -r $HZ -- '$RUN/inner.sh' > '$RUN/gamescope.log' 2>&1 < /dev/null"
   i=0; while [ ! -f "$RUN/session.env" ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done
   [ -f "$RUN/session.env" ] || { echo "gamescope did not start; see $RUN/gamescope.log" >&2; exit 1; }
   cat "$RUN/session.env"
@@ -117,12 +119,19 @@ rec)
   # x11grab only sees black, because the game presents through Vulkan
   session
   OUT="$2"; SECS="${3:-10}"; rm -f "$OUT"
+  # for release clips: TOR_REC_W=1920 TOR_REC_FPS=60 TOR_REC_CRF=12 TOR_REC_PRESET=ultrafast,
+  # then encode the cut clip again (ticket 90)
+  RW=${TOR_REC_W:-960} FPS=${TOR_REC_FPS:-30} CRF=${TOR_REC_CRF:-24} PRESET=${TOR_REC_PRESET:-medium}
+  # Frames arrive unevenly: timed by the clock (videorate), a 60 fps clip repeats one and
+  # drops the next, so at 60 every frame is taken as it comes, 1/60 s each
+  if [ "$FPS" = 60 ]; then RATE="capssetter caps=video/x-raw,framerate=60/1"; else RATE="videorate ! video/x-raw,framerate=$FPS/1"; fi
   NODE=$(pw-cli ls Node | grep -B4 'node.name = "gamescope"' | sed -n 's/^\s*id \([0-9]*\),.*/\1/p' | head -1)
   [ -n "$NODE" ] || { echo "no gamescope PipeWire node" >&2; exit 1; }
   timeout -s INT "$SECS" gst-launch-1.0 -q -e pipewiresrc path="$NODE" do-timestamp=true \
-    ! videorate ! video/x-raw,framerate=30/1 ! videoconvert ! video/x-raw,format=I420 \
+    ! video/x-raw ! queue max-size-buffers=0 max-size-bytes=2000000000 max-size-time=0 \
+    ! $RATE ! videoconvert n-threads=8 ! video/x-raw,format=I420 \
     ! y4menc ! fdsink fd=1 2>/dev/null \
-    | ffmpeg -y -loglevel error -i - -vf scale=960:-2 -c:v libx264 -pix_fmt yuv420p -crf 24 -movflags +faststart "$OUT"
+    | ffmpeg -y -loglevel error -i - -vf "scale=$RW:-2" -c:v libx264 -preset "$PRESET" -pix_fmt yuv420p -crf "$CRF" -movflags +faststart "$OUT"
   [ -s "$OUT" ] || { echo "recording failed" >&2; exit 1; }
   echo "$OUT"
   ;;
@@ -142,5 +151,5 @@ stop)
   [ -z "$left" ] && echo "stopped, nothing left" || { echo "still running:"; echo "$left"; }
   ;;
 *)
-  sed -n '2,21p' "$0"; exit 1 ;;
+  sed -n '2,22p' "$0"; exit 1 ;;
 esac
