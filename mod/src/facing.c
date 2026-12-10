@@ -19,6 +19,14 @@
  * (RVA 0x3423b0, lea at +0x10), its size from the bank loader (RVA 0x2d9ca0,
  * cmp rax, 0x19 at +0x13).
  *
+ * Some animations have pictures only for directions 0 and 1 (the front; 2
+ * and 3 are 0, no picture): on every unit slot, numbers 113 to 116 and, on
+ * most, 17. The turn order bar's unit icons use one. Permuted, a quarter
+ * turn gave the icons "no picture", and since an icon holds one keyframe it
+ * stayed empty until the bar was rebuilt at 0 degrees (ticket 96). Those
+ * animations are left as the game loaded them: there is no other side to
+ * turn to.
+ *
  * One slot is left as the game loaded it: the cursor hand's (ticket 45). The
  * blue hand that points down at the cursor's cell is a sprite the game keeps
  * in its own data (RVA 0xd6ad40, next to the view controller), always shown
@@ -84,11 +92,20 @@ static uint32_t *table_of(uint8_t *data, uint32_t *n)
     return (uint32_t *)(data + 0x10);
 }
 
+/* The entry direction k of the animation at index a gets at q quarter turns.
+ * An animation missing a direction (entry 0) keeps all four as loaded. */
+static uint32_t turned_entry(const uint32_t *orig, uint32_t a, int k, int q)
+{
+    if (!orig[a] || !orig[a + 1] || !orig[a + 2] || !orig[a + 3])
+        return orig[a + k];
+    return orig[a + ((k + q) & 3)];
+}
+
 static void permute(uint32_t *dst, const uint32_t *orig, uint32_t n, int q)
 {
     for (uint32_t a = 0; a < n; a += 4)
         for (int k = 0; k < 4; k++)
-            dst[a + k] = orig[a + ((k + q) & 3)];
+            dst[a + k] = turned_entry(orig, a, k, q);
 }
 
 /* Does the live table hold exactly what we wrote last? If not, the game has
@@ -97,7 +114,7 @@ static int still_ours(const slot_state *s, const uint32_t *tbl)
 {
     for (uint32_t a = 0; a < s->n; a += 4)
         for (int k = 0; k < 4; k++)
-            if (tbl[a + k] != s->orig[a + ((k + s->q) & 3)])
+            if (tbl[a + k] != turned_entry(s->orig, a, k, s->q))
                 return 0;
     return 1;
 }
