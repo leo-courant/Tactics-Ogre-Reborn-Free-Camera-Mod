@@ -18,7 +18,7 @@ Built from the same facts as `mod/dist/README.txt` (ticket 87). Before each rele
 
 **Blocked by:** 87, 90
 
-**Status:** ready-for-agent (2026-12-08)
+**Status:** done (2026-12-10), accepted by the user; the video and image links are filled in at upload (ticket 94)
 
 ## Notes
 
@@ -27,4 +27,4 @@ Built from the same facts as `mod/dist/README.txt` (ticket 87). Before each rele
 
 ## Acceptance
 
-- [ ] The user has read the page as rendered (preview the BBCode as HTML) and accepted it.
+- [x] The user has read the page as rendered (preview the BBCode as HTML) and accepted it.

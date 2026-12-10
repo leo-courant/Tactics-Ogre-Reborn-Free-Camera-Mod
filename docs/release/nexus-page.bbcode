@@ -1,0 +1,219 @@
+[size=5][b]Turn the battle camera all the way round[/b][/size]
+
+The game shows its battles from one angled view and two views from straight above. With this mod you can turn the angled view freely, or a quarter turn at a time, and raise it a little to see over walls.
+
+[b]This is a beta.[/b] If something looks wrong, please say so in the comments, with the mod's log (see "Feedback" below).
+
+[list]
+[*]Turn the view to any angle. It stays where you let go.
+[*]Walls and houses that hide the ground behind them turn half see-through in a turned view.
+[*]A unit that is still hidden shows faintly through whatever is in front of it.
+[*]The sides of the map the game never shows are filled in, with the map's own textures.
+[*]The cursor keys follow the turned screen, so up is always up.
+[*]Units stand and face the right way at every angle.
+[*]Each battle starts from the game's own view. Story scenes play in the game's own view too, and your angle comes back afterwards.
+[*]You can change the buttons, keys and speeds.
+[/list]
+
+[line]
+[size=4][b]Video and pictures[/b][/size]
+
+[center][youtube]YOUTUBE_ID[/youtube][/center]
+
+The video and the battle pictures were all taken on one map, Golyat.
+
+[center][img]IMAGE_URL(same-spot-default)[/img]
+[i]The game's own view.[/i]
+
+[img]IMAGE_URL(same-spot-turned)[/img]
+[i]The same spot, with the camera turned.[/i]
+
+[img]IMAGE_URL(tilt-raised)[/img]
+[i]The camera raised, to see over walls.[/i]
+
+[img]IMAGE_URL(see-through)[/img]
+[i]Walls and houses in the way turn half see-through.[/i]
+
+[img]IMAGE_URL(behind-a-wall)[/img]
+[i]The map from behind: sides the game never shows, filled in by the mod.[/i][/center]
+
+[line]
+[size=4][b]What you need[/b][/size]
+
+[list]
+[*]The Steam version of Tactics Ogre: Reborn, 1.0.8.0 (build 15883459).
+[*]No other mod.
+[/list]
+
+[b]Where it has been tested[/b]
+[list]
+[*][b]Linux:[/b] tested with Proton Experimental.
+[*][b]Steam Deck:[/b] this beta hasn't been played on one yet. The Deck runs the game through Proton too.
+[*][b]Windows:[/b] not tested yet. It should work the same way. If you try it, please tell me how it went.
+[/list]
+
+[line]
+[size=4][b]Install[/b][/size]
+
+Use Manual Download. Vortex, Nexus's mod manager, doesn't support this game.
+
+[list=1]
+[*]In Steam, right-click Tactics Ogre: Reborn > Manage > Browse local files. This opens the game folder, which holds "Tactics Ogre Reborn.exe".
+[*]Open the zip, select everything in it, and copy it into that folder. dinput8.dll must end up right beside "Tactics Ogre Reborn.exe", not in a folder of its own.
+[*]Start the game. If the mod is loaded, a small line in the top left corner of the logos and the title screen says "Free Camera 0.9.0". It goes away once you load a save, or when a new game reaches Chapter I.
+[/list]
+
+[center][img]IMAGE_URL(version-notice)[/img]
+[i]The line that tells you the mod is loaded.[/i][/center]
+
+[b]Windows:[/b] that's all there is. (Not tested yet.)
+
+[b]Linux and Steam Deck:[/b] with Proton 10 or newer (the default on the Steam Deck and in current Steam), there is nothing more to do. With Proton 9 or older, or if the line doesn't show, set this in Steam > right-click the game > Properties > General > Launch Options, exactly as written here, then start the game again:
+
+[code]WINEDLLOVERRIDES="dinput8=n,b" %command%[/code]
+
+[b]Steam Deck, step by step[/b] (you copy the mod in from Desktop Mode, then play in Game Mode as usual):
+[spoiler]
+[list=1]
+[*]Press the Steam button > Power > Switch to Desktop. There, Steam + X opens the on-screen keyboard.
+[*]Download the zip, for example with a web browser. It usually lands in the Downloads folder.
+[*]Open Steam on the desktop. In your Library, right-click Tactics Ogre: Reborn > Manage > Browse local files. A window opens on the game folder.
+[*]In a second file window, open Downloads and double-click the zip. Press Ctrl+A to select everything, and drag it into the game folder's window.
+[*]Check that dinput8.dll is now right beside "Tactics Ogre Reborn.exe".
+[*]Double-click "Return to Gaming Mode" on the desktop, and start the game.
+[/list]
+If you need the launch option above, you can set it in Game Mode too: on the game's page, the gear icon > Properties > General > Launch Options.
+[/spoiler]
+
+[size=4][b]Update[/b][/size]
+
+[list=1]
+[*]Delete dinput8.dll and the folder tor-free-camera-edits from the game folder.
+[*]Install the new version as above. If asked, replace the old README.txt, LICENSE.txt and CHANGELOG.txt.
+[/list]
+Your settings file, tor-free-camera.ini, stays as you left it. When a new version brings new settings, the mod adds them at the end of the file. It never changes a line you wrote.
+
+[size=4][b]Uninstall[/b][/size]
+
+Delete these from the game folder:
+[list]
+[*]dinput8.dll
+[*]tor-free-camera.ini
+[*]tor-free-camera.log
+[*]the folder tor-free-camera-edits
+[*]README.txt, LICENSE.txt and CHANGELOG.txt (from the zip)
+[/list]
+The game is then exactly as before. If you set the launch option, you can remove it too. Removing only the launch option does not uninstall the mod.
+
+[line]
+[size=4][b]Controls[/b][/size]
+
+They work in a battle while the game is waiting on you: moving the cursor, choosing a destination, target or facing, and in the command menus.
+
+[b]Controller: hold L2 (LT) to steer the camera[/b]
+[list]
+[*][b]Right stick left/right, held:[/b] turn freely. The view stays where you let go.
+[*][b]Right stick left/right, a quick flick:[/b] a quarter turn. Flicks add up.
+[*][b]Right stick up/down:[/b] raise or lower the camera. It stays there.
+[*][b]D-pad up/down:[/b] zoom.
+[*][b]L3:[/b] back to the game's own view.
+[/list]
+While you hold L2, the game gets nothing else from the controller. A quick tap of L2 still does what L2 does in the game (Chariot Tarot).
+
+[b]Keyboard and mouse[/b]
+[list]
+[*][b]R / T:[/b] a quarter turn left / right.
+[*][b]F:[/b] back to the game's own view. Works at any time.
+[*][b]Hold Tab and move the mouse:[/b] left/right turns freely, up/down raises or lowers the camera.
+[*][b]Hold Tab and use the mouse wheel:[/b] zoom.
+[/list]
+While you hold Tab, the game gets no keys, clicks or mouse movement.
+
+The game's own camera controls work as before.
+
+[line]
+[size=4][b]Changing the speed and the buttons[/b][/size]
+
+The settings are in tor-free-camera.ini, in the game folder. The mod writes that file the first time the game starts with it. Open it with any text editor. Every entry is explained inside.
+
+Four lines set the speed. A bigger number is faster.
+[list]
+[*][b]stick_turn_speed = 120[/b]
+Turning with the stick, in degrees a second. 120 makes a quarter turn in 0.75 seconds. From 1 to 1000.
+[*][b]mouse_turn_speed = 0.25[/b]
+Turning with the mouse, in degrees for each pixel it moves. From 0.01 to 10.
+[*][b]stick_tilt_speed = 30[/b]
+Raising and lowering with the stick, in degrees a second. The camera goes from 30 to 45 degrees, so 30 crosses that in half a second. From 1 to 1000.
+[*][b]mouse_tilt_speed = 0.1[/b]
+Raising and lowering with the mouse, in degrees for each pixel it moves. From 0.01 to 10.
+[/list]
+Write decimals with a dot: 0.5, not 0,5. Save the file, and the change takes effect within a second, even while the game runs. To get every default back, delete the file and start the game again.
+
+[b]On a Steam Deck:[/b] switch to Desktop Mode, open the game folder (in Steam, right-click the game > Manage > Browse local files), then right-click tor-free-camera.ini > Open With > Kate. Change the numbers and save with Ctrl+S. Back in Game Mode, the game uses them from its next start.
+
+[line]
+[size=4][b]Other mods[/b][/size]
+
+Another mod that also uses a file called dinput8.dll can't be installed beside this one yet. The game folder can hold only one file with that name. This includes the runtime options of TO:R Editor, which install their own dinput8.dll.
+
+[line]
+[size=4][b]Known limits[/b][/size]
+
+[list]
+[*]Some walls and buildings may still look plain or patchy from behind. The maps are being finished by hand.
+[*]Units and objects are drawn for four directions only. Between quarter turns, each shows the nearest of its four sides.
+[*]A PlayStation controller with Steam Input off may not be able to steer the camera (see the questions below).
+[*]A game update can change the code the mod looks for. The mod then turns off what it can't find instead of crashing, and says so on the title screen.
+[/list]
+
+[line]
+[size=4][b]Questions[/b][/size]
+
+[b]The line "Free Camera 0.9.0" doesn't show.[/b]
+Look in the game folder. dinput8.dll must sit right beside "Tactics Ogre Reborn.exe". If it's inside another folder, move everything from the zip up into the game folder itself. On Linux or a Steam Deck, then check the launch option (see "Install"). If there is a file tor-free-camera.log in the game folder, the mod did load: please report it, with that file.
+
+[b]The line says that parts are off.[/b]
+Part of the mod couldn't find what it needs in the game, most likely because of a game update. If it's a part that turning needs, the camera doesn't turn at all, and the game plays exactly as without the mod. Otherwise the camera still turns, without some extras. Look for a newer version of the mod, or report it with the log.
+
+[b]Holding L2 does nothing on my PlayStation controller.[/b]
+Turn Steam Input on for the game: in Steam, right-click the game > Properties > Controller, and choose "Enable Steam Input". It's on by default. Xbox controllers work either way.
+
+[b]Does it touch my saves?[/b]
+No. The mod never reads or writes them.
+
+[b]My antivirus warns me about dinput8.dll.[/b]
+The mod changes how the game runs by hooking into its code while it is running, and some antivirus programs distrust any file that does this. The source code isn't public during the beta, so you can't check it yourself yet. Nexus Mods scans every uploaded file for viruses. If that bothers you, it's fine to skip this beta.
+
+[line]
+[size=4][b]Feedback[/b][/size]
+
+Please write in the comments, and add your log: the file tor-free-camera.log in the game folder. If you can't attach it, paste its text. The mod writes it anew each time the game starts, so take it before you start the game again. Its first line shows where your game is installed, which can include your user name; you can blank that out.
+
+Please also say:
+[list]
+[*]which map, and which angle;
+[*]which system you play on (Windows, Linux or Steam Deck), and with which controller, if any.
+[/list]
+It helps to hear that it works, too, above all on Windows.
+
+[line]
+[size=4][b]What's in the zip[/b][/size]
+
+[list]
+[*]dinput8.dll, the mod itself.
+[*]README.txt, CHANGELOG.txt and LICENSE.txt.
+[*]The folder tor-free-camera-edits, with the hand-painted sides of the maps. Its text files say which of the game's own tiles goes where, as coordinates. Its other files are on/off masks: they say which points of a texture are see-through.
+[/list]
+There are no images and no code from the game in it.
+
+[line]
+[size=4][b]Made with AI[/b][/size]
+
+The mod's code was written with Claude, an AI made by Anthropic, under my direction. I decided what the mod should do, and tested it in the game. The text of this page was drafted with Claude too. The video and pictures are real captures of the game with the mod, not AI images.
+
+[line]
+[size=4][b]Licence and credits[/b][/size]
+
+The mod is under the MIT licence (LICENSE.txt in the zip). The way the camera turns is modelled on Triangle Strategy's.
+
+Not affiliated with or endorsed by Square Enix. Tactics Ogre is a trademark of Square Enix.
