@@ -22,4 +22,15 @@
 
 **Blocked by:** 83, 84, 85, 87, 88, 90, 91
 
-**Status:** ready-for-human (2026-12-08): once those are done; needs the user's Nexus account
+**Status:** ready-for-human (2026-12-10): the user tries the zip on the Deck, then uploads; needs the user's YouTube and Nexus accounts
+
+## Left to do (2026-12-10)
+
+83, 84, 85, 87, 88, 90 and 91 are in, on branch `release-0.9.0`; so is 96's fix.
+
+- [ ] The user installs the zip on their Deck by `docs/install.md` and plays a Battle (ticket 97).
+- [ ] The sentences that say the Deck hasn't been tried are updated: `README.md` (Status), `docs/install.md` (On a Steam Deck), `docs/release/nexus-page.bbcode` (Where it has been tested), `mod/dist/README.txt` (top). The last one ships in the zip: run `make package` again.
+- [ ] The user uploads the clip (`build/media/free-camera-0.9.0.mp4` in the worktree `tor-90`, not in git) to YouTube; its ID replaces `YOUTUBE_ID` in `README.md` and the Nexus page.
+- [ ] The user uploads the stills in `docs/media/` to Nexus (main image: `same-spot-turned.jpg`); their links replace `IMAGE_URL(...)`.
+- [ ] The user uploads the zip, the page and the summary, with the AI tags.
+- [ ] The page's link replaces `NEXUS_URL` in `README.md` and `docs/install.md`.

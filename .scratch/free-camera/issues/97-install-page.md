@@ -6,9 +6,9 @@ Asked by the user, 2026-12-10: "Similarly to the FFTA2 project on this computer,
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-10): an agent, for the 0.9.0 beta (ticket 94)
+**Status:** ready-for-human (2026-12-10): the page is in; the user follows it on their Deck
 
 ## Acceptance
 
-- [ ] Every step agrees with `mod/dist/README.txt` and `docs/mod.md`.
+- [x] Every step agrees with `mod/dist/README.txt` and `docs/mod.md`.
 - [ ] The user has installed the mod on their Deck by following it, and what was unclear or wrong is fixed.
