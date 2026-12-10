@@ -8,10 +8,10 @@ It doesn't replace ticket 56's guides for artists; it links to `tools/editor/REA
 
 **Blocked by:** none
 
-**Status:** in progress (2026-12-10): an agent
+**Status:** done (2026-12-10), accepted by the user
 
 ## Acceptance
 
-- [ ] Every claim and number comes from the repo (tickets, ADRs, docs, commits) and can be traced there.
-- [ ] The editor is shown with real pictures of it.
-- [ ] The user has read it and accepted it.
+- [x] Every claim and number comes from the repo (tickets, ADRs, docs, commits) and can be traced there.
+- [x] The editor is shown with real pictures of it.
+- [x] The user accepted it ("commit the research document as it is").
