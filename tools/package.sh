@@ -42,10 +42,16 @@ tools/editor/python.sh tools/editor/meshes.py export "$STAGE/$EDITS" --crlf ${ME
 
 # Nothing shipped may name the build machine's paths or user (the masks are
 # bits of the atlases' alpha, made here: a match in them would be by chance).
+# README.txt may say /home/deck/, every Steam Deck's home folder, and nothing
+# else of the kind.
 USER_NAME=$(id -un)
-if grep -r -a -i -E --exclude='cutout-*.bin' "/home/|/var/home|/tmp/|\\\\Users\\\\|$USER_NAME|\.zig-cache" "$STAGE" >/dev/null; then
-    echo "package: a shipped file names a build-machine path:" >&2
-    grep -r -a -i -l -E --exclude='cutout-*.bin' "/home/|/var/home|/tmp/|\\\\Users\\\\|$USER_NAME|\.zig-cache" "$STAGE" >&2
+LEAK="/home/|/var/home|/tmp/|\\\\Users\\\\|$USER_NAME|\.zig-cache"
+LEAKS=$(grep -r -a -i -l -E --exclude='cutout-*.bin' --exclude=README.txt "$LEAK" "$STAGE" || true)
+if sed 's|/home/deck/||g' "$STAGE/README.txt" | grep -a -i -q -E "$LEAK"; then
+    LEAKS="$LEAKS $STAGE/README.txt"
+fi
+if [ -n "$LEAKS" ]; then
+    echo "package: a shipped file names a build-machine path:" $LEAKS >&2
     exit 1
 fi
 
