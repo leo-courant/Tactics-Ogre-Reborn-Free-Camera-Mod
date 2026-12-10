@@ -1,0 +1,1 @@
+Turn the battle camera all the way round, freely or a quarter turn at a time, and raise it a little to see over walls. Walls and houses in the way turn half see-through, and the sides of the map the game never shows are filled in. Beta: tested on Linux (Proton), not on Windows yet. Made for the Steam version 1.0.8.0.
