@@ -8,7 +8,7 @@ The agent captures candidates with the harness; the user picks on a preview page
 
 **Blocked by:** 83 (the Version Notice shot), 84
 
-**Status:** ready-for-human (2026-12-10): awaiting the user's pick
+**Status:** done (2026-12-10), accepted by the user
 
 ## Notes
 
@@ -18,7 +18,7 @@ The agent captures candidates with the harness; the user picks on a preview page
 
 ## Acceptance
 
-- [ ] The user has picked the set on a preview page; the picked files are in the repo (e.g. `docs/media/`), named by what they show.
+- [x] The user has picked the set on a preview page; the picked files are in the repo (e.g. `docs/media/`), named by what they show.
 
 ## Comments
 
