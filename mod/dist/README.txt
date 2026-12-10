@@ -2,15 +2,20 @@ Tactics Ogre Reborn Free Camera @VERSION@
 ==========================================
 
 Turn the battle camera all the way round in Tactics Ogre: Reborn (Steam, PC).
-In a Battle, you can turn the view freely or a quarter turn at a time, raise
-it a little to see over walls, see behind walls and cliffs, and the cursor
-keys follow the turned screen. Units stand
-and face the right way at every angle, and each Battle starts from the game's
-own view.
+In a Battle, you can turn the view freely or a quarter turn at a time, and
+raise it a little to see over walls. In a turned view, walls and houses that
+hide the ground behind them turn half see-through, the sides of the map the
+game never shows are filled in, and the cursor keys follow the turned screen.
+Units stand and face the right way at every angle, and each Battle starts
+from the game's own view.
 
-Made for the Steam version, build 15883459 (November 2026). Tested on Linux
-with Proton Experimental. Windows should work the same way but hasn't been
-tested yet.
+This is a beta. If something looks wrong, please say so on the mod's page on
+Nexus Mods, with your tor-free-camera.log (see TROUBLE?).
+
+Made for the Steam version of the game, 1.0.8.0 (build 15883459). Tested on
+Linux with Proton Experimental. The Steam Deck runs the game through Proton
+too, but this beta hasn't been played on one yet. Windows should work the
+same way, but hasn't been tested yet.
 
 
 INSTALL
@@ -18,23 +23,114 @@ INSTALL
 
 1. In Steam, right-click Tactics Ogre: Reborn > Manage > Browse local files.
    This opens the game folder, which holds "Tactics Ogre Reborn.exe".
-   (Steam Deck: do this in Desktop Mode.)
-2. Copy dinput8.dll and the folder tor-free-camera-edits from this zip into
-   that folder. The edits folder holds the hand-painted textures for the
-   sides of the maps the game never shows (see KNOWN LIMITS).
-   To update, copy the new zip's files over the old ones: your settings
-   file isn't in the zip, so your settings stay (see SETTINGS).
-3. Start the game. The mod writes tor-free-camera.log into the game folder
-   each time the game starts, and tor-free-camera.ini, your settings, if
-   it isn't there yet.
+2. Open the zip, select everything in it, and copy it into that folder.
+   dinput8.dll must end up right beside "Tactics Ogre Reborn.exe", not in a
+   folder of its own. The folder tor-free-camera-edits holds the
+   hand-painted sides of the maps (see KNOWN LIMITS).
+3. Start the game, and look for the Version Notice (see IS IT LOADED?).
 
-Linux and Steam Deck (Proton): that's all with Proton Experimental. If no
-tor-free-camera.log appears after starting the game, set this in Steam >
-Properties > General > Launch Options, then start the game again:
+The zip has no settings file. The mod writes tor-free-camera.ini, your
+settings, into the game folder the first time the game starts with it, and
+tor-free-camera.log each time.
+
+Linux and Steam Deck (Proton): with Proton 10 or newer (the default on the
+Steam Deck and in current Steam), there is nothing more to do. With Proton 9
+or older, or if the Version Notice doesn't show, set this in Steam >
+right-click the game > Properties > General > Launch Options, exactly as
+written here, then start the game again:
 
     WINEDLLOVERRIDES="dinput8=n,b" %command%
 
 Windows: steps 1 to 3 are all there is. (Not tested yet.)
+
+Steam Deck, step by step
+
+  You copy the mod in from Desktop Mode, then play in Game Mode as usual.
+  In Desktop Mode, Steam + X opens the on-screen keyboard.
+
+  1. Press the Steam button > Power > Switch to Desktop.
+  2. Get the zip onto the Deck, for example with a web browser in Desktop
+     Mode. Downloads usually land in the Downloads folder.
+  3. Open Steam on the desktop. In your Library, right-click Tactics Ogre:
+     Reborn > Manage > Browse local files. A file window opens on the game
+     folder. On the Deck's own storage that is
+
+       /home/deck/.local/share/Steam/steamapps/common/Tactics Ogre Reborn
+
+     (.local is a hidden folder, so Browse local files is the easy way
+     there.) If the game is on a microSD card, the folder is on the card,
+     under steamapps/common/Tactics Ogre Reborn.
+  4. In a second file window, open Downloads and double-click the zip. It
+     opens in Ark. Press Ctrl+A to select everything, and drag it into the
+     game folder's window.
+  5. Check that dinput8.dll is now right beside "Tactics Ogre Reborn.exe".
+  6. Double-click "Return to Gaming Mode" on the desktop, and start the game.
+
+  If the Version Notice doesn't show and you need the launch option above,
+  you can set it in Game Mode too: on the game's page, the gear icon >
+  Properties > General > Launch Options.
+
+
+IS IT LOADED?
+-------------
+
+When the mod is loaded, the game shows a small line in the top left corner
+of the logos and the title screen:
+
+    Free Camera @VERSION@
+
+It goes away once you load a save, or when a new game reaches Chapter I.
+If you saw it, the mod is working.
+
+If the line doesn't show:
+
+1. Look in the game folder. dinput8.dll must sit right beside
+   "Tactics Ogre Reborn.exe". If it's inside another folder (for example
+   one named after the zip), move everything from the zip up into the game
+   folder itself.
+2. Is there a file tor-free-camera.log in the game folder?
+   - No: the game didn't load the mod. On Linux or a Steam Deck, set the
+     launch option (see INSTALL), check that you typed it exactly, quotes
+     included, and start the game again.
+   - Yes: the mod did load. Open the log (it's plain text) and see TROUBLE?.
+3. Still nothing? Please report it on the mod's page, saying which system
+   you play on and, if there is one, with tor-free-camera.log.
+
+If the line reads like this instead (the number may differ):
+
+    Free Camera @VERSION@: 2 parts off, the game may have updated.
+    See tor-free-camera.log
+
+then part of the mod couldn't find what it needs in the game, most likely
+because a game update changed the game's code. The line stays up until your
+first Battle. Then:
+
+- If a part that turning needs is off, the camera doesn't turn at all
+  until the mod is updated. The camera controls below do nothing, your
+  buttons and keys reach the game as usual, and the game plays exactly as
+  without the mod. (A half-working camera would show open walls and units
+  facing the wrong way, so the mod doesn't offer one.)
+- If only extras are off, the camera turns as usual, without them (for
+  example, spell glows may show through walls).
+
+tor-free-camera.log says which. A line starting "camera mode: off for this
+session" means the camera won't turn, and the lines starting "parts:" name
+the parts that are off. Look for a newer version of the mod, or report it
+with the log.
+
+
+UPDATE
+------
+
+1. Delete dinput8.dll and the folder tor-free-camera-edits from the game
+   folder, so nothing of the old version is left behind.
+2. Install the new version as above. If asked, replace the old README.txt,
+   LICENSE.txt and CHANGELOG.txt.
+
+Your tor-free-camera.ini stays as you left it: the zip doesn't hold one.
+When a new version brings new settings, the mod adds them at the end of your
+file, under a line "; added by" and the version, with their defaults and
+explanations. It never changes a line you wrote.
 
 
 UNINSTALL
@@ -46,6 +142,7 @@ Delete these from the game folder:
     tor-free-camera.ini
     tor-free-camera.log
     tor-free-camera-edits (the folder)
+    README.txt, LICENSE.txt and CHANGELOG.txt (from the zip)
 
 The game is then exactly as before. If you set the launch option above, you
 can remove it too; on its own it does nothing. Removing only the launch option
@@ -92,23 +189,66 @@ the battle menu) work as before. Its overhead views look as the game draws
 them; back in the normal view, your raised camera comes back.
 
 
-SETTINGS
---------
+SETTINGS AND SPEEDS
+-------------------
 
-tor-free-camera.ini, in the game folder, holds every binding, the turning
-and raising speeds, a switch for the flick's quarter turn and options to
-reverse each direction. Every entry is explained inside the file. Changes take effect
-within a second, even while the game runs. If an entry is wrong, the mod
-keeps its default and tor-free-camera.log says which line and why. Delete
-the file to get the defaults back.
+tor-free-camera.ini, in the game folder, appears the first time the game
+starts with the mod. It holds every binding, the turning and raising speeds,
+a switch for the flick's quarter turn and options to reverse each direction.
+Every entry is explained inside the file. Open it with any text editor
+(Notepad on Windows, Kate on a Steam Deck).
 
-The mod never changes a line of the file. When an update brings new
-settings, it adds them at the end of your file, under "; added by" and the
-version, with their defaults and explanations; the rest of the file stays as
-you left it.
+Changing the speed: four lines under [camera]. A bigger number is faster.
+The stick speeds are for the stick pushed all the way; pushed part way, it
+goes slower.
+
+  stick_turn_speed = 120   Turning with the stick, in degrees a second.
+                           120 turns a quarter turn in 0.75 seconds.
+                           From 1 to 1000.
+  mouse_turn_speed = 0.25  Turning with the mouse (Tab held), in degrees
+                           for each pixel the mouse moves. 0.25 turns a
+                           quarter turn in 360 pixels. From 0.01 to 10.
+  stick_tilt_speed = 30    Raising and lowering with the stick, in degrees
+                           a second. The camera goes from 30 to 45 degrees,
+                           so 30 crosses that in half a second.
+                           From 1 to 1000.
+  mouse_tilt_speed = 0.1   Raising and lowering with the mouse, in degrees
+                           for each pixel. 0.1 crosses the 15 degrees in
+                           150 pixels. From 0.01 to 10.
+
+Write decimals with a dot: 0.5, not 0,5. Save the file, and the change takes
+effect within a second, even while the game runs. If an entry is wrong, the
+mod keeps its default for that entry, and tor-free-camera.log says which
+line and why. To get every default back, delete the file: the mod writes a
+new one the next time the game starts.
 
 Pick keyboard keys the game doesn't use: keys the mod doesn't take still
 reach the game.
+
+Editing it on a Steam Deck
+
+  1. Press the Steam button > Power > Switch to Desktop.
+  2. Open the game folder: in Steam, right-click Tactics Ogre: Reborn >
+     Manage > Browse local files.
+  3. Right-click tor-free-camera.ini > Open With > Kate.
+  4. Change the numbers (Steam + X opens the on-screen keyboard), then save
+     with Ctrl+S.
+  5. Double-click "Return to Gaming Mode" on the desktop. The game uses the
+     new numbers from its next start.
+
+  If you start the game from Steam in Desktop Mode instead, each save of the
+  file takes effect within a second, so you can try numbers while you play.
+
+
+PLAYSTATION CONTROLLERS
+-----------------------
+
+Keep Steam Input on for the game (it's Steam's default): in Steam,
+right-click the game > Properties > Controller, and choose "Enable Steam
+Input". With Steam Input off, the game may read a PlayStation controller in
+a way the mod doesn't see, and then Camera Mode does nothing. Xbox
+controllers work either way, and the Steam Deck's own controls always go
+through Steam Input.
 
 
 KNOWN LIMITS
@@ -125,19 +265,20 @@ KNOWN LIMITS
 - Units and objects are drawn for four directions only. Between quarter
   turns each shows the nearest of its four sides, as in the game's own
   overhead view.
-- Controllers the game reads through DirectInput instead of XInput (for
-  example a PlayStation controller with Steam Input turned off) don't get
-  Camera Mode. Xbox controllers and controllers going through Steam Input do.
-- A game update can change the code the mod looks for. Then the mod turns off
-  the part it can't find (the log says which) instead of crashing.
+- PlayStation controllers with Steam Input off may not get Camera Mode (see
+  PLAYSTATION CONTROLLERS).
+- A game update can change the code the mod looks for. The mod then turns
+  off what it can't find instead of crashing, and the Version Notice says so
+  (see IS IT LOADED?).
 
 
 TROUBLE?
 --------
 
-Look in tor-free-camera.log in the game folder. Its first lines say which
-parts of the mod started; an "off" means that part couldn't find what it
-needed in the game.
+Look in tor-free-camera.log in the game folder. It's plain text, written
+anew each time the game starts. Among its first lines, one starting
+"parts:" says "all 13 started", or names the parts that are off. When you
+report a problem, please attach the log, and say which map and which angle.
 
 
 LICENCE
