@@ -29,7 +29,7 @@ APPS="$STEAM/steamapps"
 GAME="$APPS/common/Tactics Ogre Reborn"
 PROTON_DIR="$APPS/common/Proton - Experimental"
 SLR_DIR="$APPS/common/SteamLinuxRuntime_4"
-W=1920 H=1080
+W=${TOR_W:-1920} H=${TOR_H:-1080}  # TOR_W=1280 TOR_H=800 on start: the Steam Deck's screen (ticket 83)
 UNIT=tor-harness
 PAD_UNIT=tor-vpad
 # gamescope must composite on the GPU the game renders on: on Intel (the default)

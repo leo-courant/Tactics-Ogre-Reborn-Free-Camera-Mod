@@ -42,6 +42,11 @@ int yaw_ground_pivot(const uint8_t *cam, float out[3]);
  * before yaw_install found it. */
 const uint8_t *yaw_battle_camera(void);
 
+/* Whether a Battle is on (the battle camera's active flag, whose rise the log
+ * calls Battle start): 1 or 0, or -1 when the battle camera wasn't found
+ * (ticket 83's Version Notice). */
+int yaw_battle_on(void);
+
 /* While on, View build builds the battle camera's view as stock, unturned
  * (yaw_camera_turn still says how far it would turn). For a measure the mod
  * turns itself (keep_view.c, ticket 43). Same thread, within one call. */

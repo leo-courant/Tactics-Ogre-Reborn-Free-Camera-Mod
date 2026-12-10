@@ -226,6 +226,16 @@ The game records a draw's state as commands in a list the renderer plays later (
 - **Command `0x1f`: the depth compare** (renderer `+0x98018c`): 2 less, 8 always. A unit records its own.
 - **Statically** (draw handler `0x16a110`), bit 1 goes to the draw description's `+0x37` and bit 0 to `+0x39`; `0x6c519` copies them to `+0xd8` and `+0xd9` of the material state, and `0xd0138` on to `+0x15c` (as a 32-bit value) and `+0x19c` (a byte). The path wasn't followed to the Direct3D 11 call; the game is what settled it.
 
+## The frame's command list
+
+Found offline for ticket 83's Version Notice (`mod/src/notice.c`), 2026-12-08.
+
+- **One list a frame.** The render function records the whole frame (`0x2c1860`, called at `0x1ded75`) and then plays it (`0x1a19c0`, called at `0x1dedff`), both on the game's main thread. The frame object is the global `0xce37f0`; its `+0x60` is the frame's command context (head `+0x00`, tail `+0x10`, allocator `+0x18`, as ticket 66 found for the map's context), returned by `0x298100`. `0x297d80` begins the frame (it flips a double buffer at `+0xb0`), the screen's own draw function comes from the table `0xc9ab50` indexed by the global `0xce4ee0`, the layers follow (`0x1985d0`), and `0x298090` closes the list: it records command `0x01` (the end) and keeps the head at `+0x88` for the player. Command `0x29` plays a sub-list.
+- **Recorders.** The game's command recorders sit at `0x1a0400`–`0x1a18a0`, one short function per command: `0x2a` the vertex format (`0x1a13c0`), `0x09` the vertex pointer (`0x1a05d0`), `0x24` a draw (`0x1a0ce0`: primitive, count), `0x16` the projection (`0x1a08a0`), `0x23` the scissor (`0x1a0c90`), plus those in [Render flags](#render-flags).
+- **Vertex formats are the PSP's** (`0x980588` in the renderer): bit 0 texture coordinates as two u16, bit 1 as two floats, bit 2 a colour (u32), bit 3 a normal (three floats), bit 4 a position as three s16, bit 5 as three floats, bit 6 "through" (positions already on the screen, no matrix). Primitives too: 1 lines, 2 a line strip, 3 triangles, 4 a strip, 6 sprites (two vertices, opposite corners, expanded to a quad by `0x19d860`).
+- **The screen is 480 x 270.** Through positions and the scissor (`0x16d550`) are in a 480 x 270 screen, y down, stretched over the render target bound last (the renderer `0xf6c780`, `+0x980210`; its width at `+0x10`, height `+0x14`). The game's UI works in 1920 x 1080 and divides by 4 (`0x19268e`). Its untextured fill (`0x273270`) records format `0x64` (colour, float position, through), primitive 6, two vertices of 16 bytes (colour, x, y, z), after clearing render flag `0x08`.
+- **The title screen** is `Title::MasterControl` (vtable `0x691d88`, 0x328 bytes), a singleton at `0xf30e48`: created by `0x4247d0` when it's null, cleared by its destructor (`0x4240ec`). Its siblings are the title's TopMenu, TitleBG, ChrMake, BirthDayInputMenu and MenuTarot (New Game's name, birthday and tarot questions).
+
 ## Byte patterns
 
 Made with `tools/memscan/mkpattern.py` (it wildcards rel32 calls and RIP-relative displacements), checked for one match in the analysis copy's `.text`, and checked in the running game with `memscan scanexe`. Each matched once, at the same RVA as in the analysis copy.

@@ -39,6 +39,7 @@
 #include "keep_view.h"
 #include "log.h"
 #include "map_objects.h"
+#include "notice.h"
 #include "parts.h"
 #include "placement.h"
 #include "scan.h"
@@ -142,6 +143,7 @@ static void on_game_code_running(void *caller)
         part_started(PART_GLOW, glow_install(exe_base, exe_text));
     }
     parts_log_summary();
+    notice_install(exe_base, exe_text); /* last: it shows how many parts are off */
 }
 
 static int __cdecl hook_initterm_e(void *first, void *last)

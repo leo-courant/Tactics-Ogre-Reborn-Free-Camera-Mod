@@ -664,6 +664,11 @@ const uint8_t *yaw_battle_camera(void)
     return battle_camera;
 }
 
+int yaw_battle_on(void)
+{
+    return battle_camera ? battle_camera[CAM_ACTIVE] != 0 : -1;
+}
+
 static void *view_build_hook(float *out, const uint8_t *cam)
 {
     note_camera(cam);
